@@ -35,6 +35,39 @@ powershell -ExecutionPolicy Bypass -File scripts\run_collector.ps1   # every 5 m
 
 Snapshots go to `data/snapshots/` and, if `SNAPSHOT_BUCKET` is set, to Cloud Storage.
 
+In the cloud, the collector runs as a Cloud Run Job (`collector`) that Cloud Scheduler starts every
+5 minutes (see Deploy).
+
+## Deploy
+
+All of it runs in Google Cloud, region `us-east1`:
+
+- **Web app:** Cloud Run service `advantagelab-git`. It deploys from GitHub on every push to `main`
+  (Developer Connect, buildpacks, entrypoint `uvicorn app:app --host 0.0.0.0 --port $PORT`).
+  Identity-Aware Proxy limits it to columbia.edu accounts. Environment variable: `SNAPSHOT_BUCKET`.
+- **Collector:** Cloud Run Job `collector`, built from the same image. Its command is
+  `launcher python -m advantagelab.collector`, and the Odds API key comes from Secret Manager
+  (`ODDS_API_KEY`).
+- **Schedule:** Cloud Scheduler job `collector-every-5-min`, which starts the collector job every
+  5 minutes.
+- **Shared state:** snapshots and the collector's state file live in the Cloud Storage bucket, so every
+  run sees what earlier runs did.
+
+A push updates the web app, but not the collector job. After a push that changes the collector, once
+the new build is live, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\update_collector_job.ps1
+```
+
+Useful checks:
+
+```powershell
+gcloud run jobs executions list --job=collector --region=us-east1 --limit=5
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="collector"' --freshness=30m --format="value(textPayload)"
+gcloud scheduler jobs pause collector-every-5-min --location=us-east1    # stop the schedule (resume to restart)
+```
+
 ## Project layout
 
 ```
@@ -44,5 +77,6 @@ advantagelab/oddsmath.py    betting math: odds, no-vig probability, EV, Kelly, K
 advantagelab/collector.py   what to pull and when, with the credit budget guard
 advantagelab/sources/       The Odds API and Kalshi clients
 advantagelab/snapshots.py   local + Cloud Storage snapshot files
+scripts/               collector loop for a laptop, collector job update
 tests/                 offline tests (recorded API responses, no network)
 ```
