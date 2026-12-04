@@ -3,7 +3,7 @@
 Run locally:   uv run app.py           (http://localhost:8080)
 Deployed:      Cloud Run, buildpack entrypoint `uvicorn app:app --host 0.0.0.0 --port $PORT` (see README).
 
-For now this is the shell: the placeholder page, /healthz, /api/me, and /api/status (when the collector
+For now this is the shell: the placeholder page, /api/health, /api/me, and /api/status (when the collector
 last ran and how many Odds API credits are left). The feed, saved bets, scoreboard and ask tabs come next.
 """
 
@@ -52,8 +52,8 @@ def index():
     return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
 
-@app.get("/healthz", include_in_schema=False)
-def healthz():
+@app.get("/api/health", include_in_schema=False)
+def health():
     return {"ok": True}
 
 

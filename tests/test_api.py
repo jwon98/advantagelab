@@ -6,7 +6,7 @@ client = TestClient(app_module.app)
 
 
 def test_health_and_page():
-    assert client.get("/healthz").json() == {"ok": True}
+    assert client.get("/api/health").json() == {"ok": True}
     page = client.get("/")
     assert page.status_code == 200
     assert "Paper bets only" in page.text

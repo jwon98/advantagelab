@@ -8,7 +8,7 @@ places a real bet.
 > Work in progress (Dec 4, 2026). What works so far: the price collector, the betting math, and the app
 > shell. The feed, saved bets, scoreboard and ask tabs are next. The design is in [DESIGN.md](DESIGN.md).
 
-Deployed app: *link coming*
+Deployed app: https://advantagelab-git-1083514079301.us-east1.run.app (sign in with a Columbia account)
 
 ## Run it locally
 
