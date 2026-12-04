@@ -29,7 +29,7 @@ from advantagelab.scouts.price import SHARP_BOOK, group_lines, line_key
 from advantagelab.timeutil import iso, minutes_between, parse
 
 log = logging.getLogger("advantagelab.referee")
-GRADER_VERSION = 1
+GRADER_VERSION = 2          # 2: the closing snapshot must come after the pick's own price (else no CLV)
 # Hours after the start when a game is usually over (first score check). Later checks follow hourly.
 GAME_HOURS = {"basketball_nba": 2.75, "americanfootball_nfl": 3.25}
 VOID_AFTER_HOURS = 96       # no final score by then: postponed or cancelled, graded as void (stake back)
@@ -54,12 +54,19 @@ def bet_result(market: str, side: str, point: float | None, home: str, away: str
     return "win" if diff > 0 else "loss" if diff < 0 else "push"
 
 
-def closing_line(odds_rows: list[dict], pick: dict, start: datetime) -> dict:
-    """The pick's market at the last snapshot before `start`. Empty fair/venue prices if the line moved."""
+def closing_line(odds_rows: list[dict], pick: dict, start: datetime, after: datetime | None = None) -> dict:
+    """The pick's market at the last snapshot before `start`. Empty fair/venue prices if the line moved.
+
+    `after` is when the pick's own price was recorded. A closing snapshot at or before it would just repeat
+    the pick's price (CLV would be our own edge estimate, not a market verdict), so it doesn't count.
+    """
     before = [r for r in odds_rows if r["event_id"] == pick["event_id"] and parse(r["ts"]) < start]
     if not before:
         return {"at": None, "note": "No prices were recorded before the start"}
     last = max(r["ts"] for r in before)
+    if after is not None and parse(last) <= after:
+        return {"at": None, "fair_prob": None, "sharp_prob": None, "venue_price_decimal": None, "books": 0,
+                "note": "No prices were recorded between the pick and the start, so there's no closing line"}
     rows = [r for r in before if r["ts"] == last]
     out = {"at": last, "minutes_before_start": round(minutes_between(last, start), 1),
            "fair_prob": None, "sharp_prob": None, "venue_price_decimal": None, "books": 0, "note": ""}
@@ -122,7 +129,7 @@ def grade_pick(entry: dict, result: dict, odds_rows: list[dict], now: datetime) 
     res, home_score, away_score = settle(pick, result)
     won = {"win": True, "loss": False, "push": None}[res]
     d = pick["price_decimal"]
-    close = closing_line(odds_rows, pick, start)
+    close = closing_line(odds_rows, pick, start, after=parse(pick["priced_at"]) if pick.get("priced_at") else None)
     clv_price = d / close["venue_price_decimal"] - 1 if close.get("venue_price_decimal") else None
     clv_prob = close["fair_prob"] * d - 1 if close.get("fair_prob") else None
     return {

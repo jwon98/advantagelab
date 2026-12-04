@@ -7,7 +7,8 @@ Dates and times are UTC. Raw responses are kept so rows can be rebuilt if the no
 prices that weren't recorded can never be recovered.
 
 The collector's small state file (which pulls are done, credits left) lives next to the snapshots so a
-Cloud Run Job and a laptop see the same state: state/collector.json.
+Cloud Run Job and a laptop see the same state: state/collector.json. Results derived from the snapshots
+(the scoreboard's baselines) live in derived/.
 """
 
 from __future__ import annotations
@@ -140,36 +141,45 @@ def read_rows(rel: str) -> list[dict]:
     return rows
 
 
-# --- collector state ---------------------------------------------------------------------------------------
+# --- small JSON files (collector state, derived results) -----------------------------------------------------
 
 STATE_REL = "state/collector.json"
 
 
-def load_state() -> dict:
+def load_json(rel: str) -> dict | None:
+    """A JSON file from the bucket (the shared copy), else the local copy. None if neither exists."""
     b = bucket()
     if b is not None:
         try:
-            blob = b.blob(f"{PREFIX}/{STATE_REL}")
+            blob = b.blob(f"{PREFIX}/{rel}")
             if blob.exists():
                 return json.loads(blob.download_as_text())
         except Exception as exc:  # noqa: BLE001
-            log.warning("Could not read state from the bucket (%s). Using the local copy.", exc.__class__.__name__)
-    path = local_root() / STATE_REL
+            log.warning("Could not read %s from the bucket (%s). Using the local copy.", rel, exc.__class__.__name__)
+    path = local_root() / rel
     if path.exists():
         return json.loads(path.read_text(encoding="utf-8"))
-    return {}
+    return None
 
 
-def save_state(state: dict) -> None:
-    data = json.dumps(state, indent=1, sort_keys=True).encode("utf-8")
-    path = local_root() / STATE_REL
+def save_json(rel: str, obj: dict) -> None:
+    data = json.dumps(obj, indent=1, sort_keys=True).encode("utf-8")
+    path = local_root() / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
     if config.SNAPSHOT_BUCKET:
         try:
-            _upload(STATE_REL, data, "application/json")
+            _upload(rel, data, "application/json")
         except Exception as exc:  # noqa: BLE001
-            log.warning("Could not save state to the bucket (%s).", exc.__class__.__name__)
+            log.warning("Could not save %s to the bucket (%s).", rel, exc.__class__.__name__)
+
+
+def load_state() -> dict:
+    return load_json(STATE_REL) or {}
+
+
+def save_state(state: dict) -> None:
+    save_json(STATE_REL, state)
 
 
 def now_utc() -> datetime:

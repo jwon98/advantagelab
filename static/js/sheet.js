@@ -57,6 +57,10 @@ const GLOSSARY = {
   implied: ["Chance the price implies", "The chance you'd need for this price to break even. If it's higher than the fair chance, the bet loses money on average."],
   best: ["Best price card", "No agent found an edge on this game. This card shows the best price at your books, and what it's worth on average. That's usually a small loss: the books' cut. You can still mock-bet it to see how it would turn out."],
   edgecard: ["Edge found", "An agent found a price that pays more than the fair chance says it should. The pick was logged with a timestamp before the game started. It will be graded after the game whether or not anyone bets it."],
+  ledger: ["Ledger check", "Every pick goes into a ledger before its game starts. Each entry stores a fingerprint (a SHA-256 hash) of its own contents plus the fingerprint of the entry before it. This page recomputes every fingerprint each time it loads. If anyone changed or deleted an old pick, or added one after the fact, the chain would break here."],
+  range: ["95% range", "With few bets, luck moves the average a lot. The range shows where the true average plausibly sits: if we could repeat this many times, about 95 of 100 ranges built this way would contain it. It's a normal approximation, so treat it as rough when there are only a few bets."],
+  clv: ["Closing line value", "How the price we took compares with the fair chance just before the game started, per $100. Prices move toward the truth as game time nears, so beating the closing line is the standard early sign of a real edge. It isn't proof: research has found bettors with positive closing line value who still lost money."],
+  brier: ["Brier score", "A score for probability forecasts: the average of (chance given − what happened)², where what happened is 1 or 0. Saying 50% every time scores 0.250. Lower is better."],
   mock: ["Mock bet", "A play-money bet. Nothing is placed anywhere and no money moves. We record the price you confirmed and grade it after the game, so you can see how it would have turned out."],
 };
 

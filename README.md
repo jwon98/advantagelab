@@ -31,6 +31,7 @@ credits a month.
 uv run python -m advantagelab.collector --dry-run   # free calls only, shows what would be paid for
 uv run python -m advantagelab.collector             # one real run
 uv run python -m advantagelab.referee               # grade from saved scores (no paid calls)
+uv run python -m advantagelab.scoreboard            # rebuild the Scoreboard baselines (no paid calls)
 powershell -ExecutionPolicy Bypass -File scripts\run_collector.ps1   # every 5 minutes
 ```
 
@@ -87,6 +88,7 @@ advantagelab/referee.py     grades picks after the game: result, closing line va
 advantagelab/kalshi_venue.py  Kalshi contracts matched to the same games, priced with the fee included
 advantagelab/quotes.py      the newest recorded price for any bet at any venue (no paid calls)
 advantagelab/mockbets.py    users' mock bets: place (with an "odds changed" check), cancel, grade
+advantagelab/scoreboard.py  Scoreboard: agent grades, baselines on the same games, calibration, your record
 advantagelab/feed.py        feed cards ("Edge found" picks re-priced at your books, "Best price" cards), Saved status
 advantagelab/users.py       per-user settings (books, sports, bet types), swipes, saved cards (Firestore)
 static/                the web page: plain HTML, CSS and JavaScript modules, no build step

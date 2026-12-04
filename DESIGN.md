@@ -93,7 +93,9 @@ treats them as unverified.
                loss: the books' cut). Every card can be mock-bet, so the feed is never empty.
    Saved       live status of saved cards, with a "Mock bet" button there too
    My bets     the user's mock bets: open ones with live status, settled ones with result and profit
-   Scoreboard  the referee's grades by scout and sport, with baselines
+   Scoreboard  the referee's grades by scout and sport, next to baselines on the same games, a
+               calibration check of the fair chance, the user's saves vs passes and mock bets, and a
+               live check of the ledger's hash chain
    Ask         plain-English questions about the ledger, answered with read-only SQL (stretch)
    How it works
    READ/WRITE: Firestore (user settings, saves, swipes, mock bets). READ: snapshots, ledger, cards.
@@ -126,6 +128,27 @@ from the agents' ledger. Swiping stays save (right) and pass (left), so a swipe 
 or not anyone sees it. Users only change a separate table of saves, passes and mock bets. This avoids
 selection bias: the scoreboard can't look better because only the winners got shown. It also allows
 "your saves vs your passes" as a comparison.
+
+**The Scoreboard (online eval).** It answers "did the agents do better than simple ways of betting the
+same games?", and it has data from the first finished game, even if the agents make no picks.
+- Agents: every ledger pick with its latest grade, by scout and sport. Return per $100 with a 95% range
+  (normal approximation, said so in the app), closing line value, the share that beat the close, and a
+  Brier check: was the consensus fair chance a better forecast than the picked book's own price? That
+  is the outlier-price idea tested directly.
+- Baselines, from every finished game we recorded: the main line at the last scheduled price check
+  before the start, the best price at the US sportsbooks we track, and the consensus fair chance.
+  "Random side" averages both sides (a coin flip). "Always the favorite" takes the moneyline side with
+  the higher fair chance. "Best price card side" takes the side with the better expected value, which is
+  what the feed's Best price cards show.
+- Calibration: the fair chance in bins against how often those bets won, and the Brier score (each
+  game and bet type counted once). Every card's expected value rests on this number, so it is checked
+  in the open.
+- You: saves vs passes graded at the card's price as flat $100 bets, and mock-bet results.
+- Ledger check: the app recomputes every hash on each load and says so, or says where the chain broke.
+- Closing line value needs a price recorded after the pick and before the start. If the pick's own pull
+  is the last one, CLV is left empty. It would otherwise just repeat our own estimate.
+- The baselines read every odds file and final score, so the collector job rebuilds them after new final
+  scores (`derived/benchmark.json`, about 4 s), and the app only reads the result.
 
 **Data and environment.**
 | Source | Access | Used for |
@@ -164,7 +187,7 @@ fast.
 | Pros and cons quality | LLM judge with a written rubric on a sample of cards, plus a golden example. | Model as judge |
 | Consistency | Same inputs run k times: does the card keep the same claims? Report pass^k. | pass^k |
 | Logic Scout and event matching | Hand-labeled pairs of linked markets and matched games across venues. Precision and recall. | Offline, gold |
-| Live forward test, Dec 4–9 | Every agent pick is graded after the game: result, CLV, ROI with a 95% CI, Brier vs the market. Baselines: random betting, always the favorite, and the market itself. | Online eval |
+| Live forward test, Dec 4–9 | Every agent pick is graded after the game: result, CLV, ROI with a 95% CI, Brier of the fair chance vs the picked price. Baselines on the same games: random side, always the favorite, best price card side. Calibration of the fair chance. All shown on the Scoreboard. | Online eval |
 | Backtest | Market Scout's longshot rule on settled Kalshi sports markets. | Offline, historical |
 
 **What to expect, honestly.** Six days is far too few bets to prove a profit. CLV and calibration are

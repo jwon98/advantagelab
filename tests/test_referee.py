@@ -96,6 +96,15 @@ def test_grade_with_closing_line_value():
     assert g["grader_version"] == referee.GRADER_VERSION
 
 
+def test_no_closing_line_when_nothing_was_recorded_after_the_pick():
+    """Only the pick's own pull exists before the start: CLV would just echo our edge, so it stays empty."""
+    ledger, entry = logged_pick(ml_pick_rows())
+    g = referee.grade_pick(entry, heat_result(), ml_pick_rows(), T_GRADE)
+    assert g["result"] == "loss"
+    assert g["clv_prob"] is None and g["clv_price"] is None and g["fair_prob_at_close"] is None
+    assert "between the pick and the start" in g["close"]["note"]
+
+
 def test_winning_side_profit():
     rows = []
     for b in ["pinnacle", "draftkings", "betmgm", "betrivers"]:
@@ -149,11 +158,11 @@ def test_run_grades_waits_voids_and_regrades(monkeypatch):
                         odds_loader=lambda *_a: odds)
     assert again["graded"] == [] and again["pending"] == 1             # only the later game is left
 
-    monkeypatch.setattr(referee, "GRADER_VERSION", 2)                    # a grading fix: re-grade all
+    monkeypatch.setattr(referee, "GRADER_VERSION", referee.GRADER_VERSION + 1)   # a grading fix: re-grade all
     redo = referee.run(T_GRADE + timedelta(hours=2), results={HEAT_GAME: heat_result()}, ledger=ledger,
                        odds_loader=lambda *_a: odds)
     assert len(redo["graded"]) == 1 and len(redo["voided"]) == 1
-    assert ledger.latest_grades()[1]["body"]["grader_version"] == 2
+    assert ledger.latest_grades()[1]["body"]["grader_version"] == referee.GRADER_VERSION
     assert ledger.verify()["ok"]
 
 

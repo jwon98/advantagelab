@@ -1,17 +1,253 @@
-// Scoreboard: the referee's grades. A first version that shows the collector's status until grading data is wired in.
-import { esc } from "./format.js";
+// Scoreboard: the referee's grades. Agents first (blue), simple baselines after (gray), each with a 95% range,
+// then the calibration check of the fair chance, the user's own record, and the latest picks.
+// Every number comes from /api/scoreboard, which computes it from recorded prices and final scores.
+import { api } from "./api.js";
+import { american, esc, money, pct, startTime } from "./format.js";
+import { explain } from "./sheet.js";
+
+const RULES = {
+  min_edge: "edge under the minimum", max_edge: "edge too big to trust", enough_books: "too few books agree",
+  fresh_price: "price too old", lead_time: "too close to the start", not_longshot: "long shot",
+  bettable_book: "not a US-regulated book", liquidity: "too few Kalshi contracts", best_price: "a better price elsewhere",
+};
+const RESULT = { win: "Won", loss: "Lost", push: "Push", void: "Void" };
+const per100 = (v) => (v == null ? "n/a" : money(v, { sign: true }));
+
+function record(r) {
+  if (r.kind === "baseline" && r.key === "random") return `${r.n} bet${r.n === 1 ? "" : "s"}, both sides averaged`;
+  const wl = `${r.wins}–${r.losses}${r.pushes ? `–${r.pushes}` : ""}`;
+  return `${r.n} bet${r.n === 1 ? "" : "s"}, ${wl}`;
+}
+
+function verdict(r) {
+  const { n, low, high } = r.roi;
+  if (!n) return r.kind === "agent" ? "No graded picks yet" : "No finished games yet";
+  if (low == null) return "One bet. Far too few to tell anything";
+  if (low > 0) return "Above zero, even at the low end of the range";
+  if (high < 0) return "Below zero, even at the high end of the range";
+  return "The range includes zero: can't be told apart from luck yet";
+}
+
+// --- the range chart: one row per strategy, dot = average return per $100, line = 95% range --------------------
+
+function rangeChart(rows) {
+  const vals = [0];
+  for (const r of rows) for (const v of [r.roi.mean, r.roi.low, r.roi.high]) if (v != null) vals.push(v);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const pad = Math.max(5, (hi - lo) * 0.08);
+  lo -= pad; hi += pad;
+  const x = (v) => ((v - lo) / (hi - lo)) * 100;
+  const ticks = niceTicks(lo, hi);
+  const axis = ticks.map((t) => `<span class="tick" style="left:${x(t)}%">${t === 0 ? "$0" : (t > 0 ? "+" : "−") + "$" + Math.abs(t)}</span>`).join("");
+  const grid = ticks.map((t) => `<span class="gridline ${t === 0 ? "zero" : ""}" style="left:${x(t)}%"></span>`).join("");
+  const body = rows.map((r, i) => {
+    const m = r.roi.mean;
+    const mark = m == null ? `<span class="nodata"><span>no data yet</span></span>`
+      : `${r.roi.low != null ? `<span class="whisker" style="left:${x(r.roi.low)}%;width:${x(r.roi.high) - x(r.roi.low)}%"></span>` : ""}
+         <span class="dot" style="left:${x(m)}%"></span>`;
+    const range = r.roi.low != null ? `${per100(r.roi.low)} to ${per100(r.roi.high)}` : "";
+    const label = `${r.label}: ${m == null ? "no data yet" : `${per100(m)} per $100`}${range ? `, 95% range ${range}` : ""}, ${record(r)}`;
+    return `<div class="rc-row ${r.kind}" tabindex="0" data-i="${i}" aria-label="${esc(label)}">
+      <div class="rc-label"><b>${esc(r.label)}</b><span>${esc(record(r))}</span></div>
+      <div class="rc-plot">${grid}${mark}</div>
+      <div class="rc-value"><b>${per100(m)}</b><span>${esc(range)}</span></div>
+    </div>`;
+  }).join("");
+  return `<div class="rc" role="group" aria-label="Average return per $100 bet, with 95% range">
+    ${body}
+    <div class="rc-row rc-axis" aria-hidden="true"><div class="rc-label"></div><div class="rc-plot">${axis}</div><div class="rc-value"></div></div>
+  </div>`;
+}
+
+function niceTicks(lo, hi) {
+  const span = hi - lo;
+  // at most 4 labels, so they never collide on a phone
+  const step = [5, 10, 20, 25, 50, 100, 200, 250, 500].find((s) => span / s <= 4) || 1000;
+  const out = [];
+  for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) out.push(t);
+  return out;
+}
+
+function statsTable(rows) {
+  const tr = rows.map((r) => `<tr class="${r.kind}">
+    <th scope="row">${esc(r.label)}</th><td>${r.n}</td>
+    <td>${r.key === "random" ? "n/a" : `${r.wins}–${r.losses}${r.pushes ? `–${r.pushes}` : ""}`}</td>
+    <td>${per100(r.roi.mean)}</td>
+    <td>${r.roi.low != null ? `${per100(r.roi.low)} to ${per100(r.roi.high)}` : "n/a"}</td>
+    <td>${r.clv.n ? per100(r.clv.mean) : "n/a"}</td>
+    <td>${r.beat_close == null ? "n/a" : pct(r.beat_close)}</td></tr>`).join("");
+  return `<details class="table-view"><summary>Show as a table</summary><div class="table-scroll"><table class="num">
+    <thead><tr><th scope="col">Strategy</th><th scope="col">Bets</th><th scope="col">Won–lost</th><th scope="col">Return per $100</th>
+    <th scope="col">95% range</th><th scope="col">Closing line value</th><th scope="col">Beat the close</th></tr></thead>
+    <tbody>${tr}</tbody></table></div></details>`;
+}
+
+// --- calibration: fair chance (x) vs how often it happened (y), one dot per bin --------------------------------
+
+function calibrationChart(cal) {
+  const bins = cal.bins.filter((b) => b.n);
+  if (!bins.length) return `<p class="small muted">No finished games yet.</p>`;
+  const W = 300, H = 270, L = 58, R = 18, T = 10, B = 42;     // room for the axis titles and the 100% labels
+  const sx = (v) => L + v * (W - L - R), sy = (v) => H - B - v * (H - B - T);
+  const ticks = [0, 0.25, 0.5, 0.75, 1];
+  const grid = ticks.map((t) => `<line class="grid" x1="${sx(0)}" x2="${sx(1)}" y1="${sy(t)}" y2="${sy(t)}"/>
+      <text class="tk" x="${L - 6}" y="${sy(t) + 4}" text-anchor="end">${t * 100}%</text>
+      <text class="tk" x="${sx(t)}" y="${H - B + 16}" text-anchor="middle">${t * 100}%</text>`).join("");
+  const dots = bins.map((b) => `<g class="cal-dot" tabindex="0" aria-label="${esc(`Fair chance ${pct(b.low)} to ${pct(b.high)}: predicted ${pct(b.predicted)}, happened ${pct(b.actual)}, ${b.n} bets`)}">
+      <circle class="hit" cx="${sx(b.predicted)}" cy="${sy(b.actual)}" r="12"/>
+      <circle class="mark" cx="${sx(b.predicted)}" cy="${sy(b.actual)}" r="5"/></g>`).join("");
+  return `<svg class="cal" viewBox="0 0 ${W} ${H}" role="img" aria-label="Calibration: fair chance against how often it happened">
+      ${grid}
+      <line class="diag" x1="${sx(0)}" y1="${sy(0)}" x2="${sx(1)}" y2="${sy(1)}"/>
+      <text class="ax" x="${sx(0.5)}" y="${H - 6}" text-anchor="middle">Fair chance we gave</text>
+      <text class="ax" transform="translate(13 ${sy(0.5)}) rotate(-90)" text-anchor="middle">How often it happened</text>
+      ${dots}</svg>`;
+}
+
+function calibrationTable(cal) {
+  const tr = cal.bins.map((b) => `<tr><th scope="row">${pct(b.low)} to ${pct(b.high)}</th><td>${b.n}</td>
+    <td>${b.n ? pct(b.predicted) : "n/a"}</td><td>${b.n ? pct(b.actual) : "n/a"}</td></tr>`).join("");
+  return `<details class="table-view"><summary>Show as a table</summary><div class="table-scroll"><table class="num">
+    <thead><tr><th scope="col">Fair chance</th><th scope="col">Bets</th><th scope="col">Average fair chance</th><th scope="col">How often it won</th></tr></thead>
+    <tbody>${tr}</tbody></table></div></details>`;
+}
+
+// --- sections -------------------------------------------------------------------------------------------------
+
+function ledgerLine(l) {
+  if (!l.entries) return `<div class="ledger-line"><span class="pill">Empty</span> The ledger has no entries yet.</div>`;
+  return l.ok
+    ? `<div class="ledger-line"><span class="pill win" aria-hidden="true">✓ Intact</span><span><b>Ledger check passed.</b> ${l.entries} entries, ${l.picks} pick${l.picks === 1 ? "" : "s"} (${l.open} waiting for a result). Every fingerprint matches. Latest: <span class="num">${esc(l.head)}</span>
+       <button class="q" type="button" data-explain="ledger" aria-label="What is the ledger check?">?</button></span></div>`
+    : `<div class="ledger-line bad"><span class="pill loss" aria-hidden="true">✕ Broken</span><span><b>Ledger check failed:</b> ${esc(l.problem)}.</span></div>`;
+}
+
+function activityLine(a, first) {
+  if (!a) return "";
+  const rules = Object.entries(a.rejected_by_rule || {}).slice(0, 3).map(([k, n]) => `${RULES[k] || k} (${n})`).join(", ");
+  const since = first ? new Date(first + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
+  return `<p class="small muted">Since ${esc(since)}: ${a.pick_pulls} scheduled price checks covering ${a.prices_checked.toLocaleString("en-US")} prices.
+    The scouts flagged ${a.candidates} possible edge${a.candidates === 1 ? "" : "s"}, and ${a.passed} passed the risk rules.${rules ? ` Most common reasons for turning one down: ${esc(rules)}.` : ""}</p>`;
+}
+
+function pickItem(p) {
+  const pill = p.status === "open" ? `<span class="pill">Waiting</span>` : `<span class="pill ${p.result}">${RESULT[p.result] || esc(p.result)}</span>`;
+  const graded = p.status === "graded"
+    ? `<div class="sub">Return ${per100(p.return_per_100)} per $100. Closing line value ${p.clv_prob == null ? `n/a${p.close_note ? ` (${esc(p.close_note.toLowerCase())})` : ""}` : per100(100 * p.clv_prob)}.</div>` : "";
+  return `<div class="item"><div class="top"><div class="title">${esc(p.bet)}</div>${pill}</div>
+    <div class="sub">${esc(p.away_team)} at ${esc(p.home_team)} · ${esc(startTime(p.commence_time))}</div>
+    <div class="sub">${esc(p.venue_name)} ${american(p.price_american)}, estimated edge ${per100(p.ev_per_100)} per $100. Ledger #${p.seq} · <span class="num">${esc(p.hash)}</span></div>
+    ${graded}</div>`;
+}
+
+function youSection(you) {
+  const rows = [you.saves, you.passes, you.mock_roi];
+  const anything = rows.some((r) => r.n);
+  return `<h2 class="sb-h">You</h2>
+    <p class="small muted">Your saves and passes are graded at the price on the card, as if you'd bet $100 on each. ${you.waiting ? `${you.waiting} of your swipes are for games that haven't finished.` : ""}</p>
+    ${anything ? rangeChart(rows) : `<p class="small">Nothing to grade yet. Swipe some cards in the feed, or place a mock bet, and come back after the games.</p>`}
+    <div class="stats" style="margin-top:12px">
+      <div class="stat"><b>${you.swipes}</b><span>Cards swiped</span></div>
+      <div class="stat"><b>${you.mock_bets.settled}</b><span>Mock bets settled</span></div>
+      <div class="stat"><b>${money(you.mock_bets.profit, { sign: true })}</b><span>Mock bet profit</span></div>
+      <div class="stat"><b>${you.mock_bets.open}</b><span>Mock bets open</span></div>
+    </div>`;
+}
 
 export async function render(view, { isCurrent }) {
-  const s = await fetch("/api/status").then((r) => r.json()).catch(() => ({}));
+  const data = await api.scoreboard();
   if (!isCurrent()) return;
-  const games = Object.values(s.upcoming_games || {}).reduce((a, b) => a + b, 0);
-  view.innerHTML = `<div class="page">
-    <h1>Scoreboard</h1>
-    <p class="lede">How the agents' picks did, graded by code after each game. This tab is being built.</p>
-    <div class="stats">
-      <div class="stat"><b>${s.last_run ? esc(new Date(s.last_run).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })) : "n/a"}</b><span>Last price check</span></div>
-      <div class="stat"><b>${games}</b><span>Upcoming games tracked</span></div>
-      <div class="stat"><b>${s.credits_left ?? "n/a"}</b><span>Odds API credits left</span></div>
-    </div>
-  </div>`;
+  let sport = "all";
+
+  const draw = () => {
+    const s = data.by_sport[sport];
+    const agents = s.rows.filter((r) => r.kind === "agent");
+    const noPicks = agents.every((r) => !r.n && !r.open);
+    const cal = s.calibration;
+    const ab = s.agent_brier;
+    const built = data.baselines.built_at
+      ? new Date(data.baselines.built_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : null;
+    view.innerHTML = `<div class="page sb">
+      <h1>Scoreboard</h1>
+      <p class="lede">Every agent pick is graded by code after the game, next to simple ways of betting the same games.</p>
+      <div class="seg sb-filter" role="group" aria-label="Sport">${data.sports.map((o) =>
+        `<button type="button" data-sport="${esc(o.key)}" aria-pressed="${o.key === sport}">${esc(o.name)}</button>`).join("")}</div>
+      ${ledgerLine(data.ledger)}
+
+      <h2 class="sb-h">Return per $100 bet</h2>
+      <p class="small muted">The dot is the average. The line is the 95% range <button class="q" type="button" data-explain="range" aria-label="What is the 95% range?">?</button>.
+        Zero means breaking even. A range that crosses zero can't be told apart from luck.</p>
+      ${noPicks ? `<div class="notice warn">No agent picks yet. Since the first price check, no price has cleared the risk rules. That's the honest result so far: the main lines have been efficient. The baselines below show what simple strategies did on the same games.</div>` : ""}
+      ${rangeChart(s.rows)}
+      <ul class="verdicts small">${s.rows.filter((r) => r.n).map((r) => `<li><b>${esc(r.label)}:</b> ${esc(verdict(r))}.</li>`).join("")}</ul>
+      ${statsTable(s.rows)}
+      <p class="tiny muted">Baselines use the last scheduled price check before each game, at the best price among the US sportsbooks we track (not Kalshi). Random side is the average of both sides. Closing line value <button class="q" type="button" data-explain="clv" aria-label="What is closing line value?">?</button> compares the price with the fair chance just before the start.
+        ${built ? `Baselines updated ${esc(built)} from ${s.games} finished game${s.games === 1 ? "" : "s"}.` : "No finished games have been graded yet. The first ones appear after tonight's games end."}</p>
+      ${activityLine(data.baselines.activity, data.baselines.first_day)}
+
+      <h2 class="sb-h">Is the fair chance right?</h2>
+      <p class="small muted">Every card's expected value rests on the fair chance. If it's right, things we gave a 40% chance should happen about 40% of the time, so the dots should sit near the diagonal.</p>
+      <div class="cal-wrap">${calibrationChart(cal)}</div>
+      ${cal.brier != null ? `<p class="small">Brier score <b class="num">${cal.brier.toFixed(3)}</b> across ${cal.markets} bets <button class="q" type="button" data-explain="brier" aria-label="What is a Brier score?">?</button>. A coin flip scores 0.250. Lower is better.</p>` : ""}
+      ${ab ? `<p class="small">On the agents' ${ab.n} graded pick${ab.n === 1 ? "" : "s"}: the fair chance scored <b class="num">${ab.fair.toFixed(3)}</b>, the picked book's own price scored <b class="num">${ab.price.toFixed(3)}</b>. If the fair chance keeps scoring lower, the outlier prices really were off.</p>` : ""}
+      ${calibrationTable(cal)}
+
+      ${youSection(data.you)}
+
+      <h2 class="sb-h">Latest agent picks</h2>
+      ${data.picks.filter((p) => sport === "all" || p.sport === sport).map(pickItem).join("") || `<p class="small muted">None yet.</p>`}
+    </div>`;
+  };
+  draw();
+
+  const onClick = (e) => {
+    const t = e.target.closest("button");
+    if (!t) return;
+    if (t.dataset.sport && t.dataset.sport !== sport) {
+      sport = t.dataset.sport;
+      const y = window.scrollY;
+      draw();
+      window.scrollTo(0, y);
+      view.querySelector(`[data-sport="${CSS.escape(sport)}"]`)?.focus({ preventScroll: true });
+    } else if (t.dataset.explain) {
+      explain(t.dataset.explain);
+    }
+  };
+  // hover and focus show the same details as a tooltip (the numbers are also on the page and in the tables)
+  const tip = document.createElement("div");
+  tip.className = "sb-tip";
+  tip.hidden = true;
+  document.body.appendChild(tip);
+  let current = null;
+  const place = () => {
+    if (!current || !document.contains(current)) { tip.hidden = true; current = null; return; }
+    const box = (current.querySelector(".mark, .dot") || current).getBoundingClientRect();
+    const w = tip.offsetWidth;
+    tip.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, box.left + box.width / 2 - w / 2))}px`;
+    tip.style.top = `${Math.max(8, box.top - tip.offsetHeight - 10)}px`;
+  };
+  const show = (e) => {
+    current = e.target.closest ? e.target.closest(".cal-dot, .rc-row:not(.rc-axis)") : null;
+    if (!current) { tip.hidden = true; return; }
+    tip.textContent = current.getAttribute("aria-label");
+    tip.hidden = false;
+    place();
+  };
+  const hide = () => { tip.hidden = true; current = null; };
+  const follow = () => { if (current) place(); };      // focusing an element scrolls it into view: keep the tip on it
+  view.addEventListener("click", onClick);
+  view.addEventListener("pointerover", show);
+  view.addEventListener("focusin", show);
+  view.addEventListener("pointerleave", hide);
+  view.addEventListener("focusout", hide);
+  window.addEventListener("scroll", follow, { passive: true });
+  return () => {
+    view.removeEventListener("click", onClick);
+    view.removeEventListener("pointerover", show);
+    view.removeEventListener("focusin", show);
+    view.removeEventListener("pointerleave", hide);
+    view.removeEventListener("focusout", hide);
+    window.removeEventListener("scroll", follow);
+    tip.remove();
+  };
 }

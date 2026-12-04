@@ -184,3 +184,39 @@ def test_other_pages_render(page, market, server):
         page.goto(f"{server}/#/{tab}")
         page.wait_for_function(f"document.getElementById('view').innerText.includes({text!r})")
         assert page.locator(f'.tabbar a[data-tab="{tab}"]').get_attribute("aria-current") == "page"
+
+
+@pytest.fixture
+def graded(monkeypatch):
+    """A graded agent pick in the ledger, and baselines from two finished games."""
+    from advantagelab import scoreboard
+    from tests.test_scoreboard import closing_pull, final, graded_ledger, pick_pull
+
+    led, _ = graded_ledger()
+    results = {"evt-1": final(110, 104), "evt-2": final(99, 101, event="evt-2")}
+    odds = pick_pull() + closing_pull() + pick_pull(event="evt-2") + closing_pull(event="evt-2")
+    bench = {"version": 1, "built_at": "2026-12-06T12:00:00Z", "first_day": "2026-12-04",
+             "rows": scoreboard.bench_rows(odds, results), "results": results,
+             "activity": {"pick_pulls": 3, "prices_checked": 120, "candidates": 4, "passed": 1,
+                          "rejected_by_rule": {"min_edge": 3}}}
+    monkeypatch.setattr(app_module.feed, "ledger_entries", led.entries)
+    monkeypatch.setattr(app_module.scoreboard, "load", lambda: bench)
+
+
+def test_scoreboard_rows_filter_and_tooltip(page, graded, server):
+    page.goto(server + "/#/scoreboard")
+    page.wait_for_selector(".rc")
+    labels = page.locator(".rc .rc-row:not(.rc-axis) .rc-label b").all_inner_texts()
+    assert labels[:4] == ["Price scout (outlier prices)", "Best price card side", "Always the favorite", "Random side"]
+    assert "Ledger check passed" in page.locator(".ledger-line").inner_text()
+    assert "Most common reasons" in page.locator(".sb").inner_text()
+    assert page.locator(".cal .cal-dot").count() >= 1
+    page.locator(".cal .cal-dot").first.focus()
+    assert page.locator(".sb-tip").is_visible() and "happened" in page.locator(".sb-tip").inner_text()
+    page.get_by_role("button", name="NFL", exact=True).click()
+    page.wait_for_function("document.querySelector('[data-sport=americanfootball_nfl]').getAttribute('aria-pressed') === 'true'")
+    assert "No agent picks yet" in page.locator(".sb").inner_text()
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    page.goto(server + "/#/how")                                   # leaving the page removes the tooltip
+    page.wait_for_selector(".prose")
+    assert page.locator(".sb-tip").count() == 0

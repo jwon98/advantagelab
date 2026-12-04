@@ -197,8 +197,13 @@ def clear_cache() -> None:
         _cache.clear()
 
 
+def ledger_entries() -> list[dict]:
+    """All ledger entries, read at most once a minute (the feed and the scoreboard share this read)."""
+    return cached("ledger", lambda: Ledger().entries())
+
+
 def ledger_picks() -> list[dict]:
-    return cached("picks", lambda: Ledger().picks())
+    return [e for e in ledger_entries() if e["kind"] == "pick"]
 
 
 

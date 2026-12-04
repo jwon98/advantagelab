@@ -24,5 +24,6 @@ export const api = {
   quote: (betKey, venue) => call("GET", `/api/quote?bet_key=${encodeURIComponent(betKey)}` + (venue ? `&venue=${encodeURIComponent(venue)}` : "")),
   placeMockBet: (body) => call("POST", "/api/mock-bets", body),
   mockBets: () => call("GET", "/api/mock-bets"),
+  scoreboard: () => call("GET", "/api/scoreboard"),
   cancelMockBet: (id) => call("POST", `/api/mock-bets/${encodeURIComponent(id)}/cancel`),
 };

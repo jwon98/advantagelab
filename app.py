@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from pydantic import BaseModel, Field
 
-from advantagelab import config, feed, mockbets, quotes, referee, snapshots, users
+from advantagelab import config, feed, mockbets, quotes, referee, scoreboard, snapshots, users
 from advantagelab.timeutil import parse
 from advantagelab.timeutil import now_utc
 
@@ -153,6 +153,16 @@ def saved(request: Request):
     for sport in sorted({c["sport"] for c in started}):
         results.update(feed.cached(f"results-{sport}", lambda sport=sport: referee.load_results(sport, window, now)))
     return {"items": feed.saved_status(sw, quotes.current(now), settings, now, results)}
+
+
+# --- scoreboard -------------------------------------------------------------------------------------------------
+
+@app.get("/api/scoreboard")
+def get_scoreboard(request: Request):
+    """The referee's grades by scout and sport, the baselines, the ledger check, and this user's own record."""
+    user = current_user(request)
+    bench = feed.cached("baselines", scoreboard.load)
+    return scoreboard.view(feed.ledger_entries(), bench, users.swipes(user), mockbets.list_for(user), now_utc())
 
 
 # --- quotes and mock bets ------------------------------------------------------------------------------------

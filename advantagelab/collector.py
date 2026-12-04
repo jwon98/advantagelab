@@ -302,6 +302,19 @@ def grade_safely(now: datetime, results: dict[str, dict]) -> dict:
     return out
 
 
+def refresh_baselines(state: dict, scores: dict, now: datetime) -> dict | None:
+    """Rebuild the scoreboard's baselines after new final scores (or when their format changed)."""
+    from advantagelab import scoreboard
+
+    finals = sum(v.get("final", 0) for v in scores.values() if isinstance(v, dict))
+    if not finals and (state.get("baselines") or {}).get("version") == scoreboard.BENCH_VERSION:
+        return None
+    rep = scoreboard.rebuild_safely(now)
+    if "error" not in rep:
+        state["baselines"] = {"version": scoreboard.BENCH_VERSION, "built_at": _iso(now), **rep}
+    return rep
+
+
 def make_picks_safely(rows: list[dict], now: datetime, sport: str, kalshi_rows: list[dict] | None = None) -> dict:
     """Run scouts → Risk Manager → ledger on a fresh pull. A failure here never stops the collector."""
     try:
@@ -362,6 +375,7 @@ def run(dry_run: bool = False, now: datetime | None = None, api: odds_api.OddsAP
         report["pulls"].append(done)
     if not dry_run:
         report["scores"] = collect_scores(api, state, now)
+        report["baselines"] = refresh_baselines(state, report["scores"], now)
     if api.credits:
         state["credits"] = {**api.credits, "at": _iso(now)}
     report["credits"] = state.get("credits")
@@ -422,6 +436,8 @@ def print_report(rep: dict) -> None:
     c = rep.get("credits") or {}
     print(f"  Odds API credits: {c.get('remaining')} left, {c.get('used')} used this month, "
           f"{rep.get('spent_today')} spent today")
+    if rep.get("baselines"):
+        print(f"  Scoreboard baselines rebuilt: {rep['baselines']}")
     if rep.get("uploads_pending"):
         print(f"  Uploads still pending: {rep['uploads_pending']}")
 
