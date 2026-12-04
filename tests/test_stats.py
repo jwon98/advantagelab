@@ -63,7 +63,7 @@ class FakeBDL:
 
     def games(self, season, start_date=None, end_date=None, max_pages=20):
         self.requests += 1
-        self.asked.append((season, start_date))
+        self.asked.append((season, start_date, end_date))
         return self.pages.get((season, start_date), [])
 
 
@@ -79,7 +79,7 @@ def test_refresh_nba_backfills_then_only_asks_for_recent_days(monkeypatch):
     assert stats.refresh_nba(NOW, client=first, backfill=True)["finals"] == 1
     later = FakeBDL({(2026, "2026-11-29"): [bdl(2, "2026-12-04", 101, 99), bdl(3, "2026-12-05", 0, 0, final=False)]})
     rep = stats.refresh_nba(NOW, client=later)
-    assert later.asked == [(2026, "2026-11-29")] and rep == {"games": 3, "finals": 2, "requests": 1}
+    assert later.asked == [(2026, "2026-11-29", "2026-12-06")] and rep == {"games": 3, "finals": 2, "requests": 1}
 
 
 def test_refresh_safely_once_a_day_and_never_raises(monkeypatch):

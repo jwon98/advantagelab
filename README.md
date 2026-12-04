@@ -81,7 +81,9 @@ advantagelab/oddsmath.py    betting math: odds, no-vig probability, EV, Kelly, K
 advantagelab/collector.py   what to pull and when, with the credit budget guard
 advantagelab/sources/       The Odds API and Kalshi clients, nflverse and balldontlie results
 advantagelab/snapshots.py   local + Cloud Storage snapshot files
-advantagelab/scouts/        the scouts, run in parallel (price.py: outlier prices across books)
+advantagelab/scouts/        the scouts, run in parallel (price.py: outlier prices across books,
+                            market.py: Kalshi ladder lines no sportsbook prices, favorite side only)
+advantagelab/ladder.py      the model that prices lines no sportsbook offers, from the books' main line
 advantagelab/candidates.py  the candidate format every scout returns (schema-checked)
 advantagelab/risk.py        Risk Manager: the rules a candidate must pass to become a pick
 advantagelab/ledger.py      append-only, hash-chained ledger of picks and grades (Firestore)

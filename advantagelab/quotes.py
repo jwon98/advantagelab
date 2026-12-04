@@ -14,7 +14,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from statistics import mean
 
-from advantagelab import config, kalshi_venue, oddsmath, snapshots
+from advantagelab import config, kalshi_venue, ladder, oddsmath, snapshots
 from advantagelab.candidates import bet_key as make_bet_key
 from advantagelab.candidates import describe_bet
 from advantagelab.scouts.price import NOT_IN_CONSENSUS, group_lines
@@ -74,6 +74,13 @@ class QuoteBook:
             for side, r in any_sides.items():
                 self.fair[make_bet_key(r["event_id"], r["market"], side, r.get("point"))] = mean(
                     nv[side] for nv in no_vig.values())
+        # Lines no two sportsbooks price (Kalshi's ladder rungs): the ladder model's fair chance, labeled.
+        self.fair_source: dict[str, str] = {k: "consensus" for k in self.fair}
+        self.model_note: dict[str, str] = {}
+        for key, (p, center) in ladder.model_fairs(rows, skip=set(self.fair)).items():
+            self.fair[key] = p
+            self.fair_source[key] = "model"
+            self.model_note[key] = ladder.describe(center)
 
     def quote(self, bet_key: str, venue: str, now: datetime | None = None) -> dict | None:
         r = self.by_bet.get(bet_key, {}).get(venue)
@@ -88,6 +95,7 @@ class QuoteBook:
             "price_decimal": r["price_decimal"], "price_american": int(r["price_american"]),
             "priced_at": r["ts"], "age_minutes": round(minutes_between(r["ts"], now or self.now), 1),
             "fair_prob": fair, "ev_per_100": oddsmath.ev_per_100(fair, r["price_decimal"]) if fair else None,
+            "fair_source": self.fair_source.get(bet_key), "fair_note": self.model_note.get(bet_key),
             "venue_ref": r.get("venue_ref"), "liquidity": r.get("liquidity"),
         }
 

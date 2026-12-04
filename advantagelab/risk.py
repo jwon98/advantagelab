@@ -117,14 +117,29 @@ def review(candidates: list[Candidate], now: datetime, limits: Limits | None = N
         else:
             passed.setdefault(c.bet_key, []).append(c)
 
-    picks = []
+    best_of: list[tuple[Candidate, list[Candidate]]] = []
     for group in passed.values():
         group.sort(key=lambda c: (c.price_decimal, c.edge), reverse=True)
         best, rest = group[0], group[1:]
-        picks.append(to_pick(best, limits, rest))
+        best_of.append((best, rest))
         for o in rest:
             rejections.append(_rejection(o, [{"rule": "best_price", "reason":
                 f"{_name(best.venue)} has a better price for the same bet ({best.price_american:+d})"}], now))
+
+    # Rungs of one Kalshi ladder move together, so the Market Scout gets one pick per game and bet type.
+    ladders: dict[tuple, list] = {}
+    for best, rest in best_of:
+        if best.scout == "market":
+            ladders.setdefault((best.event_id, best.market), []).append((best, rest))
+    dropped = set()
+    for rungs in ladders.values():
+        rungs.sort(key=lambda br: br[0].edge, reverse=True)
+        top = rungs[0][0]
+        for c, _rest in rungs[1:]:
+            dropped.add(c.candidate_id)
+            rejections.append(_rejection(c, [{"rule": "one_per_ladder", "reason":
+                f"Another line of the same Kalshi ladder has a bigger edge ({top.bet})"}], now))
+    picks = [to_pick(best, limits, rest) for best, rest in best_of if best.candidate_id not in dropped]
     picks.sort(key=lambda p: p["edge"], reverse=True)
     return Review(picks=picks, rejections=rejections, checked=len(candidates))
 

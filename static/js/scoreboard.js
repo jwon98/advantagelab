@@ -9,6 +9,7 @@ const RULES = {
   min_edge: "edge under the minimum", max_edge: "edge too big to trust", enough_books: "too few books agree",
   fresh_price: "price too old", lead_time: "too close to the start", not_longshot: "long shot",
   bettable_book: "not a US-regulated book", liquidity: "too few Kalshi contracts", best_price: "a better price elsewhere",
+  one_per_ladder: "a better line on the same Kalshi ladder",
 };
 const RESULT = { win: "Won", loss: "Lost", push: "Push", void: "Void" };
 const per100 = (v) => (v == null ? "n/a" : money(v, { sign: true }));

@@ -141,7 +141,8 @@ def refresh_nba(now: datetime, client=None, backfill: bool = False) -> dict:
         season = current_season("basketball_nba", now.date())
         finals = [g["game_date"] for g in existing.values() if g["season"] == season and g["home_score"] is not None]
         start = (date.fromisoformat(max(finals)) - timedelta(days=2)).isoformat() if finals else None
-        raw = client.games(season, start_date=start)
+        # end at tomorrow: without it the API pages through the rest of the season's schedule (~10 requests)
+        raw = client.games(season, start_date=start, end_date=(now.date() + timedelta(days=1)).isoformat())
     for g in balldontlie.normalize(raw):
         existing[g["game_id"]] = g
     games = sorted(existing.values(), key=lambda g: (g["game_date"], g["game_id"]))

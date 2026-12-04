@@ -12,7 +12,8 @@ export function render(view) {
 
     <h2>3. Look for outliers</h2>
     <p>The price scout looks for one book whose price pays more than the fair chance says it should. This is the strongest idea in the research. A 10-year backtest of this rule found a small profit, and so did real bets, until the books limited the accounts (<a href="https://arxiv.org/pdf/1710.02824" target="_blank" rel="noopener">Kaunitz and others, 2017</a>).</p>
-    <p>On Kalshi we add the exact trading fee to the price first. The fee is highest near 50¢. Research on Kalshi found that very cheap contracts lose most of the money put in (<a href="https://www.ucd.ie/economics/t4media/WP2025_19.pdf" target="_blank" rel="noopener">Bürgi, Deng and Whelan, 2025</a>).</p>
+    <p>On Kalshi we add the exact trading fee to the price first. The fee is highest near 50¢. Research on Kalshi found that very cheap contracts lose most of the money put in, while contracts bought at 50¢ and up did slightly better than break-even (<a href="https://www.ucd.ie/economics/t4media/WP2025_19.pdf" target="_blank" rel="noopener">Bürgi, Deng and Whelan, 2025</a>).</p>
+    <p>The market scout uses that. Kalshi lists a whole ladder of lines for each game, like "wins by over 1.5", "over 3.5" and so on. Sportsbooks only price the main line, so we estimate the rest with a simple model: the final margin is spread out around the books' main line in a bell curve. For the NFL we measured how wide that curve is from past games. For the NBA we use a typical value for now. The scout only buys the expensive side of a rung, never the cheap long shot.</p>
 
     <h2>4. Check the risks</h2>
     <p>A risk manager written in plain code keeps a pick only if all of these hold:</p>
@@ -22,6 +23,7 @@ export function render(view) {
       <li>The price is less than 30 minutes old, and the game is at least 30 minutes away.</li>
       <li>The bet isn't a long shot (fair chance at least 10%).</li>
       <li>It's at a US-regulated book or Kalshi, with enough Kalshi contracts on offer.</li>
+      <li>Only one line per Kalshi ladder, since the lines of one ladder rise and fall together.</li>
     </ul>
     <p>The suggested paper stake is a quarter of the Kelly stake, capped at 2% of a $1,000 paper bankroll.</p>
 
@@ -31,6 +33,14 @@ export function render(view) {
     <h2>6. Grade it</h2>
     <p>After the final score, the referee (code, not a language model) grades each pick. It records the result, the profit, and the closing line value: whether the price we took beat the last price before the game. Closing line value is the standard early signal of a real edge, but it isn't proof (<a href="https://www.karlwhelan.com/?p=2595" target="_blank" rel="noopener">Whelan</a>).</p>
 
+    <h2>7. Write the card</h2>
+    <p>Language-model agents write the words on each card. They never write numbers on their own.</p>
+    <ul>
+      <li>A trend agent writes a database query over past results and a sentence with blanks. Code runs the query, fills the blanks and runs it again to check. Tap "How we got this" to see the query.</li>
+      <li>An advocate argues for the bet, a skeptic argues against it, and an editor trims both. Each point has to cite facts that code computed.</li>
+      <li>Code drops any point with a number that isn't in the facts it cites, and any point that calls a bet a sure thing.</li>
+    </ul>
+
     <h2>Mock bets</h2>
     <p>Any card can be mock-bet with play money. We record the newest price at the book you choose. If it changed since you looked, we show the new price and ask again. The same referee grades your bets after the game.</p>
 
@@ -38,7 +48,7 @@ export function render(view) {
     <ul>
       <li>Most of the time the books' prices are efficient, so most cards show a small expected loss. That's the books' cut, shown honestly.</li>
       <li>A week of picks is far too few to prove an edge. Expect wide error bars.</li>
-      <li>Expected value assumes the fair chance is right. It's an estimate.</li>
+      <li>Expected value assumes the fair chance is right. It's an estimate. For Kalshi's ladder lines it comes from a model, and for the NBA that model's width is a typical value, not yet measured on our own games.</li>
       <li>Books limit winning accounts. A paper edge may not be bettable in real life.</li>
     </ul>
 

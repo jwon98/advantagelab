@@ -133,8 +133,9 @@ def fact_sheet(card: dict, book, now: datetime) -> list[dict]:
     venue = card["venue_name"] + (" (fee included)" if card["venue"] == "kalshi" else "")
     facts.append(fact("F2", f"Best price at the US books we track: {venue} {_american(card['price_american'])}"))
     if card.get("fair_prob") is not None:
-        facts.append(fact("F3", f"Fair chance (each sportsbook's cut removed, then averaged across books): "
-                                f"{100 * card['fair_prob']:.1f}%", 100 * card["fair_prob"]))
+        how = ("from a model of the sportsbooks' main line, since no sportsbook offers this line"
+               if card.get("fair_source") == "model" else "each sportsbook's cut removed, then averaged across books")
+        facts.append(fact("F3", f"Fair chance ({how}): {100 * card['fair_prob']:.1f}%", 100 * card["fair_prob"]))
         facts.append(fact("F4", f"Chance this loses, using the fair chance: {100 * card['prob_lose']:.1f}%",
                           100 * card["prob_lose"]))
     facts.append(fact("F5", f"Break-even chance at the best price: {100 * card['implied_prob']:.1f}%",

@@ -151,6 +151,7 @@ function detailsHtml(c) {
     ${kalshi}
     ${wordsDetailsHtml(c)}
     <p class="section-title">How the numbers are made</p>
+    ${c.fair_note ? `<p class="small"><b>This line's fair chance is from a model.</b> ${esc(c.fair_note)}</p>` : ""}
     <p class="small">The fair chance removes each sportsbook's cut and averages the books, including Pinnacle and the offshore books. Kalshi is never in that average. Expected value compares that chance with the price. All of these numbers are computed by code from recorded prices, not by a language model.</p>
     <div class="actions"><button class="btn" type="button" data-close>Close</button></div>`;
 }

@@ -23,13 +23,13 @@ from collections import Counter
 from datetime import datetime, timedelta
 from statistics import mean
 
-from advantagelab import config, oddsmath, snapshots
+from advantagelab import config, ladder, oddsmath, snapshots
 from advantagelab.ledger import Ledger
 from advantagelab.scouts.price import SHARP_BOOK, group_lines, line_key
 from advantagelab.timeutil import iso, minutes_between, parse
 
 log = logging.getLogger("advantagelab.referee")
-GRADER_VERSION = 2          # 2: the closing snapshot must come after the pick's own price (else no CLV)
+GRADER_VERSION = 3          # 2: closing snapshot after the pick's price. 3: ladder-model close for Market Scout picks
 # Hours after the start when a game is usually over (first score check). Later checks follow hourly.
 GAME_HOURS = {"basketball_nba": 2.75, "americanfootball_nfl": 3.25}
 VOID_AFTER_HOURS = 96       # no final score by then: postponed or cancelled, graded as void (stake back)
@@ -72,6 +72,13 @@ def closing_line(odds_rows: list[dict], pick: dict, start: datetime, after: date
            "fair_prob": None, "sharp_prob": None, "venue_price_decimal": None, "books": 0, "note": ""}
     key_row = {"market": pick["market"], "side": pick["side"], "point": pick["point"], "home_team": pick["home_team"]}
     books = group_lines(rows).get((pick["event_id"], pick["market"], line_key(key_row)))
+    if not books and pick.get("scout") == "market":
+        # a Kalshi ladder rung no sportsbook offers: the same model, on the books' closing main line
+        center = ladder.centers(rows).get((pick["event_id"], pick["market"]))
+        if center:
+            out.update(fair_prob=ladder.fair(center, pick["side"], pick["point"]), books=len(center.books),
+                       note=f"Closing fair chance from the ladder model on the books' closing main line ({center.line:g})")
+            return out
     if not books:
         lines = Counter(line_key(r) for r in rows if r["market"] == pick["market"])
         main = lines.most_common(1)[0][0] if lines else None

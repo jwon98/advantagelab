@@ -44,6 +44,7 @@ def _card_base(q: dict, user_books: list[str], book: QuoteBook, now: datetime) -
         "venue": q["venue"], "venue_name": q["venue_name"], "venue_ref": q.get("venue_ref"),
         "price_decimal": d, "price_american": q["price_american"], "priced_at": q["priced_at"],
         "age_minutes": q["age_minutes"], "fair_prob": fair, "implied_prob": 1 / d,
+        "fair_source": q.get("fair_source"), "fair_note": q.get("fair_note"),
         "ev_per_100": q["ev_per_100"], "prob_lose": None if fair is None else 1 - fair,
         "books": [{"venue": o["venue"], "venue_name": o["venue_name"], "price_american": o["price_american"],
                    "price_decimal": o["price_decimal"], "age_minutes": o["age_minutes"]} for o in others],

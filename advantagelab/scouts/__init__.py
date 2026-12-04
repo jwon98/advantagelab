@@ -17,7 +17,7 @@ from pydantic import ValidationError
 
 from advantagelab import kalshi_venue
 from advantagelab.candidates import Candidate
-from advantagelab.scouts import price
+from advantagelab.scouts import market, price
 
 log = logging.getLogger("advantagelab.scouts")
 
@@ -29,14 +29,21 @@ class ScoutInput:
     kalshi_rows: list[dict] = field(default_factory=list)    # latest Kalshi snapshot (for later scouts)
 
 
+def _kalshi(inp: ScoutInput) -> list[dict]:
+    # Kalshi contracts for the same games, as one more venue (fee included in the price).
+    return kalshi_venue.venue_rows(inp.odds_rows, kalshi_venue.latest_by_market(inp.kalshi_rows))
+
+
 def _price(inp: ScoutInput) -> list[Candidate]:
     # The scout's own floor is low on purpose: the Risk Manager applies the real minimum and logs why.
-    # Kalshi contracts for the same games join as one more venue (fee included in the price).
-    kalshi = kalshi_venue.venue_rows(inp.odds_rows, kalshi_venue.latest_by_market(inp.kalshi_rows))
-    return price.scout(inp.odds_rows + kalshi, min_consensus_books=2)
+    return price.scout(inp.odds_rows + _kalshi(inp), min_consensus_books=2)
 
 
-SCOUTS: dict[str, Callable[[ScoutInput], list]] = {"price": _price}
+def _market(inp: ScoutInput) -> list[Candidate]:
+    return market.scout(inp.odds_rows + _kalshi(inp))
+
+
+SCOUTS: dict[str, Callable[[ScoutInput], list]] = {"price": _price, "market": _market}
 
 
 def run_all(inp: ScoutInput, scouts: dict[str, Callable[[ScoutInput], list]] | None = None

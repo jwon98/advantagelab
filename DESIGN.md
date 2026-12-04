@@ -37,8 +37,8 @@ Strategies are ranked by strength of evidence. Advantage Lab leans on the struct
 2. **Longshot bias on Kalshi.** Contracts priced at 10¢ or less lost over 60% of the money put in.
    Contracts above 70¢ earned small positive returns after fees. Makers (people posting limit orders)
    did much better than takers. The bias looks weaker in 2025 data.
-   Bürgi, Deng & Whelan, https://www.ucd.ie/economics/t4media/WP2025_19.pdf → **Market Scout** (a filter
-   and maker limit prices, see below).
+   Bürgi, Deng & Whelan, https://www.ucd.ie/economics/t4media/WP2025_19.pdf → **Market Scout** (Kalshi's
+   ladder lines, favorite side only, see below).
 3. **Logical arbitrage between linked markets.** For example, "wins the game" priced below "wins by
    6.5+". https://arxiv.org/abs/2508.03474 → **Logic Scout**.
 4. **Out-forecasting the market is the weakest route.** On Prophet Arena, frontier LLMs about tie the
@@ -60,7 +60,8 @@ treats them as unverified.
    Price Scout   (code)  no-vig consensus across books, outlier-price rule. Each book is compared
                          with the average of the OTHER books (leave-one-out), on the same line only.
                          Kalshi is one more venue, with its exact fee taken out (next step).
-   Market Scout  (code)  Kalshi longshot filter and maker limit-price suggestions
+   Market Scout  (code)  Kalshi ladder rungs no sportsbook prices, priced with a model of the books'
+                         main line, favorite side (50¢+) only. One pick per ladder.
    Logic Scout   (code)  linked Kalshi markets that contradict each other (game vs spread vs total)
    Forecaster    (LLM)   stretch goal only
         ▼
@@ -68,7 +69,8 @@ treats them as unverified.
         │               min-book checks, capped fractional Kelly stake. Logs every rejection and why.
         │               Rules (defaults in config.py): US-regulated book only, edge between +$2 and
         │               +$12 per $100, at least 4 other books, price under 30 min old, 30+ min before
-        │               the start, fair chance at least 10%, best price only. Stake: quarter Kelly,
+        │               the start, fair chance at least 10%, best price only, one line per Kalshi
+        │               ladder, at least 100 Kalshi contracts on offer. Stake: quarter Kelly,
         │               at most 2% of a $1,000 paper bankroll.
         ▼
  Referee (code) ── WRITE: append-only, hash-chained ledger in Firestore. Every candidate that passes
@@ -113,10 +115,26 @@ ticker (for example `KXNBAGAME-26DEC03WASMIA` and `KXNBASPREAD-26DEC03WASMIA`). 
 check is a rule, and an LLM would add cost and errors without adding value. Matching the same game across
 venues uses team-code tables and start times.
 
-**Why the Market Scout is mostly a filter.** The longshot result is an average over all of Kalshi. For a
-sports contract we also have a sportsbook consensus for the same game, and that is direct evidence about
-that game. So Price Scout prices Kalshi contracts against the consensus. The longshot result is used to
-refuse cheap longshots and to suggest maker limit prices, which pay lower fees.
+**Market Scout: Kalshi's ladders.** The first plan was a maker strategy: post a limit order at the bid
++ 1¢ and pay the lower maker fee. On real data (Dec 4) that didn't work. Only 16 of 372 Kalshi contracts
+had a sportsbook price for the same line, liquid markets had a 1¢ spread (so bid + 1¢ = the ask), and the
+best maker trade was worth +$0.82 per $100, under the minimum edge. The other 356 contracts are Kalshi's
+ladder: "wins by over 1.5", "over 3.5", ... "over 25.5", and the same for totals. No sportsbook prices those.
+
+So the Market Scout prices every rung with a model (`advantagelab/ladder.py`): the final margin (or total)
+is normally distributed around a center fitted to the sportsbook consensus at the main line. At the main
+line the model returns the consensus exactly. The width is how far results land from the closing line:
+for the NFL, measured on 1,873 nflverse games since 2020 (12.6 points for the margin, 13.1 for the total).
+For the NBA we have no historical closing lines yet, so it uses typical published values (12 and 18),
+and the app says so on every card that uses it.
+
+The longshot result decides which side to buy. The scout only buys contracts at 50¢ or more, the side
+opposite the longshot, where the paper found the positive returns. In a dry run on the Dec 4 NBA slate,
+the model put the cheapest rungs (4–7¢) at a 1–2% fair chance, so buying them would lose about 70% on
+average, as the paper says. The far tails are also where the model is weakest, so `max_edge` (12%) refuses
+"huge" model edges. Rungs of one ladder move together, so the Risk Manager keeps one rung per game and bet
+type (`one_per_ladder`). The same dry run found 42 candidates and 1 pick (76ers +4.5 at Kalshi, −183,
++$5.38 per $100). The referee grades CLV for these picks with the same model on the books' closing line.
 
 **Mock bets (human in the loop).** A user can mock-bet the bet on any feed card to see how it would
 turn out, without real money. "Mock bet" opens an amount picker (any stake, no bankroll), shows what
@@ -234,7 +252,7 @@ fast.
 | Consistency | Same inputs run k times: does the card keep the same claims? Report pass^k. | pass^k |
 | Logic Scout and event matching | Hand-labeled pairs of linked markets and matched games across venues. Precision and recall. | Offline, gold |
 | Live forward test, Dec 4–9 | Every agent pick is graded after the game: result, CLV, ROI with a 95% CI, Brier of the fair chance vs the picked price. Baselines on the same games: random side, always the favorite, best price card side. Calibration of the fair chance. All shown on the Scoreboard. | Online eval |
-| Backtest | Market Scout's longshot rule on settled Kalshi sports markets. | Offline, historical |
+| Ladder model calibration | Every settled Kalshi ladder rung (we record settlements) gives an outcome for a model fair chance. Brier score and calibration of the model vs Kalshi's own prices, and the NBA width fitted on our games instead of assumed. | Offline, historical |
 
 **What to expect, honestly.** Six days is far too few bets to prove a profit. CLV and calibration are
 the early signals, and ROI will have a wide confidence interval. Either result is fine if it's measured
@@ -302,6 +320,7 @@ What I was least sure would work, and how it turned out (outcomes filled in as t
 | Can a language model write card text without inventing numbers? | It never writes numbers on its own. It cites facts, and code checks every number against them, or fills blanks from re-run SQL. | Working. In the first real-model test (4 cards, 2 NFL games) no point was dropped, and all 8 trend candidates passed. The checks are proven on deliberate mistakes in offline tests. Larger sample on Dec 8. |
 | A trend sentence that misdescribes its SQL | Code can't see this. Planned judge eval on a sample. | *To be measured* |
 | NBA results data from a cloud server | stats.nba.com was the plan | stats.nba.com, nba.com and the NBA CDN return 403 even from a laptop. Switched to the balldontlie API (free key, 5 requests a minute, incremental daily refresh). |
+| The ladder model's tails | Normal tails may be wrong far from the main line. Buy only the 50¢+ side, cap edges at 12%, check calibration on settled rungs. NBA width assumed until measured. | *To be measured* |
 | Rewriting cards every 5 minutes as Kalshi prices move | Rewrite only after a newer sportsbook pull. The feed hides words written for another price. | Built and tested offline |
 | Kalshi fee details | Taker 0.07 × C × P × (1−P). Maker rate looks like 0.25× taker for sports (`quadratic_with_maker_fees`). Rounding to be confirmed against Kalshi's fee schedule. | *To be confirmed* |
 
