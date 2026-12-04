@@ -81,7 +81,9 @@ def closing_line(odds_rows: list[dict], pick: dict, start: datetime) -> dict:
     out["sharp_prob"] = no_vig[SHARP_BOOK][pick["side"]] if SHARP_BOOK in no_vig else None
     venue = books.get(pick["venue"], {}).get(pick["side"])
     out["venue_price_decimal"] = venue["price_decimal"] if venue else None
-    if not venue:
+    if pick["venue"] == "kalshi":
+        out["note"] = "Kalshi's own closing price isn't checked yet. CLV uses the sportsbook closing consensus"
+    elif not venue:
         out["note"] = f"{config.BOOK_NAMES.get(pick['venue'], pick['venue'])} had no price for this bet at close"
     return out
 
@@ -105,6 +107,10 @@ def grade_pick(entry: dict, result: dict, odds_rows: list[dict], now: datetime) 
     home_score, away_score = scores_for_pick(pick, result)
     res = bet_result(pick["market"], pick["side"], pick["point"], pick["home_team"], pick["away_team"],
                      home_score, away_score)
+    contract = (pick.get("venue_ref") or {}).get("contract")
+    if res == "push" and pick["venue"] == "kalshi" and pick["market"] == "h2h" and contract:
+        # Kalshi has no push: on a tie every "team wins" contract settles NO.
+        res = "win" if contract == "no" else "loss"
     won = {"win": True, "loss": False, "push": None}[res]
     d = pick["price_decimal"]
     close = closing_line(odds_rows, pick, start)

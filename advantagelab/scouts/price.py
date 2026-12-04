@@ -54,6 +54,11 @@ def group_lines(rows: list[dict]) -> dict[tuple, dict[str, dict[str, dict]]]:
     return out
 
 
+# Venues that are compared against the consensus but never part of it. Kalshi's two sides include its
+# fee and a bid/ask spread, and its order books can be thin, so the fair price comes from sportsbooks.
+NOT_IN_CONSENSUS = frozenset({"kalshi"})
+
+
 def scout(rows: list[dict], min_consensus_books: int = 2) -> list[Candidate]:
     """Every positive-edge price, with its fair chance from at least `min_consensus_books` other books."""
     candidates = []
@@ -64,7 +69,7 @@ def scout(rows: list[dict], min_consensus_books: int = 2) -> list[Candidate]:
             probs = oddsmath.no_vig_probs([sides[n]["price_decimal"] for n in names])
             no_vig[book] = dict(zip(names, probs))
         for book, sides in books.items():
-            others = [b for b in books if b != book]
+            others = [b for b in books if b != book and b not in NOT_IN_CONSENSUS]
             if len(others) < min_consensus_books:
                 continue
             for side, row in sides.items():
@@ -84,6 +89,6 @@ def scout(rows: list[dict], min_consensus_books: int = 2) -> list[Candidate]:
                     fair_prob=fair, implied_prob=oddsmath.implied_prob(price),
                     edge=ev / 100, ev_per_100=ev, consensus_books=sorted(others),
                     sharp_prob=no_vig[SHARP_BOOK][side] if SHARP_BOOK in no_vig and SHARP_BOOK != book else None,
-                    method=METHOD,
+                    method=METHOD, liquidity=row.get("liquidity"), venue_ref=row.get("venue_ref"),
                 ))
     return candidates

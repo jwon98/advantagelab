@@ -88,11 +88,12 @@ treats them as unverified.
         ▼
  Web app (FastAPI on Cloud Run, behind IAP)
    Feed        swipe right to save, left to pass. Filtered by the user's chosen sportsbooks.
-   Saved       live status of saved cards, "Lock in paper bet" (human approval step)
+   Saved       live status of saved cards, with a "Mock bet" button there too
+   My bets     the user's mock bets: open ones with live status, settled ones with result and profit
    Scoreboard  the referee's grades by scout and sport, with baselines
    Ask         plain-English questions about the ledger, answered with read-only SQL (stretch)
    How it works
-   READ/WRITE: Firestore (user settings, saves, swipes, lock-ins). READ: snapshots, ledger, cards.
+   READ/WRITE: Firestore (user settings, saves, swipes, mock bets). READ: snapshots, ledger, cards.
 ```
 
 **Who decides what.** Every number is computed by plain code: probabilities, edge, stake, fees and
@@ -110,8 +111,16 @@ sports contract we also have a sportsbook consensus for the same game, and that 
 that game. So Price Scout prices Kalshi contracts against the consensus. The longshot result is used to
 refuse cheap longshots and to suggest maker limit prices, which pay lower fees.
 
+**Mock bets (human in the loop).** A user can mock-bet the bet on any feed card to see how it would
+turn out, without real money. "Mock bet" opens an amount picker (any stake, no bankroll), shows what
+it would pay, the chance it loses, and the expected profit, and asks the user to confirm. The price is
+the latest recorded price for that bet at the user's chosen book, at the moment of confirming, and is
+labeled with how old it is. Mock bets are refused once the game starts and can be cancelled until then.
+The referee grades them with the same code as the agent picks. They live in Firestore per user, apart
+from the agents' ledger. Swiping stays save (right) and pass (left), so a swipe never places a bet.
+
 **Agent picks vs user picks.** The ledger records every candidate that passes the Risk Manager, whether
-or not anyone sees it. Users only change a separate table of saves, passes and lock-ins. This avoids
+or not anyone sees it. Users only change a separate table of saves, passes and mock bets. This avoids
 selection bias: the scoreboard can't look better because only the winners got shown. It also allows
 "your saves vs your passes" as a comparison.
 
@@ -122,7 +131,7 @@ selection bias: the scoreboard can't look better because only the winners got sh
 | Kalshi public market data | READ, no login | Prices, closing prices, settlement (results) |
 | nflverse | READ | NFL results and stat trends |
 | Cloud Storage | WRITE (collector), READ (app) | Snapshots, raw and normalized |
-| Firestore | READ/WRITE | Ledger, cards, user settings, saves, swipes, lock-ins |
+| Firestore | READ/WRITE | Ledger, cards, user settings, saves, swipes, mock bets |
 | Gemini on Vertex AI | READ | Card writing (Trend, Advocate, Skeptic, Editor), Ask tab |
 
 **The credit budget.** The free Odds API plan has 500 credits a month. One pull of 3 markets from up to
@@ -195,7 +204,7 @@ and this table will be replaced with measured numbers.
   time. Brier score against the market. Share of picks that beat the closing line.
 - **Honesty.** Share of cards with zero unsupported numbers. Share of cards shown after the edge was
   already gone. Ledger hash-chain check passing.
-- **Users.** Save rate, lock-in rate, and how users' saved picks do vs their passes. Return visits.
+- **Users.** Save rate, mock-bet rate, and how users' saved picks and mock bets do vs their passes. Return visits.
   Time to first card.
 - **Safety.** How often users hit the stake caps. Requests for the helpline link. Any sign of chasing
   losses, like stakes rising after losses.

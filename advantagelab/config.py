@@ -79,7 +79,8 @@ BOOK_NAMES = {
 # --- Risk Manager (guardrails on every candidate edge) -----------------------------------------------
 # Picks are only made at US-regulated books. Pinnacle and the offshore books still count toward the
 # consensus fair price, but the app never points anyone to them.
-BETTABLE_BOOKS = _list("BETTABLE_BOOKS", "draftkings,fanduel,betmgm,betrivers,espnbet,hardrockbet")
+BETTABLE_BOOKS = _list("BETTABLE_BOOKS", "draftkings,fanduel,betmgm,betrivers,espnbet,hardrockbet,kalshi")
+MIN_KALSHI_CONTRACTS = _int("MIN_KALSHI_CONTRACTS", 100)   # Kalshi order book depth at the price
 MIN_EDGE = _float("MIN_EDGE", 0.02)                  # at least +$2 expected per $100
 MAX_EDGE = _float("MAX_EDGE", 0.12)                  # bigger "edges" are almost always stale or bad data
 MIN_CONSENSUS_BOOKS = _int("MIN_CONSENSUS_BOOKS", 4)  # other books behind the fair price

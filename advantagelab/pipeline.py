@@ -20,9 +20,10 @@ log = logging.getLogger("advantagelab.pipeline")
 
 
 def process_pull(odds_rows: list[dict], now: datetime, sport: str, ledger: Ledger | None = None,
-                 limits: risk.Limits | None = None, save: bool = True) -> dict:
+                 limits: risk.Limits | None = None, save: bool = True, kalshi_rows: list[dict] | None = None) -> dict:
     ledger = ledger or Ledger()
-    candidates, scout_report = run_all(ScoutInput(now=now, odds_rows=odds_rows))
+    kalshi_rows = [r for r in (kalshi_rows or []) if r.get("sport") == sport]
+    candidates, scout_report = run_all(ScoutInput(now=now, odds_rows=odds_rows, kalshi_rows=kalshi_rows))
     reviewed = risk.review(candidates, now, limits)
 
     logged, already = [], []

@@ -25,6 +25,7 @@ class Limits:
     stale_minutes: int = config.STALE_MINUTES
     min_lead_minutes: int = config.MIN_LEAD_MINUTES
     min_fair_prob: float = config.MIN_FAIR_PROB
+    min_contracts: int = config.MIN_KALSHI_CONTRACTS
     bankroll: float = config.PAPER_BANKROLL
     kelly_fraction: float = config.KELLY_FRACTION
     stake_cap: float = config.STAKE_CAP
@@ -71,9 +72,14 @@ def rules(limits: Limits, now: datetime) -> list[tuple[str, Callable[[Candidate]
             return (f"Fair chance is {c.fair_prob:.0%}, under {limits.min_fair_prob:.0%}. "
                     "Longshots lose money on average")
 
+    def liquid(c):
+        if c.venue == "kalshi" and (c.liquidity or 0) < limits.min_contracts:
+            return (f"Only {c.liquidity or 0:.0f} contracts on offer at this price on Kalshi "
+                    f"(need {limits.min_contracts})")
+
     return [("bettable_book", bettable), ("min_edge", min_edge), ("max_edge", max_edge),
             ("enough_books", enough_books), ("fresh_price", fresh), ("lead_time", lead_time),
-            ("not_longshot", not_longshot)]
+            ("not_longshot", not_longshot), ("liquidity", liquid)]
 
 
 def to_pick(c: Candidate, limits: Limits, others: list[Candidate]) -> dict:

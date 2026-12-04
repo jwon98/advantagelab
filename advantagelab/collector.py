@@ -145,7 +145,8 @@ def prune_state(state: dict, now: datetime) -> None:
 
 # --- one run ------------------------------------------------------------------------------------------------
 
-def collect_kalshi(client: kalshi_src.Kalshi, state: dict, now: datetime) -> dict:
+def collect_kalshi(client: kalshi_src.Kalshi, state: dict, now: datetime, open_rows: list | None = None) -> dict:
+    """Snapshot open (and hourly, settled) Kalshi markets. Open rows are also added to `open_rows`."""
     at = _iso(now)
     summary = {}
     for sport, info in config.SPORTS.items():
@@ -154,6 +155,8 @@ def collect_kalshi(client: kalshi_src.Kalshi, state: dict, now: datetime) -> dic
                 events = client.open_events(series)
                 rows = kalshi_src.normalize_events(events, at, sport, series)
                 snapshots.save("kalshi", sport, f"{series}_open", now, events, rows)
+                if open_rows is not None:
+                    open_rows.extend(rows)
                 summary[series] = f"{len(events)} events, {len(rows)} markets"
             except Exception as exc:  # noqa: BLE001
                 summary[series] = f"failed: {exc}"
@@ -288,12 +291,12 @@ def grade_safely(now: datetime, results: dict[str, dict]) -> dict:
         return {"summary": f"failed: {exc.__class__.__name__}: {exc}"[:300], "graded": []}
 
 
-def make_picks_safely(rows: list[dict], now: datetime, sport: str) -> dict:
+def make_picks_safely(rows: list[dict], now: datetime, sport: str, kalshi_rows: list[dict] | None = None) -> dict:
     """Run scouts → Risk Manager → ledger on a fresh pull. A failure here never stops the collector."""
     try:
         from advantagelab import pipeline
 
-        rep = pipeline.process_pull(rows, now, sport)
+        rep = pipeline.process_pull(rows, now, sport, kalshi_rows=kalshi_rows)
         return {"summary": pipeline.summary(rep), "logged": rep["logged"], "ledger": rep.get("ledger")}
     except Exception as exc:  # noqa: BLE001
         log.exception("Making picks failed for %s", sport)
@@ -310,7 +313,8 @@ def run(dry_run: bool = False, now: datetime | None = None, api: odds_api.OddsAP
     if pending:
         report["uploads_pending"] = pending
 
-    report["kalshi"] = collect_kalshi(kalshi or kalshi_src.Kalshi(), state, now)
+    kalshi_open: list[dict] = []
+    report["kalshi"] = collect_kalshi(kalshi or kalshi_src.Kalshi(), state, now, kalshi_open)
 
     api = api or odds_api.OddsAPI()
     starts = refresh_events(api, state, now)
@@ -343,7 +347,7 @@ def run(dry_run: bool = False, now: datetime | None = None, api: odds_api.OddsAP
         done = {**pull, "done": True, "credits_spent": spent, "games": len(payload),
                 "rows": saved["n_rows"], "books": books}
         if make_picks and rows:
-            done["picks"] = make_picks_safely(rows, now, pull["sport"])
+            done["picks"] = make_picks_safely(rows, now, pull["sport"], kalshi_open)
         report["pulls"].append(done)
     if not dry_run:
         report["scores"] = collect_scores(api, state, now)

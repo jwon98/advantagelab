@@ -40,6 +40,8 @@ class Candidate(BaseModel):
     consensus_books: list[str]                 # books behind fair_prob (the venue itself excluded)
     sharp_prob: float | None = None            # Pinnacle's own no-vig chance, if Pinnacle priced it
     method: str = ""                           # how fair_prob was computed, for "How we got this"
+    liquidity: float | None = None             # contracts on offer at this price (Kalshi only)
+    venue_ref: dict | None = None              # exact contract to buy (Kalshi: ticker, yes/no, ask, fee)
 
     @property
     def bet_key(self) -> str:

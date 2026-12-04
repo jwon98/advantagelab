@@ -15,6 +15,7 @@ from typing import Callable
 
 from pydantic import ValidationError
 
+from advantagelab import kalshi_venue
 from advantagelab.candidates import Candidate
 from advantagelab.scouts import price
 
@@ -30,7 +31,9 @@ class ScoutInput:
 
 def _price(inp: ScoutInput) -> list[Candidate]:
     # The scout's own floor is low on purpose: the Risk Manager applies the real minimum and logs why.
-    return price.scout(inp.odds_rows, min_consensus_books=2)
+    # Kalshi contracts for the same games join as one more venue (fee included in the price).
+    kalshi = kalshi_venue.venue_rows(inp.odds_rows, kalshi_venue.latest_by_market(inp.kalshi_rows))
+    return price.scout(inp.odds_rows + kalshi, min_consensus_books=2)
 
 
 SCOUTS: dict[str, Callable[[ScoutInput], list]] = {"price": _price}
