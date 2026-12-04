@@ -84,6 +84,9 @@ advantagelab/risk.py        Risk Manager: the rules a candidate must pass to bec
 advantagelab/ledger.py      append-only, hash-chained ledger of picks and grades (Firestore)
 advantagelab/pipeline.py    pull → scouts → Risk Manager → ledger, run by the collector
 advantagelab/referee.py     grades picks after the game: result, closing line value, profit
+advantagelab/kalshi_venue.py  Kalshi contracts matched to the same games, priced with the fee included
+advantagelab/quotes.py      the newest recorded price for any bet at any venue (no paid calls)
+advantagelab/mockbets.py    users' mock bets: place (with an "odds changed" check), cancel, grade
 scripts/               collector loop for a laptop, collector job update
 tests/                 offline tests (recorded API responses, no network)
 ```

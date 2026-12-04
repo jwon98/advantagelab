@@ -23,8 +23,12 @@ def _offline(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def _fresh_ledger():
     """Each test gets its own in-memory ledger."""
-    from advantagelab import ledger
+    from advantagelab import ledger, mockbets, quotes
 
     ledger.reset_default_backend()
+    mockbets.reset_default_backend()
+    quotes.clear_cache()
     yield
     ledger.reset_default_backend()
+    mockbets.reset_default_backend()
+    quotes.clear_cache()

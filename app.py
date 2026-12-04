@@ -17,7 +17,10 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from advantagelab import config, snapshots
+from pydantic import BaseModel, Field
+
+from advantagelab import config, mockbets, quotes, snapshots
+from advantagelab.timeutil import now_utc
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("advantagelab.app")
@@ -79,6 +82,53 @@ def status():
                            for sport, ev in (state.get("events") or {}).items()},
         "storage": "cloud" if config.SNAPSHOT_BUCKET else "local",
     }
+
+
+# --- quotes and mock bets ------------------------------------------------------------------------------------
+
+@app.get("/api/quote")
+def quote(bet_key: str, venue: str):
+    """The newest recorded price for a bet at a venue, with its age. Never a paid call."""
+    now = now_utc()
+    q = quotes.current(now).quote(bet_key, venue, now)
+    if not q:
+        raise HTTPException(404, "This bet isn't available at that book right now.")
+    return q
+
+
+class MockBetRequest(BaseModel):
+    bet_key: str = Field(max_length=300)
+    venue: str = Field(max_length=40)
+    stake: float
+    price_decimal: float = Field(gt=1)        # the price the user saw when confirming
+    pick_seq: int | None = None               # the agent pick behind the card, if any
+
+
+@app.post("/api/mock-bets", status_code=201)
+def place_mock_bet(body: MockBetRequest, request: Request):
+    now = now_utc()
+    q = quotes.current(now).quote(body.bet_key, body.venue, now)
+    try:
+        return mockbets.place(current_user(request), q, body.stake, body.price_decimal, now,
+                              card={"pick_seq": body.pick_seq} if body.pick_seq is not None else None)
+    except mockbets.PriceChanged as exc:
+        return JSONResponse({"error": str(exc), "quote": exc.quote}, status_code=409)
+    except mockbets.MockBetError as exc:
+        raise HTTPException(400, str(exc)) from None
+
+
+@app.get("/api/mock-bets")
+def my_mock_bets(request: Request):
+    bets = mockbets.list_for(current_user(request))
+    return {"bets": bets, "summary": mockbets.summary(bets)}
+
+
+@app.post("/api/mock-bets/{bet_id}/cancel")
+def cancel_mock_bet(bet_id: str, request: Request):
+    try:
+        return mockbets.cancel(current_user(request), bet_id, now_utc())
+    except mockbets.MockBetError as exc:
+        raise HTTPException(400, str(exc)) from None
 
 
 if __name__ == "__main__":

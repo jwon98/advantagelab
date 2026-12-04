@@ -230,7 +230,7 @@ def test_collect_scores_pays_once_and_clears_finished_games():
     assert state["to_score"][NBA] == {"evt-still-playing": iso(T_GRADE - timedelta(hours=3))}
     assert state["spent"][collector.et_day(T_GRADE)] == 2
     assert snapshots.list_rows("odds_api", "2026-12-04", NBA, "scores")
-    assert out[NBA]["referee"]["summary"] == "0 graded, 0 voided, 0 waiting"
+    assert out[NBA]["referee"]["summary"] == "0 graded, 0 voided, 0 waiting; mock bets: 0 settled, 0 voided, 0 waiting"
 
     assert collector.collect_scores(api, state, T_GRADE + timedelta(minutes=5)) == {}     # not again so soon
     assert len(calls) == 1

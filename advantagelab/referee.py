@@ -99,18 +99,27 @@ def scores_for_pick(pick: dict, result: dict) -> tuple[int, int]:
                      f"but the pick is for {pick['away_team']} at {pick['home_team']}")
 
 
+def settle(bet: dict, result: dict) -> tuple[str, int, int]:
+    """(win/loss/push, home score, away score) for any bet: an agent pick or a user's mock bet.
+
+    `bet` needs market, side, point, home_team, away_team, venue and (for Kalshi) venue_ref.contract.
+    """
+    home_score, away_score = scores_for_pick(bet, result)
+    res = bet_result(bet["market"], bet["side"], bet["point"], bet["home_team"], bet["away_team"],
+                     home_score, away_score)
+    contract = (bet.get("venue_ref") or {}).get("contract")
+    if res == "push" and bet["venue"] == "kalshi" and bet["market"] == "h2h" and contract:
+        # Kalshi has no push: on a tie every "team wins" contract settles NO.
+        res = "win" if contract == "no" else "loss"
+    return res, home_score, away_score
+
+
 def grade_pick(entry: dict, result: dict, odds_rows: list[dict], now: datetime) -> dict:
     pick = entry["body"]
     start = parse(pick["commence_time"])
     if result.get("commence_time"):
         start = min(start, parse(result["commence_time"]))
-    home_score, away_score = scores_for_pick(pick, result)
-    res = bet_result(pick["market"], pick["side"], pick["point"], pick["home_team"], pick["away_team"],
-                     home_score, away_score)
-    contract = (pick.get("venue_ref") or {}).get("contract")
-    if res == "push" and pick["venue"] == "kalshi" and pick["market"] == "h2h" and contract:
-        # Kalshi has no push: on a tie every "team wins" contract settles NO.
-        res = "win" if contract == "no" else "loss"
+    res, home_score, away_score = settle(pick, result)
     won = {"win": True, "loss": False, "push": None}[res]
     d = pick["price_decimal"]
     close = closing_line(odds_rows, pick, start)

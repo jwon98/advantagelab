@@ -281,14 +281,25 @@ def collect_scores(api: odds_api.OddsAPI, state: dict, now: datetime) -> dict:
 
 def grade_safely(now: datetime, results: dict[str, dict]) -> dict:
     """Run the referee on fresh results. A failure here never stops the collector."""
+    out = {"summary": "", "graded": []}
     try:
         from advantagelab import referee
 
         rep = referee.run(now, results=results)
-        return {"summary": referee.summary(rep), "graded": rep["graded"]}
+        out = {"summary": referee.summary(rep), "graded": rep["graded"]}
     except Exception as exc:  # noqa: BLE001
         log.exception("Grading failed")
-        return {"summary": f"failed: {exc.__class__.__name__}: {exc}"[:300], "graded": []}
+        out = {"summary": f"failed: {exc.__class__.__name__}: {exc}"[:300], "graded": []}
+    try:
+        from advantagelab import mockbets
+
+        mb = mockbets.grade_open(now, results=results)
+        out["mock_bets"] = mb
+        out["summary"] += f"; mock bets: {mb['settled']} settled, {mb['voided']} voided, {mb['waiting']} waiting"
+    except Exception as exc:  # noqa: BLE001
+        log.exception("Settling mock bets failed")
+        out["summary"] += f"; mock bets failed: {exc.__class__.__name__}"
+    return out
 
 
 def make_picks_safely(rows: list[dict], now: datetime, sport: str, kalshi_rows: list[dict] | None = None) -> dict:
