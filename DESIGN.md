@@ -80,11 +80,13 @@ treats them as unverified.
         │          CLV is left empty and the grade says the line moved. It is never estimated.
         │          Grades are appended to the same chain. A grading fix re-grades with new entries.
         ▼
- Card builder (LLM team) ── Trend agent: one stat trend written as SQL. Code re-runs the query and
-        │                   keeps the trend only if the numbers match.
-        │                   Advocate (pros) and Skeptic (cons) each argue the pick from the data.
-        │                   Editor writes the card (schema-validated, no number allowed that code
-        │                   didn't produce).
+ Card builder (LLM team, run by the collector after new prices, within a time budget)
+        │   Fact sheet (code)   F1..F12: the bet, best price, fair chance, chance of losing, break-even,
+        │                       EV, prices by book, Pinnacle, price movement, the other side, the pick
+        │   Trend agent         writes SQL + a sentence with {blanks}. Code fills the blanks (T1..T3).
+        │   Advocate → Skeptic  pros, then cons plus critiques of the pros. Each point cites fact ids.
+        │   Editor              summary, trims both lists. Falls back to the checked points if it fails.
+        │   Checks (code)       every number must be in the cited facts, banned words refused
         ▼
  Web app (FastAPI on Cloud Run, behind IAP)
    Feed        swipe right to save, left to pass. Filtered by the user's chosen sportsbooks.
@@ -155,10 +157,53 @@ same games?", and it has data from the first finished game, even if the agents m
 |---|---|---|
 | The Odds API v4 (free plan, 500 credits/month) | READ, API key in Secret Manager | Sportsbook odds: moneyline, spread, total. 10 books including Pinnacle. |
 | Kalshi public market data | READ, no login | Prices, closing prices, settlement (results) |
-| nflverse | READ | NFL results and stat trends |
+| nflverse `games.csv` (public GitHub file) | READ, once a day | NFL results with closing spread and total lines, for trends |
+| balldontlie API (free key) | READ, once a day, 5 requests a minute | NBA results for trends. stats.nba.com and nba.com block scripted requests (403), even from a laptop. |
 | Cloud Storage | WRITE (collector), READ (app) | Snapshots, raw and normalized |
 | Firestore | READ/WRITE | Ledger, cards, user settings, saves, swipes, mock bets |
 | Gemini on Vertex AI | READ | Card writing (Trend, Advocate, Skeptic, Editor), Ask tab |
+
+### Card builder: how the words stay honest
+
+The agents write words, never numbers. A language model is good at choosing what's worth saying and at
+arguing both sides. It's bad at copying numbers exactly. So the numbers always come from code, and every
+number a model writes is checked.
+
+1. **Fact sheet (code).** For each card, code writes numbered facts from the recorded prices: F1 the bet,
+   F2 the best price, F3 the fair chance, F4 the chance it loses, F5 the break-even chance, F6 the expected
+   value, F7 prices by book, F8 Pinnacle, F9 how the price moved, F10 the other side, F11 the agent's pick,
+   F12 "edge gone". The model sees only these facts.
+2. **Trend agent (Text2SQL, thinking "medium").** It sees the game and the schema of one table,
+   `team_games` (one row per team per finished game, with the result against the spread and the total
+   for NFL). It writes 3 to 5 candidates. Each is one SQL query and one sentence with `{column}` blanks
+   and no digits. Code then:
+   - refuses anything but a single `SELECT` (keyword check), on a DuckDB connection with file and
+     network access turned off (`enable_external_access = false`), with a 5-second timeout
+   - runs it, requires exactly one row, a column `n` of at least 6 games and `0 ≤ hits ≤ n`
+   - fills the blanks from that row, then runs the query again and requires the same answer
+   - refuses sentences with predictive words ("will", "likely", "due") or banned words ("lock")
+   The kept trends are ranked by how far the rate is from 50%, scaled by √n, and the card gets the most
+   notable one for its bet type. Trends are built once per game and reused until the results data changes.
+3. **Advocate → Skeptic → Editor (generator/critic, thinking "low").** The Advocate writes 2 to 3 points
+   for the bet. The Skeptic sees them and writes points against it, plus a critique of each Advocate point.
+   The Editor writes a one-line summary and trims both lists. Every point must list the fact ids it uses.
+4. **Checks (code), on every point and the summary.** Each number in the text (after removing team names,
+   so "49ers" isn't a number) must appear in the cited facts, to the precision written ("45%" matches
+   45.2, "45.6%" doesn't). Points that cite unknown facts, use banned wording or run too long are dropped,
+   and the reason is stored with the card. If the Editor's output fails, the card uses the checked
+   Advocate and Skeptic points instead.
+
+**When cards are written.** The collector job writes cards after a sportsbook pull or a results refresh,
+within a time budget (120 s, at most 40 cards, 4 at a time), agent picks first and then by start time.
+Leftovers wait for the next run. A card is rewritten only when it has no words yet, the results data
+changed, or its facts changed after a newer sportsbook pull. Kalshi prices change every 5 minutes, so
+a Kalshi-only change waits for the next sportsbook pull, and games starting within 15 minutes keep their
+words.
+
+**What the feed shows.** Words are written once per bet for all US books. A user with fewer books can see a
+different best price for the same bet, so the feed shows the agents' pros and cons only when the card's
+book and price match what the agents saw. Otherwise it shows only the game's trend, which doesn't depend on
+the price, and Details says why. "How we got this" shows the trend's SQL and the row it returned.
 
 **The credit budget.** The free Odds API plan has 500 credits a month. One pull of 3 markets from up to
 10 books costs 3 credits per sport, and costs nothing if no games are returned. So the collector:
@@ -183,7 +228,8 @@ fast.
 |---|---|---|
 | Odds math | Hand-computed gold cases: odds conversion, no-vig probability, EV, Kelly, Kalshi fee, CLV, Brier. Exact checks. | Offline, gold, deterministic |
 | Collector | Recorded API responses → normalized rows. The scheduler logic tested with a fake clock, including the credit guard. | Offline, deterministic |
-| Card faithfulness | Every number on a card is re-checked against the data it came from. Report the share of cards with zero unsupported numbers. | Offline + every live card |
+| Card faithfulness | Every number in every point is checked against the cited facts when the card is written. Failing points are dropped and logged with the reason, so the drop rate per agent is measurable on every live card. The checks themselves are tested offline with a scripted fake model that makes each kind of mistake (an invented number, a banned word, an unknown fact, a trend with a literal number, SQL that reads a file, a sample that's too small). | Every live card + offline |
+| Trend faithfulness | Code can check that the numbers come from the query, but not that the sentence describes the query (for example "home games" without a home filter). Planned: an LLM judge with a rubric on a sample of trends. | Model as judge |
 | Pros and cons quality | LLM judge with a written rubric on a sample of cards, plus a golden example. | Model as judge |
 | Consistency | Same inputs run k times: does the card keep the same claims? Report pass^k. | pass^k |
 | Logic Scout and event matching | Hand-labeled pairs of linked markets and matched games across venues. Precision and recall. | Offline, gold |
@@ -206,21 +252,21 @@ Results: *to be measured.*
 Code does all the scouting, risk and grading, so those steps cost no tokens. Tokens are spent only on
 cards and on the Ask tab.
 
-Rough estimate per card before measuring:
+Measured on Dec 4 with `gemini-3.8-flash` on Vertex AI, on 4 real NBA cards and 2 real NFL games (a small
+smoke test, run on a laptop):
 
-| Step | Input tokens | Output tokens |
-|---|---|---|
-| Trend agent (write SQL, then the sentence) | ~3,000 | ~400 |
-| Advocate | ~2,000 | ~300 |
-| Skeptic | ~2,000 | ~300 |
-| Editor | ~2,500 | ~400 |
-| **Per card** | **~9,500** | **~1,400** |
+| Step | Runs | Input tokens | Output tokens | Thinking tokens | Seconds |
+|---|---|---|---|---|---|
+| Advocate (thinking low) | per card | ~620 | ~125 | 0 | ~6 |
+| Skeptic (thinking low) | per card | ~860 | ~290 | 0 | ~3 |
+| Editor (thinking low) | per card | ~1,080 | ~300 | 0 | ~3 |
+| **Per card** | | **~2,560** | **~715** | **0** | **~13** |
+| Trend agent (thinking medium) | per game, reused by its cards | ~920 | ~500 | ~2,000 | ~17–23 |
 
-Cost per card = input tokens × the input price + output tokens × the output price, at the current
-Vertex AI rate for the configured Gemini model. The app will log real token counts from each response,
-and this table will be replaced with measured numbers.
-
-*Measured cost per card, per batch and per Ask question: to be measured.*
+Every card stores its own token counts (`usage`), and each collector run logs the batch total, so the
+real daily cost can be read from the logs. A day's volume is about one write per card per sportsbook pull
+(3 pick windows, plus closing pulls for cards whose facts changed). *Dollar cost per card and per day: to
+be filled in with the current Vertex AI price for the model.*
 
 ---
 
@@ -253,6 +299,10 @@ What I was least sure would work, and how it turned out (outcomes filled in as t
 | LLM leakage in backtests | Only code-based strategies are backtested. The Forecaster is a stretch goal and would be tested on new games only. | — |
 | Swipe feel on phones | Playwright tests at phone width, reduced-motion support | *To be measured* |
 | Cloud Run only runs CPU during a request | Collector as a Cloud Run Job on Cloud Scheduler | *To be measured* |
+| Can a language model write card text without inventing numbers? | It never writes numbers on its own. It cites facts, and code checks every number against them, or fills blanks from re-run SQL. | Working. In the first real-model test (4 cards, 2 NFL games) no point was dropped, and all 8 trend candidates passed. The checks are proven on deliberate mistakes in offline tests. Larger sample on Dec 8. |
+| A trend sentence that misdescribes its SQL | Code can't see this. Planned judge eval on a sample. | *To be measured* |
+| NBA results data from a cloud server | stats.nba.com was the plan | stats.nba.com, nba.com and the NBA CDN return 403 even from a laptop. Switched to the balldontlie API (free key, 5 requests a minute, incremental daily refresh). |
+| Rewriting cards every 5 minutes as Kalshi prices move | Rewrite only after a newer sportsbook pull. The feed hides words written for another price. | Built and tested offline |
 | Kalshi fee details | Taker 0.07 × C × P × (1−P). Maker rate looks like 0.25× taker for sports (`quadratic_with_maker_fees`). Rounding to be confirmed against Kalshi's fee schedule. | *To be confirmed* |
 
 **Legal and safety context.** Kalshi's sports contracts are being fought in court in New York. Advantage Lab is

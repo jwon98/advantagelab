@@ -49,6 +49,19 @@ GOOGLE_CLOUD_LOCATION = _env("GOOGLE_CLOUD_LOCATION", "global")
 GEMINI_THINKING = _env("GEMINI_THINKING", "low").lower()
 GEMINI_MAX_CONCURRENT = _int("GEMINI_MAX_CONCURRENT", 6)
 
+# --- the card builder (Trend agent, Advocate, Skeptic, Editor) ---------------------------------------
+CARD_BUILDER = _env("CARD_BUILDER", "on").lower()      # off: the collector writes no cards
+CARD_BUILD_SECONDS = _int("CARD_BUILD_SECONDS", 120)    # time budget per collector run (runs are 5 min apart)
+CARD_BUILD_MAX = _int("CARD_BUILD_MAX", 40)              # cards per collector run at most
+CARD_WORKERS = _int("CARD_WORKERS", 4)                   # cards built at once
+MIN_TREND_SAMPLE = _int("MIN_TREND_SAMPLE", 6)          # a trend needs at least this many games
+
+# --- game results for stat trends ---------------------------------------------------------------
+BALLDONTLIE_API_KEY = _env("BALLDONTLIE_API_KEY")       # NBA results (free tier: 5 requests a minute)
+NBA_STATS_SEASONS = [int(x) for x in _list("NBA_STATS_SEASONS", "2025,2026")]   # start years: 2026 = 2026-27
+NFL_STATS_SINCE = _int("NFL_STATS_SINCE", 2020)
+NFLVERSE_GAMES_URL = _env("NFLVERSE_GAMES_URL", "https://github.com/nflverse/nfldata/raw/master/data/games.csv")
+
 # --- The Odds API (sportsbooks) ----------------------------------------------------------------
 ODDS_API_KEY = _env("ODDS_API_KEY")
 ODDS_API_BASE = _env("ODDS_API_BASE", "https://api.the-odds-api.com/v4")

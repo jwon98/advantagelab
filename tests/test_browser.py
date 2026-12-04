@@ -220,3 +220,49 @@ def test_scoreboard_rows_filter_and_tooltip(page, graded, server):
     page.goto(server + "/#/how")                                   # leaving the page removes the tooltip
     page.wait_for_selector(".prose")
     assert page.locator(".sb-tip").count() == 0
+
+
+@pytest.fixture
+def written(market):
+    """The card builder has written all three cards (fake agents, real checks) before the page opens."""
+    from advantagelab import cardbuilder, feed, stats, users
+    from tests.fake_llm import FakeLLM
+    from tests.test_cardbuilder import nba_games
+
+    stats.save("basketball_nba", nba_games(), NOW, "test")
+    book = market["book"]
+    cards_now = feed.build(book, app_module.feed.ledger_picks(), {**users.DEFAULT_SETTINGS}, NOW, set(), {})
+    rep = cardbuilder.build_due(NOW, store=cardbuilder.default_store(), gen=FakeLLM(), cards_and_book=(cards_now, book))
+    assert rep["built"] == 3
+
+
+def test_card_words_trend_sheet_and_details(written, page, browser, server):
+    first = cards(page).first
+    words = first.locator(".words")
+    assert "won 8 of their 12 home games" in words.locator(".trend").inner_text()
+    assert words.locator(".pc.pro").count() == 1 and words.locator(".pc.con").count() == 1
+    box, vh = first.locator(".card-actions").bounding_box(), page.viewport_size["height"]
+    assert box["y"] + box["height"] <= vh - 62                 # still fits with the words on it
+    first.get_by_role("button", name="How we got this").click()
+    sheet = page.locator(".sheet")
+    assert "Context, not a prediction" in sheet.inner_text()
+    assert sheet.locator("pre.sql").inner_text().startswith("SELECT COUNT(*) AS n, SUM(won) AS hits")
+    assert "hits" in sheet.inner_text() and "12" in sheet.inner_text()
+    sheet.get_by_role("button", name="Close").click()
+    first.get_by_role("button", name="Details").click()
+    details = page.locator(".sheet")
+    assert "What the agents said" in details.inner_text() and "A small positive value" in details.inner_text()
+    assert details.locator(".points .cites span").count() >= 3
+    assert "61%" not in details.inner_text() and "lock" not in details.inner_text().lower()   # dropped by the checks
+    details.get_by_role("button", name="How we got this").click()
+    assert "The query" in page.locator(".sheet").inner_text()
+
+    ctx = browser.new_context(viewport={"width": 360, "height": 640}, is_mobile=True, has_touch=True)
+    small = ctx.new_page()
+    small.goto(server + "/#/feed")
+    small.wait_for_selector(".card")
+    c = small.locator(".reel .card").first
+    assert c.locator(".words .trend").is_visible() and not c.locator(".words .pc").first.is_visible()
+    box = c.locator(".card-foot").bounding_box()
+    assert box["y"] + box["height"] <= 640 - 62
+    ctx.close()

@@ -1,0 +1,123 @@
+"""Gemini on Vertex AI, for the card builder's agents. Structured output only: every call asks for JSON
+that matches a schema, and the caller validates it again.
+
+Authentication uses Application Default Credentials: locally `gcloud auth application-default login`,
+on Cloud Run the service account. Each call returns its token counts so the cost per card can be measured.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import random
+import re
+import threading
+import time
+
+from advantagelab import config
+
+log = logging.getLogger("advantagelab.llm")
+RETRYABLE_CODES = {408, 429, 500, 502, 503, 504}
+_client = None
+_client_lock = threading.Lock()
+_slots = threading.BoundedSemaphore(max(1, config.GEMINI_MAX_CONCURRENT))
+_unsupported_levels: set[str] = set()
+
+
+class LLMError(Exception):
+    pass
+
+
+def client():
+    global _client
+    if _client is None:
+        with _client_lock:
+            if _client is None:
+                from google import genai
+                from google.genai import types
+
+                _client = genai.Client(vertexai=True, project=config.project_id(),
+                                       location=config.GOOGLE_CLOUD_LOCATION,
+                                       http_options=types.HttpOptions(timeout=90_000))
+    return _client
+
+
+def _status(exc: Exception) -> int | None:
+    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    return code if isinstance(code, int) else None
+
+
+def _retryable(exc: Exception) -> bool:
+    if _status(exc) in RETRYABLE_CODES:
+        return True
+    msg = str(exc)
+    return any(s in msg for s in ("RESOURCE_EXHAUSTED", "UNAVAILABLE", "DEADLINE_EXCEEDED", "overloaded")) or \
+        exc.__class__.__name__ in ("ReadTimeout", "ConnectTimeout", "RemoteProtocolError", "ConnectError")
+
+
+def with_retries(fn, attempts: int = 6):
+    """One request with a cap on concurrent calls and exponential backoff with jitter (429s included)."""
+    delay = 1.5
+    for attempt in range(1, attempts + 1):
+        with _slots:
+            try:
+                return fn()
+            except Exception as exc:  # noqa: BLE001
+                if attempt == attempts or not _retryable(exc):
+                    raise
+                log.warning("Gemini %s (attempt %d/%d), retrying in ~%.0fs",
+                            _status(exc) or exc.__class__.__name__, attempt, attempts, delay)
+        time.sleep(delay * random.uniform(0.7, 1.3))
+        delay = min(delay * 2, 30)
+    raise RuntimeError("unreachable")
+
+
+def _is_thinking_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return "thinking" in msg and (_status(exc) == 400 or "invalid" in msg or "not supported" in msg)
+
+
+def _usage(resp) -> dict:
+    u = getattr(resp, "usage_metadata", None)
+    get = (lambda name: getattr(u, name, None) or 0) if u else (lambda name: 0)
+    return {"input": get("prompt_token_count"), "output": get("candidates_token_count"),
+            "thinking": get("thoughts_token_count")}
+
+
+def _strip_fences(text: str) -> str:
+    text = (text or "").strip()
+    text = re.sub(r"^```(?:json)?\s*", "", text)
+    return re.sub(r"\s*```$", "", text)
+
+
+def generate_json(prompt: str, schema: dict, system: str | None = None, thinking: str | None = None) -> tuple[dict, dict]:
+    """(parsed JSON, usage). `thinking` is the reasoning level for this step (low, medium, ...)."""
+    from google.genai import types
+
+    t0 = time.time()
+    base = types.GenerateContentConfig(system_instruction=system, response_mime_type="application/json",
+                                       response_json_schema=schema)
+    level = thinking or config.GEMINI_THINKING
+    resp = None
+    try:
+        if level and level != "off" and level not in _unsupported_levels:
+            cfg = base.model_copy(update={"thinking_config": types.ThinkingConfig(thinking_level=level)})
+            try:
+                resp = with_retries(lambda: client().models.generate_content(
+                    model=config.GEMINI_MODEL, contents=prompt, config=cfg))
+            except Exception as exc:  # noqa: BLE001
+                if not _is_thinking_error(exc):
+                    raise
+                _unsupported_levels.add(level)
+                log.warning("Model rejected thinking_level=%s; trying without it", level)
+        if resp is None:
+            resp = with_retries(lambda: client().models.generate_content(
+                model=config.GEMINI_MODEL, contents=prompt, config=base))
+    except Exception as exc:  # noqa: BLE001
+        raise LLMError(f"Gemini request failed ({exc.__class__.__name__}: {str(exc)[:200]})") from exc
+    usage = {**_usage(resp), "seconds": round(time.time() - t0, 2), "thinking_level": level,
+             "model": config.GEMINI_MODEL}
+    try:
+        return json.loads(_strip_fences(resp.text or "")), usage
+    except (ValueError, TypeError) as exc:
+        raise LLMError("the model returned malformed JSON") from exc

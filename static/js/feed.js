@@ -16,6 +16,54 @@ let state = null;   // { cards, settings, book_options, sport_options, sportsboo
 
 // --- card markup ------------------------------------------------------------------------------------------
 
+// The agents' words: a trend from the results data and one pro and one con. Every number in them was
+// checked by code against the card's facts or re-run SQL. The full list is in Details.
+function wordsHtml(c) {
+  const w = c.writeup;
+  if (!w) return "";
+  const t = w.trend;
+  const trend = t ? `<p class="trend"><span class="wlabel">Trend</span> ${esc(t.sentence)}
+      <button class="link" type="button" data-trend>How we got this</button></p>` : "";
+  const pro = w.pros && w.pros[0], con = w.cons && w.cons[0];
+  const pc = (p, kind) => p ? `<p class="pc ${kind}"><span class="mark" aria-hidden="true">${kind === "pro" ? "+" : "−"}</span>
+      <span class="sr">${kind === "pro" ? "For:" : "Against:"}</span> ${esc(p.text)}</p>` : "";
+  if (!trend && !pro && !con) return "";
+  return `<div class="words">${trend}${pc(pro, "pro")}${pc(con, "con")}</div>`;
+}
+
+function trendHtml(t) {
+  const cells = t.columns.map((col, i) => `<div class="row"><span class="num">${esc(col)}</span><b class="num">${esc(String(t.row[i]))}</b></div>`).join("");
+  return `<h2>How we got this trend</h2>
+    <p class="trend-quote">${esc(t.sentence)}</p>
+    <p class="small"><b>Context, not a prediction.</b> Past results describe past games. They don't tell you what happens next, and the price may already reflect them.</p>
+    <p class="section-title">The query</p>
+    <pre class="sql">${esc(t.sql)}</pre>
+    <p class="section-title">What it returned</p>${cells}
+    <p class="tiny muted">The Trend agent (a language model) wrote this query and the sentence with blanks. Code checked that the query only reads the results table, ran it, filled the blanks from the result, ran it again to confirm the same answer, and required at least ${esc(String(t.min_n || 6))} games. The model never types a number into the sentence.</p>
+    <div class="actions"><button class="btn" type="button" data-close>Close</button></div>`;
+}
+
+function pointsHtml(points, kind) {
+  return points.map((p) => `<li class="pc ${kind}"><span class="mark" aria-hidden="true">${kind === "pro" ? "+" : "−"}</span><div>${esc(p.text)}
+      <div class="cites">${p.facts.map((f) => `<span>${esc(f.text)}</span>`).join("")}</div></div></li>`).join("");
+}
+
+function wordsDetailsHtml(c) {
+  const w = c.writeup;
+  if (!w) return `<p class="section-title">What the agents said</p><p class="small muted">No write-up for this bet yet. The agents write cards after each price check, so it should appear soon.</p>`;
+  const when = w.written_at ? new Date(w.written_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : null;
+  const op = w.other_price;
+  const other = op
+    ? `<p class="small muted">The agents wrote about this bet at ${esc(op.venue_name || "another book")} ${american(op.price_american)}. Your best price is different, so only the game's trend is shown. New notes come after the next sportsbook price check.</p>`
+    : (w.other_side ? `<p class="small muted">The agents wrote about another side or line of this bet, so only the game's trend is shown here.</p>` : "");
+  return `<p class="section-title">What the agents said</p>
+    ${w.summary ? `<p class="small">${esc(w.summary)}</p>` : ""}${other}
+    ${w.trend ? `<p class="small"><b>Trend:</b> ${esc(w.trend.sentence)} <button class="link" type="button" data-trend>How we got this</button></p>` : ""}
+    ${w.pros.length ? `<p class="label">For</p><ul class="points">${pointsHtml(w.pros, "pro")}</ul>` : ""}
+    ${w.cons.length ? `<p class="label">Against</p><ul class="points">${pointsHtml(w.cons, "con")}</ul>` : ""}
+    <p class="tiny muted">An Advocate agent argues for the bet, a Skeptic argues against it, and an Editor trims both. Each point must cite the facts under it, and code drops any point with a number those facts don't contain.${when ? ` Written from prices at ${esc(when)}.` : ""}</p>`;
+}
+
 function sparkline(history) {
   const pts = (history || []).filter((h) => h.best_american != null);
   if (pts.length < 2) {
@@ -66,6 +114,7 @@ function cardHtml(c) {
       <div class="prob"><b>${pct(c.implied_prob)}</b><span>Chance the price implies <button class="q" type="button" data-explain="implied" aria-label="What is implied chance?">?</button></span></div>
     </div>
     ${explainLine ? `<p class="explain">${explainLine}</p>` : ""}
+    ${wordsHtml(c)}
     <div class="grow">${sparkline(c.history)}</div>
     <div class="facts">
       <span>Chance this loses: <b>${pct(c.prob_lose)}</b></span>
@@ -100,9 +149,24 @@ function detailsHtml(c) {
     ${pick}
     <p class="section-title">Prices at your books</p>${books || `<p class="small muted">None of your books offers this bet right now.</p>`}
     ${kalshi}
+    ${wordsDetailsHtml(c)}
     <p class="section-title">How the numbers are made</p>
-    <p class="small">The fair chance removes each sportsbook's cut and averages the books, including Pinnacle and the offshore books. Kalshi is never in that average. Expected value compares that chance with the price. All of it is computed by code from recorded prices. None of it is written by a language model.</p>
+    <p class="small">The fair chance removes each sportsbook's cut and averages the books, including Pinnacle and the offshore books. Kalshi is never in that average. Expected value compares that chance with the price. All of these numbers are computed by code from recorded prices, not by a language model.</p>
     <div class="actions"><button class="btn" type="button" data-close>Close</button></div>`;
+}
+
+function openTrend(card) {
+  const t = card.writeup && card.writeup.trend;
+  if (!t) return;
+  const sheet = openSheet(trendHtml(t), { label: "How we got this trend" });
+  sheet.querySelector("[data-close]").addEventListener("click", closeSheet);
+}
+
+function openDetails(card) {
+  const sheet = openSheet(detailsHtml(card), { label: "Card details" });
+  sheet.querySelector("[data-close]").addEventListener("click", closeSheet);
+  const link = sheet.querySelector("[data-trend]");
+  if (link) link.addEventListener("click", () => openTrend(card));
 }
 
 // --- settings sheet ---------------------------------------------------------------------------------------
@@ -300,8 +364,9 @@ export async function render(view, { actions, isCurrent }) {
     const card = el && byId.get(el.dataset.id);
     if (!card) return;
     if (t.dataset.details !== undefined) {
-      const sheet = openSheet(detailsHtml(card), { label: "Card details" });
-      sheet.querySelector("[data-close]").addEventListener("click", closeSheet);
+      openDetails(card);
+    } else if (t.dataset.trend !== undefined) {
+      openTrend(card);
     } else if (t.dataset.act === "mock") {
       openMockBet(card, { books: card.books, other: card.other_side, pickSeq: card.pick_seq });
     } else if (t.dataset.act) {

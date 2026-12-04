@@ -134,6 +134,25 @@ main { padding-top: var(--topbar); padding-bottom: calc(var(--tabbar) + var(--sa
 .facts { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; color: var(--ink-2); flex-wrap: wrap; }
 .facts b { color: var(--ink); }
 .grow { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+/* the agents' words: a trend and one pro and one con, two lines each at most */
+.words { display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; line-height: 1.35; color: var(--ink); }
+.words p { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.trend { background: var(--paper); border-radius: var(--r-s); padding: 6px 9px; }
+.words .trend { -webkit-line-clamp: 3; }
+.wlabel { font-weight: 700; color: var(--ink-2); margin-right: 2px; }
+.pc { position: relative; padding-left: 18px; }
+.pc .mark { position: absolute; left: 2px; top: 0; font-weight: 800; }
+.pc.pro .mark { color: var(--up); }
+.pc.con .mark { color: var(--down); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.link { background: none; border: 0; padding: 0; font: inherit; font-weight: 650; color: var(--pen); text-decoration: underline;
+  text-underline-offset: 2px; cursor: pointer; }
+.sql { background: var(--paper); border-radius: var(--r-s); padding: 10px 12px; font: 12.5px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  white-space: pre-wrap; word-break: break-word; margin: 0; }
+.trend-quote { font: 650 17px/1.35 var(--head); margin: 4px 0 10px; }
+.points { list-style: none; margin: 4px 0 10px; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 14.5px; }
+.cites { display: flex; flex-direction: column; gap: 2px; margin-top: 3px; font-size: 12.5px; color: var(--ink-3); }
+.cites span::before { content: "From: "; }
 .card-actions { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 8px; }
 .card-actions .btn { min-height: 48px; }
 .card-foot { font-size: 11.5px; color: var(--ink-3); text-align: center; }
@@ -264,6 +283,9 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
   .prob { padding: 6px 9px; }
   .prob b { font-size: 16px; }
   .explain { display: none; }
+  .words { font-size: 12.5px; gap: 4px; }
+  .words .trend { -webkit-line-clamp: 2; padding: 5px 8px; }
+  .words .pc { display: none; }
   .card-actions .btn { min-height: 44px; }
   .slide { padding: 8px 10px; }
 }

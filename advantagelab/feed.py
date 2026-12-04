@@ -137,6 +137,32 @@ def build(book: QuoteBook, picks: list[dict], settings: dict, now: datetime, swi
     return cards
 
 
+def attach_writeups(cards: list[dict], writeups: dict[str, dict]) -> None:
+    """Each card gets the card builder's words for its exact bet, but only if the agents saw the same book and
+    price the card shows. Words are written for all US books, so a user with fewer books, or a price that moved
+    since, can show a different best price, and pros and cons about another price would mislead. Then, and when
+    there are no words for the bet (another side or line), the card still gets the game's trend for that bet
+    type, because a trend is about the teams, not the price."""
+    trend_by = {}
+    for key, w in writeups.items():
+        event_id, market = key.split("|")[:2]
+        if w.get("trend") and (event_id, market) not in trend_by:
+            trend_by[(event_id, market)] = w["trend"]
+    for c in cards:
+        w = writeups.get(c["bet_key"])
+        if w and (w.get("venue"), w.get("price_american")) == (c["venue"], c["price_american"]):
+            c["writeup"] = w
+            continue
+        trend = (w or {}).get("trend") or trend_by.get((c["event_id"], c["market"]))
+        if not w and not trend:
+            c["writeup"] = None
+            continue
+        c["writeup"] = {"summary": None, "trend": trend, "pros": [], "cons": [], "trend_note": None,
+                        "written_at": w.get("written_at") if w else None, "other_side": not w,
+                        "other_price": None if not w else {"venue_name": w.get("venue_name"),
+                                                           "price_american": w.get("price_american")}}
+
+
 # --- price history for the small line chart ------------------------------------------------------------
 
 def history_for(history: dict, bet_key: str, books: list[str]) -> list[dict]:

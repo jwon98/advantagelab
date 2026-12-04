@@ -32,6 +32,7 @@ uv run python -m advantagelab.collector --dry-run   # free calls only, shows wha
 uv run python -m advantagelab.collector             # one real run
 uv run python -m advantagelab.referee               # grade from saved scores (no paid calls)
 uv run python -m advantagelab.scoreboard            # rebuild the Scoreboard baselines (no paid calls)
+uv run python -m advantagelab.stats --backfill      # load results data for trends (NBA needs BALLDONTLIE_API_KEY)
 powershell -ExecutionPolicy Bypass -File scripts\run_collector.ps1   # every 5 minutes
 ```
 
@@ -48,8 +49,9 @@ All of it runs in Google Cloud, region `us-east1`:
   (Developer Connect, buildpacks, entrypoint `uvicorn app:app --host 0.0.0.0 --port $PORT`).
   Identity-Aware Proxy limits it to columbia.edu accounts. Environment variable: `SNAPSHOT_BUCKET`.
 - **Collector:** Cloud Run Job `collector`, built from the same image. Its command is
-  `launcher python -m advantagelab.collector`, and the Odds API key comes from Secret Manager
-  (`ODDS_API_KEY`).
+  `launcher python -m advantagelab.collector`. Keys come from Secret Manager (`ODDS_API_KEY`,
+  `BALLDONTLIE_API_KEY`). After new prices it also refreshes the results data (once a day) and has the
+  card builder write cards with Gemini on Vertex AI (`CARD_BUILDER=off` turns that off).
 - **Schedule:** Cloud Scheduler job `collector-every-5-min`, which starts the collector job every
   5 minutes.
 - **Shared state:** snapshots and the collector's state file live in the Cloud Storage bucket, so every
@@ -77,7 +79,7 @@ app.py                 web app (FastAPI)
 advantagelab/config.py      settings from environment variables
 advantagelab/oddsmath.py    betting math: odds, no-vig probability, EV, Kelly, Kalshi fees, CLV, Brier
 advantagelab/collector.py   what to pull and when, with the credit budget guard
-advantagelab/sources/       The Odds API and Kalshi clients
+advantagelab/sources/       The Odds API and Kalshi clients, nflverse and balldontlie results
 advantagelab/snapshots.py   local + Cloud Storage snapshot files
 advantagelab/scouts/        the scouts, run in parallel (price.py: outlier prices across books)
 advantagelab/candidates.py  the candidate format every scout returns (schema-checked)
@@ -89,6 +91,9 @@ advantagelab/kalshi_venue.py  Kalshi contracts matched to the same games, priced
 advantagelab/quotes.py      the newest recorded price for any bet at any venue (no paid calls)
 advantagelab/mockbets.py    users' mock bets: place (with an "odds changed" check), cancel, grade
 advantagelab/scoreboard.py  Scoreboard: agent grades, baselines on the same games, calibration, your record
+advantagelab/cardbuilder.py card builder: fact sheet, Trend agent (SQL), Advocate, Skeptic, Editor, number checks
+advantagelab/stats.py       results data for trends: the team_games table, read-only SQL (DuckDB), daily refresh
+advantagelab/llm.py         Gemini calls on Vertex AI: JSON with a schema, retries, a cap on parallel calls
 advantagelab/feed.py        feed cards ("Edge found" picks re-priced at your books, "Best price" cards), Saved status
 advantagelab/users.py       per-user settings (books, sports, bet types), swipes, saved cards (Firestore)
 static/                the web page: plain HTML, CSS and JavaScript modules, no build step

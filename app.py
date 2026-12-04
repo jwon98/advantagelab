@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from pydantic import BaseModel, Field
 
-from advantagelab import config, feed, mockbets, quotes, referee, scoreboard, snapshots, users
+from advantagelab import cardbuilder, config, feed, mockbets, quotes, referee, scoreboard, snapshots, users
 from advantagelab.timeutil import parse
 from advantagelab.timeutil import now_utc
 
@@ -102,6 +102,7 @@ def get_feed(request: Request):
     swiped = {s["card_id"] for s in users.swipes(user)}
     history = feed.cached("history", lambda: feed.load_history(now))
     cards = feed.build(book, feed.ledger_picks(), settings, now, swiped, history)
+    feed.attach_writeups(cards, feed.cached("writeups", lambda: _writeups(now)))
     as_of = {}
     for r in book.rows:
         if r["book"] != "kalshi":
@@ -109,6 +110,15 @@ def get_feed(request: Request):
     return {"user": user, "settings": settings, "cards": cards, "generated_at": now.isoformat(),
             "sportsbook_prices_at": as_of, "book_options": _book_options(),
             "sport_options": [{"key": k, "name": v["label"]} for k, v in config.SPORTS.items()]}
+
+
+def _writeups(now) -> dict:
+    """The card builder's words for upcoming bets. Never fatal: a card without words still works."""
+    try:
+        return cardbuilder.load_upcoming(now)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Could not load card words: %s", exc.__class__.__name__)
+        return {}
 
 
 @app.put("/api/settings")

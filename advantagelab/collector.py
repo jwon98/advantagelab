@@ -315,6 +315,27 @@ def refresh_baselines(state: dict, scores: dict, now: datetime) -> dict | None:
     return rep
 
 
+def refresh_stats(state: dict, now: datetime) -> dict | None:
+    """Game results for stat trends, once a day per sport."""
+    from advantagelab import stats
+
+    return stats.refresh_safely(state, now)
+
+
+def write_cards(state: dict, now: datetime, changed: bool) -> dict | None:
+    """Let the card builder write cards whose facts changed. Runs after new prices or results, and keeps
+    going on later runs while cards are left over (each run has a time budget)."""
+    from advantagelab import cardbuilder
+
+    cards_state = state.setdefault("cards", {})
+    if not (changed or cards_state.get("pending", True)):
+        return None
+    rep = cardbuilder.build_safely(now)
+    cards_state["pending"] = bool(rep.get("left") or rep.get("failed") or rep.get("error"))
+    cards_state["last"] = _iso(now)
+    return rep
+
+
 def make_picks_safely(rows: list[dict], now: datetime, sport: str, kalshi_rows: list[dict] | None = None) -> dict:
     """Run scouts → Risk Manager → ledger on a fresh pull. A failure here never stops the collector."""
     try:
@@ -376,6 +397,9 @@ def run(dry_run: bool = False, now: datetime | None = None, api: odds_api.OddsAP
     if not dry_run:
         report["scores"] = collect_scores(api, state, now)
         report["baselines"] = refresh_baselines(state, report["scores"], now)
+        report["stats"] = refresh_stats(state, now)
+        pulled = any(p.get("done") for p in report["pulls"])
+        report["cards"] = write_cards(state, now, pulled or bool(report["stats"]))
     if api.credits:
         state["credits"] = {**api.credits, "at": _iso(now)}
     report["credits"] = state.get("credits")
@@ -436,6 +460,10 @@ def print_report(rep: dict) -> None:
     c = rep.get("credits") or {}
     print(f"  Odds API credits: {c.get('remaining')} left, {c.get('used')} used this month, "
           f"{rep.get('spent_today')} spent today")
+    if rep.get("stats"):
+        print(f"  Results data for trends: {rep['stats']}")
+    if rep.get("cards"):
+        print(f"  Cards: {rep['cards']}")
     if rep.get("baselines"):
         print(f"  Scoreboard baselines rebuilt: {rep['baselines']}")
     if rep.get("uploads_pending"):
