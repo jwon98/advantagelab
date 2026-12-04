@@ -322,6 +322,12 @@ def refresh_stats(state: dict, now: datetime) -> dict | None:
     return stats.refresh_safely(state, now)
 
 
+def cards_may_change(pulls: list[dict], stats_report: dict | None) -> bool:
+    """New sportsbook prices or new results data. A skipped or failed results refresh doesn't count, so a
+    missing NBA key doesn't make every run re-check every card."""
+    return any(p.get("done") for p in pulls) or any("finals" in r for r in (stats_report or {}).values())
+
+
 def write_cards(state: dict, now: datetime, changed: bool) -> dict | None:
     """Let the card builder write cards whose facts changed. Runs after new prices or results, and keeps
     going on later runs while cards are left over (each run has a time budget)."""
@@ -398,8 +404,7 @@ def run(dry_run: bool = False, now: datetime | None = None, api: odds_api.OddsAP
         report["scores"] = collect_scores(api, state, now)
         report["baselines"] = refresh_baselines(state, report["scores"], now)
         report["stats"] = refresh_stats(state, now)
-        pulled = any(p.get("done") for p in report["pulls"])
-        report["cards"] = write_cards(state, now, pulled or bool(report["stats"]))
+        report["cards"] = write_cards(state, now, cards_may_change(report["pulls"], report["stats"]))
     if api.credits:
         state["credits"] = {**api.credits, "at": _iso(now)}
     report["credits"] = state.get("credits")
@@ -513,6 +518,8 @@ def _main(args) -> int:
         sys.stdout = _Tee(sys.stdout, args.log)
     logging.basicConfig(level=logging.INFO, stream=sys.stdout,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    for noisy in ("google_genai", "httpx", "httpx2", "httpcore"):   # two lines per Gemini call otherwise
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     if problem := config.env_problem():
         print(problem)
         return 2

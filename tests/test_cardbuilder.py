@@ -208,3 +208,10 @@ def test_collector_writes_cards_only_when_something_changed(monkeypatch):
 
 def test_build_safely_respects_the_switch(monkeypatch):
     assert cb.build_safely(NOW) == {"skipped": "CARD_BUILDER is off"}
+
+
+def test_only_new_prices_or_results_count_as_changes():
+    assert collector.cards_may_change([{"done": True}], None)
+    assert collector.cards_may_change([], {"americanfootball_nfl": {"games": 10, "finals": 8}})
+    assert not collector.cards_may_change([{"done": False}], {"basketball_nba": {"skipped": "no key"}})
+    assert not collector.cards_may_change([], {"americanfootball_nfl": {"error": "HTTPError"}})
