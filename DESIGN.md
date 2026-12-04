@@ -74,6 +74,11 @@ treats them as unverified.
  Referee (code) ── WRITE: append-only, hash-chained ledger in Firestore. Every candidate that passes
         │          the Risk Manager is an agent pick, logged once when it's generated, at the best price
         │          across all tracked venues. After the game: result, CLV, ROI, Brier.
+        │          Results come from The Odds API /scores (2 credits per sport per check, only once a
+        │          priced game should be over). The closing line is our last snapshot before the
+        │          earlier of the scheduled and the reported start. If the pick's line is gone at close,
+        │          CLV is left empty and the grade says the line moved. It is never estimated.
+        │          Grades are appended to the same chain. A grading fix re-grades with new entries.
         ▼
  Card builder (LLM team) ── Trend agent: one stat trend written as SQL. Code re-runs the query and
         │                   keeps the trend only if the numbers match.

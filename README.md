@@ -30,6 +30,7 @@ credits a month.
 ```powershell
 uv run python -m advantagelab.collector --dry-run   # free calls only, shows what would be paid for
 uv run python -m advantagelab.collector             # one real run
+uv run python -m advantagelab.referee               # grade from saved scores (no paid calls)
 powershell -ExecutionPolicy Bypass -File scripts\run_collector.ps1   # every 5 minutes
 ```
 
@@ -82,6 +83,7 @@ advantagelab/candidates.py  the candidate format every scout returns (schema-che
 advantagelab/risk.py        Risk Manager: the rules a candidate must pass to become a pick
 advantagelab/ledger.py      append-only, hash-chained ledger of picks and grades (Firestore)
 advantagelab/pipeline.py    pull → scouts → Risk Manager → ledger, run by the collector
+advantagelab/referee.py     grades picks after the game: result, closing line value, profit
 scripts/               collector loop for a laptop, collector job update
 tests/                 offline tests (recorded API responses, no network)
 ```

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import math
 import sys
 import time
 from dataclasses import dataclass, field
@@ -34,6 +35,11 @@ from advantagelab.sources import odds_api
 log = logging.getLogger("advantagelab.collector")
 ET = ZoneInfo("America/New_York")
 CLOSING_FLOOR = 10            # closing pulls continue until this many credits are left
+SCORES_EVERY_MINUTES = 60     # score checks for one sport at most this often (2 credits each)
+SCORES_LATE_HOURS = 8         # a game still not final this long after its start (postponed, suspended)
+SCORES_LATE_EVERY_HOURS = 12  # ... is only checked this often, so it can't burn credits every hour
+SCORES_COST = 2
+GIVE_UP_HOURS = 72            # /scores only reaches 3 days back, so stop asking after that
 EVENTS_REFRESH_MINUTES = 30
 SETTLED_REFRESH_MINUTES = 60
 
@@ -199,6 +205,89 @@ def refresh_events(api: odds_api.OddsAPI, state: dict, now: datetime) -> dict[st
     return out
 
 
+def scores_due(state: dict, now: datetime) -> dict[str, dict[str, str]]:
+    """sport → {event_id: start} for priced games that should be over and haven't got a final score."""
+    from advantagelab.referee import GAME_HOURS
+
+    due = {}
+    for sport, waiting in (state.get("to_score") or {}).items():
+        ready = {eid: t for eid, t in waiting.items()
+                 if _parse(t) + timedelta(hours=GAME_HOURS.get(sport, 3.5)) <= now
+                 and now - _parse(t) <= timedelta(hours=GIVE_UP_HOURS)}
+        if not ready:
+            continue
+        last = (state.get("scores_at") or {}).get(sport)
+        since = now - _parse(last) if last else None
+        fresh = any(now - _parse(t) <= timedelta(hours=SCORES_LATE_HOURS) for t in ready.values())
+        every = timedelta(minutes=SCORES_EVERY_MINUTES) if fresh else timedelta(hours=SCORES_LATE_EVERY_HOURS)
+        if since is None or since >= every:
+            due[sport] = ready
+    return due
+
+
+def drop_expired(state: dict, now: datetime) -> list[str]:
+    """Forget games too old for /scores to return. The referee voids their picks later."""
+    dropped = []
+    for sport, waiting in (state.get("to_score") or {}).items():
+        for eid, t in list(waiting.items()):
+            if now - _parse(t) > timedelta(hours=GIVE_UP_HOURS):
+                waiting.pop(eid)
+                dropped.append(eid)
+                log.warning("No final score for %s %s after %s hours. Giving up on it.", sport, eid, GIVE_UP_HOURS)
+    return dropped
+
+
+def collect_scores(api: odds_api.OddsAPI, state: dict, now: datetime) -> dict:
+    """Ask for final scores of finished games, then let the referee grade. 2 credits per sport per check."""
+    out = {}
+    dropped = drop_expired(state, now)
+    if dropped:
+        out["gave_up"] = {"games": len(dropped)}
+    remaining = (state.get("credits") or {}).get("remaining")
+    for sport, due in scores_due(state, now).items():
+        if remaining is not None and remaining - SCORES_COST < CLOSING_FLOOR:
+            out[sport] = {"skipped": f"fewer than {CLOSING_FLOOR} credits would be left"}
+            continue
+        oldest = min(_parse(t) for t in due.values())
+        days_from = min(3, max(1, math.ceil((now - oldest).total_seconds() / 86400)))
+        try:
+            payload = api.scores(sport, days_from=days_from, event_ids=sorted(due))
+        except Exception as exc:  # noqa: BLE001
+            out[sport] = {"error": str(exc)}
+            log.warning("Scores for %s failed: %s", sport, exc)
+            continue
+        spent = api.credits.get("last")
+        spent = SCORES_COST if spent is None else spent
+        state.setdefault("spent", {})[et_day(now)] = state.get("spent", {}).get(et_day(now), 0) + spent
+        state.setdefault("scores_at", {})[sport] = _iso(now)
+        if api.credits.get("remaining") is not None:
+            remaining = api.credits["remaining"]
+        rows = odds_api.normalize_scores(payload, _iso(now))
+        snapshots.save("odds_api", sport, "scores", now, payload, rows)
+        from advantagelab.referee import is_final
+
+        final = {r["event_id"]: r for r in rows if is_final(r)}
+        waiting = state["to_score"][sport]
+        for eid in final:
+            waiting.pop(eid, None)
+        out[sport] = {"asked": len(due), "final": len(final), "still_waiting": len(waiting),
+                      "credits_spent": spent,
+                      "referee": grade_safely(now, final) if final else None}
+    return out
+
+
+def grade_safely(now: datetime, results: dict[str, dict]) -> dict:
+    """Run the referee on fresh results. A failure here never stops the collector."""
+    try:
+        from advantagelab import referee
+
+        rep = referee.run(now, results=results)
+        return {"summary": referee.summary(rep), "graded": rep["graded"]}
+    except Exception as exc:  # noqa: BLE001
+        log.exception("Grading failed")
+        return {"summary": f"failed: {exc.__class__.__name__}: {exc}"[:300], "graded": []}
+
+
 def make_picks_safely(rows: list[dict], now: datetime, sport: str) -> dict:
     """Run scouts → Risk Manager → ledger on a fresh pull. A failure here never stops the collector."""
     try:
@@ -246,12 +335,18 @@ def run(dry_run: bool = False, now: datetime | None = None, api: odds_api.OddsAP
         rows = odds_api.normalize_odds(payload, _iso(now), pull["kind"])
         saved = snapshots.save("odds_api", pull["sport"], f"odds_{pull['kind']}", now, payload, rows)
         mark_done(state, pull, now, spent)
+        waiting = state.setdefault("to_score", {}).setdefault(pull["sport"], {})
+        for g in payload:
+            if g.get("id") and g.get("commence_time"):
+                waiting[g["id"]] = g["commence_time"]
         books = sorted({r["book"] for r in rows})
         done = {**pull, "done": True, "credits_spent": spent, "games": len(payload),
                 "rows": saved["n_rows"], "books": books}
         if make_picks and rows:
             done["picks"] = make_picks_safely(rows, now, pull["sport"])
         report["pulls"].append(done)
+    if not dry_run:
+        report["scores"] = collect_scores(api, state, now)
     if api.credits:
         state["credits"] = {**api.credits, "at": _iso(now)}
     report["credits"] = state.get("credits")
@@ -293,6 +388,18 @@ def print_report(rep: dict) -> None:
                     print(f"    Ledger: {lg['entries']} entries, chain {'intact' if lg['ok'] else 'BROKEN'}")
         else:
             print(f"  Not pulled {p['sport']} ({p['kind']}): {p.get('error') or p.get('note')}")
+    for sport, sc in (rep.get("scores") or {}).items():
+        if sport == "gave_up":
+            print(f"  Scores: gave up on {sc['games']} games with no final score after {GIVE_UP_HOURS} h")
+            continue
+        if "asked" in sc:
+            print(f"  Scores {sport}: {sc['final']} of {sc['asked']} games final, {sc['credits_spent']} credits")
+            if sc.get("referee"):
+                print(f"    Referee: {sc['referee']['summary']}")
+                for g in sc["referee"]["graded"]:
+                    print(f"      #{g['seq']} {g['bet']}: {g['result']}, ${g['profit']:+.2f}")
+        else:
+            print(f"  Scores {sport}: {sc.get('skipped') or sc.get('error')}")
     for s in rep.get("skipped", []):
         print(f"  Skipped {s['sport']} ({s['kind']}): {s['why']}")
     if not rep.get("pulls") and not rep.get("skipped"):

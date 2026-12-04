@@ -100,6 +100,38 @@ class OddsAPI:
             params["bookmakers"] = ",".join(bookmakers or config.ODDS_BOOKMAKERS)
         return self._get(f"/sports/{sport}/odds", params)
 
+    def scores(self, sport: str, days_from: int = 1, event_ids: list[str] | None = None) -> list[dict]:
+        """Live, upcoming and finished games (up to 3 days back) with scores.
+
+        Costs 2 credits with days_from (needed to get finished games), 1 without.
+        """
+        if not 1 <= days_from <= 3:
+            raise ValueError("days_from must be 1, 2 or 3")
+        params = {"daysFrom": days_from, "dateFormat": "iso"}
+        if event_ids:
+            params["eventIds"] = ",".join(event_ids)
+        return self._get(f"/sports/{sport}/scores", params)
+
+
+def normalize_scores(payload: list[dict], collected_at: str) -> list[dict]:
+    """One row per game. Scores arrive as strings; they become ints (None until the game has a score)."""
+    rows = []
+    for g in payload:
+        by_team = {}
+        for s in g.get("scores") or []:
+            try:
+                by_team[s.get("name")] = int(str(s.get("score")).strip())
+            except (TypeError, ValueError):
+                continue
+        home, away = g.get("home_team"), g.get("away_team")
+        rows.append({
+            "ts": collected_at, "source": "odds_api", "sport": g.get("sport_key"), "event_id": g.get("id"),
+            "commence_time": g.get("commence_time"), "home_team": home, "away_team": away,
+            "completed": bool(g.get("completed")), "home_score": by_team.get(home), "away_score": by_team.get(away),
+            "last_update": g.get("last_update"),
+        })
+    return rows
+
 
 def normalize_odds(payload: list[dict], collected_at: str, pull: str) -> list[dict]:
     """One row per (game, book, market, outcome). Prices are decimal odds as the API sent them."""

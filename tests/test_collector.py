@@ -231,6 +231,9 @@ def test_full_run_writes_snapshots_and_state(caplog):
     state = snapshots.load_state()
     assert state["pick_done"][NBA]["2026-12-04"] == [11]
     assert state["spent"]["2026-12-04"] == 3 and state["last_run"] == "2026-12-04T16:05:00Z"
+    # every priced game is queued for a score check after it ends
+    assert state["to_score"][NBA] == {"evt-was-mia": "2026-12-05T00:30:00Z", "evt-cle-chi": "2026-12-05T01:00:00Z"}
+    assert rep["pulls"][0]["picks"]["summary"].endswith("new picks logged")
 
     # the key never reaches the logs
     assert "test-key" not in caplog.text

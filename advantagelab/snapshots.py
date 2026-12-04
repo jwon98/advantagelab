@@ -15,6 +15,7 @@ from __future__ import annotations
 import gzip
 import json
 import logging
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -99,6 +100,44 @@ def save(source: str, sport: str, label: str, at: datetime, raw, rows: list[dict
         body = "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n"
         put(rows_rel, gzip.compress(body.encode("utf-8")))
     return {"raw": raw_rel, "rows": rows_rel if rows else None, "n_rows": len(rows)}
+
+
+# --- reading rows back ---------------------------------------------------------------------------------------
+
+_ROWS_NAME = re.compile(r"^(?P<sport>.+?)_(?P<hms>\d{6})_(?P<label>.+)\.jsonl\.gz$")
+_rows_cache: dict[str, list[dict]] = {}     # files never change once written, so caching is safe
+
+
+def list_rows(source: str, day: str, sport: str | None = None, label_prefix: str = "") -> list[dict]:
+    """Row files for one UTC day, oldest first: [{rel, sport, hms, label}].
+
+    Reads the bucket when SNAPSHOT_BUCKET is set (the shared, complete copy), otherwise data/snapshots.
+    """
+    folder = f"rows/{source}/date={day}/"
+    b = bucket()
+    if b is not None:
+        names = [blob.name[len(PREFIX) + 1:] for blob in b.list_blobs(prefix=f"{PREFIX}/{folder}")]
+    else:
+        root = local_root() / folder
+        names = [folder + f.name for f in root.glob("*.jsonl.gz")] if root.exists() else []
+    out = []
+    for rel in names:
+        m = _ROWS_NAME.match(rel.rsplit("/", 1)[-1])
+        if not m or (sport and m["sport"] != sport) or not m["label"].startswith(label_prefix):
+            continue
+        out.append({"rel": rel, "sport": m["sport"], "hms": m["hms"], "label": m["label"]})
+    return sorted(out, key=lambda x: (x["hms"], x["rel"]))
+
+
+def read_rows(rel: str) -> list[dict]:
+    b = bucket()
+    where = f"gs://{b.name}/{PREFIX}/{rel}" if b is not None else str(local_root() / rel)
+    if where in _rows_cache:
+        return _rows_cache[where]
+    data = b.blob(f"{PREFIX}/{rel}").download_as_bytes() if b is not None else (local_root() / rel).read_bytes()
+    rows = [json.loads(line) for line in gzip.decompress(data).decode("utf-8").splitlines() if line.strip()]
+    _rows_cache[where] = rows
+    return rows
 
 
 # --- collector state ---------------------------------------------------------------------------------------
