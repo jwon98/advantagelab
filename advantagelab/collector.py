@@ -199,8 +199,20 @@ def refresh_events(api: odds_api.OddsAPI, state: dict, now: datetime) -> dict[st
     return out
 
 
+def make_picks_safely(rows: list[dict], now: datetime, sport: str) -> dict:
+    """Run scouts → Risk Manager → ledger on a fresh pull. A failure here never stops the collector."""
+    try:
+        from advantagelab import pipeline
+
+        rep = pipeline.process_pull(rows, now, sport)
+        return {"summary": pipeline.summary(rep), "logged": rep["logged"], "ledger": rep.get("ledger")}
+    except Exception as exc:  # noqa: BLE001
+        log.exception("Making picks failed for %s", sport)
+        return {"summary": f"failed: {exc.__class__.__name__}: {exc}"[:300], "logged": []}
+
+
 def run(dry_run: bool = False, now: datetime | None = None, api: odds_api.OddsAPI | None = None,
-        kalshi: kalshi_src.Kalshi | None = None, budget: Budget | None = None) -> dict:
+        kalshi: kalshi_src.Kalshi | None = None, budget: Budget | None = None, make_picks: bool = True) -> dict:
     now = now or snapshots.now_utc()
     budget = budget or Budget()
     state = snapshots.load_state()
@@ -235,8 +247,11 @@ def run(dry_run: bool = False, now: datetime | None = None, api: odds_api.OddsAP
         saved = snapshots.save("odds_api", pull["sport"], f"odds_{pull['kind']}", now, payload, rows)
         mark_done(state, pull, now, spent)
         books = sorted({r["book"] for r in rows})
-        report["pulls"].append({**pull, "done": True, "credits_spent": spent, "games": len(payload),
-                                "rows": saved["n_rows"], "books": books})
+        done = {**pull, "done": True, "credits_spent": spent, "games": len(payload),
+                "rows": saved["n_rows"], "books": books}
+        if make_picks and rows:
+            done["picks"] = make_picks_safely(rows, now, pull["sport"])
+        report["pulls"].append(done)
     if api.credits:
         state["credits"] = {**api.credits, "at": _iso(now)}
     report["credits"] = state.get("credits")
@@ -268,6 +283,14 @@ def print_report(rep: dict) -> None:
         if p.get("done"):
             print(f"  Pulled {p['sport']} ({p['kind']}): {p['games']} games, {p['rows']} rows, "
                   f"{p['credits_spent']} credits, books: {', '.join(p['books'])}")
+            if p.get("picks"):
+                print(f"    Picks: {p['picks']['summary']}")
+                for e in p["picks"].get("logged", []):
+                    print(f"      #{e['seq']} {e['bet']} at {e['venue']} {e['price_american']:+d}, "
+                          f"+${e['ev_per_100']:.2f} per $100 (hash {e['hash']})")
+                if p["picks"].get("ledger"):
+                    lg = p["picks"]["ledger"]
+                    print(f"    Ledger: {lg['entries']} entries, chain {'intact' if lg['ok'] else 'BROKEN'}")
         else:
             print(f"  Not pulled {p['sport']} ({p['kind']}): {p.get('error') or p.get('note')}")
     for s in rep.get("skipped", []):

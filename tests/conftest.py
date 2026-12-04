@@ -18,3 +18,13 @@ def _offline(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "ODDS_API_KEY", "test-key")
     monkeypatch.setattr(config, "SNAPSHOT_BUCKET", "")
     monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
+
+
+@pytest.fixture(autouse=True)
+def _fresh_ledger():
+    """Each test gets its own in-memory ledger."""
+    from advantagelab import ledger
+
+    ledger.reset_default_backend()
+    yield
+    ledger.reset_default_backend()

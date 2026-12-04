@@ -57,14 +57,19 @@ treats them as unverified.
         │                  WRITE: raw + normalized snapshots → Cloud Storage
         ▼
  Scouts, in parallel (fan-out) ── each returns candidate edges as schema-checked JSON
-   Price Scout   (code)  no-vig consensus across books, outlier-price rule. Kalshi is one more
-                         venue, with its exact fee taken out.
+   Price Scout   (code)  no-vig consensus across books, outlier-price rule. Each book is compared
+                         with the average of the OTHER books (leave-one-out), on the same line only.
+                         Kalshi is one more venue, with its exact fee taken out (next step).
    Market Scout  (code)  Kalshi longshot filter and maker limit-price suggestions
    Logic Scout   (code)  linked Kalshi markets that contradict each other (game vs spread vs total)
    Forecaster    (LLM)   stretch goal only
         ▼
  Risk Manager (code) ── keeps positive expected value after fees and vig, stale-price and
         │               min-book checks, capped fractional Kelly stake. Logs every rejection and why.
+        │               Rules (defaults in config.py): US-regulated book only, edge between +$2 and
+        │               +$12 per $100, at least 4 other books, price under 30 min old, 30+ min before
+        │               the start, fair chance at least 10%, best price only. Stake: quarter Kelly,
+        │               at most 2% of a $1,000 paper bankroll.
         ▼
  Referee (code) ── WRITE: append-only, hash-chained ledger in Firestore. Every candidate that passes
         │          the Risk Manager is an agent pick, logged once when it's generated, at the best price

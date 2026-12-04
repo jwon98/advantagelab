@@ -32,6 +32,13 @@ def _int(name: str, default: int) -> int:
         return default
 
 
+def _float(name: str, default: float) -> float:
+    try:
+        return float(_env(name, str(default)))
+    except ValueError:
+        return default
+
+
 def _list(name: str, default: str) -> list[str]:
     return [x.strip() for x in _env(name, default).split(",") if x.strip()]
 
@@ -61,6 +68,27 @@ PICK_WINDOWS_ET = [int(h) for h in _list("PICK_WINDOWS_ET", "11,15,18")]
 LOOKAHEAD_HOURS = _int("LOOKAHEAD_HOURS", 30)    # only pay for games that start within this window
 CLOSING_LEAD_MINUTES = _int("CLOSING_LEAD_MINUTES", 10)   # closing pull this close to the first start
 CLUSTER_MINUTES = _int("CLUSTER_MINUTES", 15)    # games starting this close together share a closing pull
+
+# Display names for sportsbook keys.
+BOOK_NAMES = {
+    "pinnacle": "Pinnacle", "draftkings": "DraftKings", "fanduel": "FanDuel", "betmgm": "BetMGM",
+    "betrivers": "BetRivers", "espnbet": "ESPN BET", "hardrockbet": "Hard Rock Bet", "bovada": "Bovada",
+    "betonlineag": "BetOnline.ag", "lowvig": "LowVig.ag", "kalshi": "Kalshi",
+}
+
+# --- Risk Manager (guardrails on every candidate edge) -----------------------------------------------
+# Picks are only made at US-regulated books. Pinnacle and the offshore books still count toward the
+# consensus fair price, but the app never points anyone to them.
+BETTABLE_BOOKS = _list("BETTABLE_BOOKS", "draftkings,fanduel,betmgm,betrivers,espnbet,hardrockbet")
+MIN_EDGE = _float("MIN_EDGE", 0.02)                  # at least +$2 expected per $100
+MAX_EDGE = _float("MAX_EDGE", 0.12)                  # bigger "edges" are almost always stale or bad data
+MIN_CONSENSUS_BOOKS = _int("MIN_CONSENSUS_BOOKS", 4)  # other books behind the fair price
+STALE_MINUTES = _int("STALE_MINUTES", 30)            # the book's price must be this fresh at pull time
+MIN_LEAD_MINUTES = _int("MIN_LEAD_MINUTES", 30)      # no picks this close to the start
+MIN_FAIR_PROB = _float("MIN_FAIR_PROB", 0.10)        # no longshots under a 10% fair chance
+PAPER_BANKROLL = _float("PAPER_BANKROLL", 1000.0)
+KELLY_FRACTION = _float("KELLY_FRACTION", 0.25)      # quarter Kelly
+STAKE_CAP = _float("STAKE_CAP", 0.02)                # never more than 2% of the bankroll on one bet
 
 # --- Kalshi (public market data, no login) -----------------------------------------------------
 KALSHI_API_BASE = _env("KALSHI_API_BASE", "https://api.elections.kalshi.com/trade-api/v2")

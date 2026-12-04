@@ -1,0 +1,65 @@
+"""From a fresh sportsbook pull to logged picks: scouts (in parallel) → Risk Manager → ledger.
+
+Runs inside the collector right after each paid odds pull, so picks are made with prices that are
+minutes old and logged before the games start. Each run's report (every candidate's fate, including
+every rejection and its reasons) is saved next to the snapshots as source "pipeline", so DuckDB and
+the app can read it.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+
+from advantagelab import risk, snapshots
+from advantagelab.ledger import Ledger, LedgerError
+from advantagelab.scouts import ScoutInput, run_all
+from advantagelab.timeutil import iso
+
+log = logging.getLogger("advantagelab.pipeline")
+
+
+def process_pull(odds_rows: list[dict], now: datetime, sport: str, ledger: Ledger | None = None,
+                 limits: risk.Limits | None = None, save: bool = True) -> dict:
+    ledger = ledger or Ledger()
+    candidates, scout_report = run_all(ScoutInput(now=now, odds_rows=odds_rows))
+    reviewed = risk.review(candidates, now, limits)
+
+    logged, already = [], []
+    known = ledger.bet_keys()
+    for pick in reviewed.picks:
+        if pick["bet_key"] in known:
+            already.append(pick["bet"])
+            continue
+        try:
+            entry = ledger.append_pick(pick, now)
+            logged.append({"seq": entry["seq"], "bet": pick["bet"], "venue": pick["venue"],
+                           "price_american": pick["price_american"], "ev_per_100": pick["ev_per_100"],
+                           "hash": entry["hash"][:12]})
+        except LedgerError as exc:
+            already.append(pick["bet"])
+            log.info("Not logged: %s", exc)
+
+    report = {
+        "at": iso(now), "sport": sport, "rows": len(odds_rows), "scouts": scout_report,
+        "candidates": reviewed.checked, "passed": len(reviewed.picks), "rejected": len(reviewed.rejections),
+        "logged": logged, "already_logged": already, "rejections": reviewed.rejections,
+    }
+    if save:
+        try:
+            check = ledger.verify()
+            report["ledger"] = {"entries": check["entries"], "ok": check["ok"], "head": check["head"]}
+            rows = ([{**r, "outcome": "rejected"} for r in reviewed.rejections]
+                    + [{"reviewed_at": iso(now), "candidate_id": p["candidate_id"], "scout": p["scout"],
+                        "sport": p["sport"], "event_id": p["event_id"], "bet": p["bet"], "venue": p["venue"],
+                        "price_american": p["price_american"], "edge": p["edge"], "fair_prob": p["fair_prob"],
+                        "rules_failed": [], "reasons": [], "outcome": "pick"} for p in reviewed.picks])
+            snapshots.save("pipeline", sport, "review", now, report, rows)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Could not save the pipeline report: %s", exc)
+    return report
+
+
+def summary(report: dict) -> str:
+    return (f"{report['candidates']} candidates, {report['passed']} passed the Risk Manager, "
+            f"{len(report['logged'])} new picks logged")

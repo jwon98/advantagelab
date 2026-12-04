@@ -77,6 +77,11 @@ advantagelab/oddsmath.py    betting math: odds, no-vig probability, EV, Kelly, K
 advantagelab/collector.py   what to pull and when, with the credit budget guard
 advantagelab/sources/       The Odds API and Kalshi clients
 advantagelab/snapshots.py   local + Cloud Storage snapshot files
+advantagelab/scouts/        the scouts, run in parallel (price.py: outlier prices across books)
+advantagelab/candidates.py  the candidate format every scout returns (schema-checked)
+advantagelab/risk.py        Risk Manager: the rules a candidate must pass to become a pick
+advantagelab/ledger.py      append-only, hash-chained ledger of picks and grades (Firestore)
+advantagelab/pipeline.py    pull → scouts → Risk Manager → ledger, run by the collector
 scripts/               collector loop for a laptop, collector job update
 tests/                 offline tests (recorded API responses, no network)
 ```
