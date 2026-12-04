@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 
-from advantagelab import risk, snapshots
+from advantagelab import logicwatch, risk, snapshots
 from advantagelab.ledger import Ledger, LedgerError
 from advantagelab.scouts import ScoutInput, run_all
 from advantagelab.timeutil import iso
@@ -24,6 +24,11 @@ def process_pull(odds_rows: list[dict], now: datetime, sport: str, ledger: Ledge
     ledger = ledger or Ledger()
     kalshi_rows = [r for r in (kalshi_rows or []) if r.get("sport") == sport]
     candidates, scout_report = run_all(ScoutInput(now=now, odds_rows=odds_rows, kalshi_rows=kalshi_rows))
+    if save and "logic" in scout_report and "error" not in scout_report["logic"]:
+        try:
+            scout_report["logic"]["recorded"] = logicwatch.record(scout_report["logic"], "pick pull", now, ledger)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Could not record the Logic Scout's checks: %s", exc)
     reviewed = risk.review(candidates, now, limits)
 
     logged, already = [], []

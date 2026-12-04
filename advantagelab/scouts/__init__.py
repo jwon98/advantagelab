@@ -1,7 +1,8 @@
 """The scouts run in parallel (fan-out) on the same snapshot, and each returns candidate edges.
 
-Each scout is a plain function from ScoutInput to a list of Candidates. A scout that crashes or returns
-a malformed candidate is reported and skipped; it never stops the others.
+Each scout is a plain function from ScoutInput to a list of Candidates, or to a dict with "candidates"
+plus anything else worth reporting (the Logic Scout returns its checks and findings that way). A scout
+that crashes or returns a malformed candidate is reported and skipped; it never stops the others.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from pydantic import ValidationError
 
 from advantagelab import kalshi_venue
 from advantagelab.candidates import Candidate
-from advantagelab.scouts import market, price
+from advantagelab.scouts import logic, market, price
 
 log = logging.getLogger("advantagelab.scouts")
 
@@ -43,7 +44,14 @@ def _market(inp: ScoutInput) -> list[Candidate]:
     return market.scout(inp.odds_rows + _kalshi(inp))
 
 
-SCOUTS: dict[str, Callable[[ScoutInput], list]] = {"price": _price, "market": _market}
+def _logic(inp: ScoutInput) -> dict:
+    # No candidates in the single-bet sense: findings are two-leg trades, logged separately.
+    out = logic.check(inp.kalshi_rows)
+    return {"candidates": [], "markets": out["markets"], "ladders": out["ladders"], "stats": out["stats"],
+            "findings": [{**f.model_dump(), "key": f.key} for f in out["findings"]]}
+
+
+SCOUTS: dict[str, Callable[[ScoutInput], list | dict]] = {"price": _price, "market": _market, "logic": _logic}
 
 
 def run_all(inp: ScoutInput, scouts: dict[str, Callable[[ScoutInput], list]] | None = None
@@ -67,6 +75,10 @@ def run_all(inp: ScoutInput, scouts: dict[str, Callable[[ScoutInput], list]] | N
                 log.warning("Scout %s failed: %s", name, exc)
                 report[name] = {"candidates": 0, "error": f"{exc.__class__.__name__}: {exc}"[:300]}
                 continue
+            extra = {}
+            if isinstance(found, dict):
+                extra = {k: v for k, v in found.items() if k != "candidates"}
+                found = found.get("candidates", [])
             good, bad = [], 0
             for c in found:
                 try:
@@ -75,6 +87,6 @@ def run_all(inp: ScoutInput, scouts: dict[str, Callable[[ScoutInput], list]] | N
                     bad += 1
                     log.warning("Scout %s returned a malformed candidate: %s", name, str(exc)[:300])
             candidates.extend(good)
-            report[name] = {"candidates": len(good), "malformed": bad, "seconds": round(seconds, 3)}
-    log.info("Scouts: %s", report)
+            report[name] = {"candidates": len(good), "malformed": bad, "seconds": round(seconds, 3), **extra}
+    log.info("Scouts: %s", {n: {k: v for k, v in r.items() if k not in ("findings", "stats")} for n, r in report.items()})
     return candidates, report

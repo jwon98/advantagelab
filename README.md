@@ -82,7 +82,9 @@ advantagelab/collector.py   what to pull and when, with the credit budget guard
 advantagelab/sources/       The Odds API and Kalshi clients, nflverse and balldontlie results
 advantagelab/snapshots.py   local + Cloud Storage snapshot files
 advantagelab/scouts/        the scouts, run in parallel (price.py: outlier prices across books,
-                            market.py: Kalshi ladder lines no sportsbook prices, favorite side only)
+                            market.py: Kalshi ladder lines no sportsbook prices, favorite side only,
+                            logic.py: linked Kalshi markets that contradict each other after fees)
+advantagelab/logicwatch.py  the Logic Scout's 30-minute sweep of props and more sports, and its tally
 advantagelab/ladder.py      the model that prices lines no sportsbook offers, from the books' main line
 advantagelab/candidates.py  the candidate format every scout returns (schema-checked)
 advantagelab/risk.py        Risk Manager: the rules a candidate must pass to become a pick

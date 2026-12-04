@@ -333,7 +333,38 @@ def _you(swipes: list[dict], bets: list[dict], results: dict[str, dict]) -> dict
     }
 
 
-def view(entries: list[dict], bench: dict | None, swipes: list[dict], bets: list[dict], now: datetime) -> dict:
+LOGIC_CHECKS = {"ladder": "A line and a harder line", "game_spread": "Wins vs wins by more",
+                "pair": "The two teams"}
+
+
+def logic_view(doc: dict | None, entries: list[dict]) -> dict | None:
+    """The Logic Scout's tally (derived/logic.json) and every contradiction it logged to the ledger."""
+    arbs = [{"seq": e["seq"], "logged_at": e["logged_at"], "hash": e["hash"][:12], "sport": e["body"].get("sport"),
+             "check": e["body"]["check"], "legs": e["body"]["legs"], "cost": e["body"]["cost"],
+             "profit": e["body"]["profit"], "contracts": e["body"].get("contracts")}
+            for e in entries if e["kind"] == "arb"]
+    if not doc and not arbs:
+        return None
+    doc = doc or {}
+    last = (doc.get("last_by_source") or {}).get("sweep") or doc.get("last") or {}
+    stats = last.get("stats") or {}
+    checks = [{"check": c, "label": label, "pairs": stats.get(c, {}).get("pairs", 0),
+               "crossed": stats.get(c, {}).get("crossed", 0), "arbs": stats.get(c, {}).get("arbs", 0),
+               "tightest": (doc.get("tightest") or {}).get(c)} for c, label in LOGIC_CHECKS.items()]
+    closest = min((c["tightest"] for c in checks if c["tightest"]), key=lambda t: t["margin"], default=None)
+    return {
+        "since": doc.get("since"), "runs": doc.get("runs", 0), "by_source": doc.get("by_source", {}),
+        "pair_checks": sum((doc.get("pairs") or {}).values()),
+        "crossed": sum((doc.get("crossed") or {}).values()), "found": sum((doc.get("arbs") or {}).values()),
+        "last": {"at": last.get("at"), "source": last.get("source"), "markets": last.get("markets", 0),
+                 "ladders": last.get("ladders", 0), "pairs": sum(c["pairs"] for c in checks),
+                 "crossed": sum(c["crossed"] for c in checks), "arbs": sum(c["arbs"] for c in checks)},
+        "checks": checks, "closest": closest, "logged": arbs,
+    }
+
+
+def view(entries: list[dict], bench: dict | None, swipes: list[dict], bets: list[dict], now: datetime,
+         logic: dict | None = None) -> dict:
     """Everything the Scoreboard tab shows, for "all" and for each sport."""
     items = agent_items(entries)
     rows = (bench or {}).get("rows", [])
@@ -361,6 +392,7 @@ def view(entries: list[dict], bench: dict | None, swipes: list[dict], bets: list
         "baselines": {"built_at": (bench or {}).get("built_at"), "first_day": (bench or {}).get("first_day"),
                       "activity": (bench or {}).get("activity")},
         "you": _you(swipes, bets, (bench or {}).get("results", {})),
+        "logic": logic_view(logic, entries),
     }
 
 

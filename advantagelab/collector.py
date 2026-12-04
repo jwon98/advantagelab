@@ -328,6 +328,13 @@ def cards_may_change(pulls: list[dict], stats_report: dict | None) -> bool:
     return any(p.get("done") for p in pulls) or any("finals" in r for r in (stats_report or {}).values())
 
 
+def logic_sweep(state: dict, now: datetime) -> dict | None:
+    """The Logic Scout over Kalshi's player props and more sports (free), every LOGIC_SWEEP_MINUTES."""
+    from advantagelab import logicwatch
+
+    return logicwatch.sweep_safely(state, now)
+
+
 def write_cards(state: dict, now: datetime, changed: bool) -> dict | None:
     """Let the card builder write cards whose facts changed. Runs after new prices or results, and keeps
     going on later runs while cards are left over (each run has a time budget)."""
@@ -405,6 +412,7 @@ def run(dry_run: bool = False, now: datetime | None = None, api: odds_api.OddsAP
         report["baselines"] = refresh_baselines(state, report["scores"], now)
         report["stats"] = refresh_stats(state, now)
         report["cards"] = write_cards(state, now, cards_may_change(report["pulls"], report["stats"]))
+        report["logic"] = logic_sweep(state, now)
     if api.credits:
         state["credits"] = {**api.credits, "at": _iso(now)}
     report["credits"] = state.get("credits")
@@ -469,6 +477,8 @@ def print_report(rep: dict) -> None:
         print(f"  Results data for trends: {rep['stats']}")
     if rep.get("cards"):
         print(f"  Cards: {rep['cards']}")
+    if rep.get("logic"):
+        print(f"  Logic scout sweep: {rep['logic']}")
     if rep.get("baselines"):
         print(f"  Scoreboard baselines rebuilt: {rep['baselines']}")
     if rep.get("uploads_pending"):

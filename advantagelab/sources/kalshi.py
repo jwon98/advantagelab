@@ -69,6 +69,11 @@ class Kalshi:
         return self._paged("/events", {"series_ticker": series_ticker, "status": "open",
                                        "with_nested_markets": "true", "limit": 200}, "events")
 
+    def open_markets(self, series_ticker: str) -> list[dict]:
+        """Every open market in a series (1,000 a page), for the Logic Scout's sweep."""
+        return self._paged("/markets", {"series_ticker": series_ticker, "status": "open", "limit": 1000},
+                           "markets", max_pages=30)
+
     def settled_markets(self, series_ticker: str, since_ts: int) -> list[dict]:
         return self._paged("/markets", {"series_ticker": series_ticker, "status": "settled",
                                         "min_settled_ts": since_ts, "limit": 1000}, "markets")

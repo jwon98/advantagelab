@@ -96,7 +96,13 @@ BETTABLE_BOOKS = _list("BETTABLE_BOOKS", "draftkings,fanduel,betmgm,betrivers,es
 MIN_KALSHI_CONTRACTS = _int("MIN_KALSHI_CONTRACTS", 100)   # Kalshi order book depth at the price
 MIN_EDGE = _float("MIN_EDGE", 0.02)                  # at least +$2 expected per $100
 MAX_EDGE = _float("MAX_EDGE", 0.12)                  # bigger "edges" are almost always stale or bad data
-MARKET_MIN_PRICE = float(_env("MARKET_MIN_PRICE", "0.50"))   # Market Scout buys only the favorite side (50 cents+)
+MARKET_MIN_PRICE = float(_env("MARKET_MIN_PRICE", "0.50"))
+# Logic Scout sweep (free Kalshi data): player props and more sports, every so many minutes.
+LOGIC_SWEEP_MINUTES = _int("LOGIC_SWEEP_MINUTES", 30)
+LOGIC_SERIES = _list("LOGIC_SERIES", ",".join(
+    [f"KXNBA{s}" for s in ("GAME", "SPREAD", "TOTAL", "PTS", "REB", "AST", "3PT", "PRA", "STL", "BLK")]
+    + [f"KXNFL{s}" for s in ("GAME", "SPREAD", "TOTAL", "PASSYDS", "RSHYDS", "RECYDS", "REC", "TD")]
+    + [f"KX{lg}{s}" for lg in ("NHL", "NCAAF", "NCAAMB") for s in ("GAME", "SPREAD", "TOTAL")]))   # Market Scout buys only the favorite side (50 cents+)
 MIN_CONSENSUS_BOOKS = _int("MIN_CONSENSUS_BOOKS", 4)  # other books behind the fair price
 STALE_MINUTES = _int("STALE_MINUTES", 30)            # the book's price must be this fresh at pull time
 MIN_LEAD_MINUTES = _int("MIN_LEAD_MINUTES", 30)      # no picks this close to the start

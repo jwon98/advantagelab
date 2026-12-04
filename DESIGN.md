@@ -62,7 +62,9 @@ treats them as unverified.
                          Kalshi is one more venue, with its exact fee taken out (next step).
    Market Scout  (code)  Kalshi ladder rungs no sportsbook prices, priced with a model of the books'
                          main line, favorite side (50¢+) only. One pick per ladder.
-   Logic Scout   (code)  linked Kalshi markets that contradict each other (game vs spread vs total)
+   Logic Scout   (code)  linked Kalshi markets that contradict each other by more than the fees
+                         (a line vs a harder line, "wins" vs "wins by more", the two teams). Also
+                         swept every 30 min over 27 series: player props, NHL, college (free data).
    Forecaster    (LLM)   stretch goal only
         ▼
  Risk Manager (code) ── keeps positive expected value after fees and vig, stale-price and
@@ -114,6 +116,28 @@ markets are linked. Kalshi's game, spread and total markets for one game are alr
 ticker (for example `KXNBAGAME-26DEC03WASMIA` and `KXNBASPREAD-26DEC03WASMIA`). So for game markets the
 check is a rule, and an LLM would add cost and errors without adding value. Matching the same game across
 venues uses team-code tables and start times.
+
+**Logic Scout: what it checks, and what it found.** Three checks, each with Kalshi's taker fee on both
+contracts (`advantagelab/scouts/logic.py`):
+- Ladder: "over 5.5" can't cost more than "over 3.5" on the same game, team or player. Buy YES on the
+  easier line and NO on the harder one. It pays $1, or $2 if the result lands between the lines.
+- Wins vs wins by more: "T wins" can't cost less than "T wins by over x". YES on the first, NO on the
+  second.
+- The two teams: in sports with no ties (NBA, NHL, college basketball), YES + YES and NO + NO must each
+  cost about $1.
+
+It runs inside the scout fan-out on every sportsbook pull. The collector also sweeps 27 Kalshi series
+every 30 minutes (`advantagelab/logicwatch.py`): NBA and NFL games, spreads, totals and player props
+(points, rebounds, assists, threes, yards, receptions, touchdowns), plus NHL, college football and
+college basketball. Kalshi's data is free, so the sweep costs no credits. A contradiction that survives
+the fees is written to the ledger (kind `arb`) before the markets close, with its locked-in paper
+profit. The Scoreboard shows the running tally, the closest near-miss, and anything logged.
+
+Result of the first real sweep (Dec 4, 2026, 8.9 s): 9,916 open markets in 1,341 ladders, 46,131
+linked pairs checked (43,563 ladder, 2,090 wins vs wins by more, 478 team pairs). Four team pairs
+crossed before fees. None paid after fees. The closest was 0.42¢ short of a free dollar. Kalshi's
+sports prices are consistent to within the fee, so the paper's $40M on Polymarket doesn't carry over
+here, at least not at this moment. The scout stays on as a monitor, and its result is reported as is.
 
 **Market Scout: Kalshi's ladders.** The first plan was a maker strategy: post a limit order at the bid
 + 1¢ and pay the lower maker fee. On real data (Dec 4) that didn't work. Only 16 of 372 Kalshi contracts
@@ -167,6 +191,8 @@ same games?", and it has data from the first finished game, even if the agents m
 - Ledger check: the app recomputes every hash on each load and says so, or says where the chain broke.
 - Closing line value needs a price recorded after the pick and before the start. If the pick's own pull
   is the last one, CLV is left empty. It would otherwise just repeat our own estimate.
+- Logic scout: the latest sweep (markets, linked pairs, crossings before and after fees), the running
+  tally, the closest near-miss, and any contradiction in the ledger.
 - The baselines read every odds file and final score, so the collector job rebuilds them after new final
   scores (`derived/benchmark.json`, about 4 s), and the app only reads the result.
 
@@ -174,7 +200,7 @@ same games?", and it has data from the first finished game, even if the agents m
 | Source | Access | Used for |
 |---|---|---|
 | The Odds API v4 (free plan, 500 credits/month) | READ, API key in Secret Manager | Sportsbook odds: moneyline, spread, total. 10 books including Pinnacle. |
-| Kalshi public market data | READ, no login | Prices, closing prices, settlement (results) |
+| Kalshi public market data | READ, no login | Prices, closing prices, settlement (results). The Logic Scout's sweep of 27 series every 30 min. |
 | nflverse `games.csv` (public GitHub file) | READ, once a day | NFL results with closing spread and total lines, for trends |
 | balldontlie API (free key) | READ, once a day, 5 requests a minute | NBA results for trends. stats.nba.com and nba.com block scripted requests (403), even from a laptop. |
 | Cloud Storage | WRITE (collector), READ (app) | Snapshots, raw and normalized |
@@ -250,7 +276,9 @@ fast.
 | Trend faithfulness | Code can check that the numbers come from the query, but not that the sentence describes the query (for example "home games" without a home filter). Planned: an LLM judge with a rubric on a sample of trends. | Model as judge |
 | Pros and cons quality | LLM judge with a written rubric on a sample of cards, plus a golden example. | Model as judge |
 | Consistency | Same inputs run k times: does the card keep the same claims? Report pass^k. | pass^k |
-| Logic Scout and event matching | Hand-labeled pairs of linked markets and matched games across venues. Precision and recall. | Offline, gold |
+| Logic Scout | Hand-built ladders, wins-vs-spread and team pairs with exact fee math: a consistent ladder, a 1¢ crossing the fees eat, a real arbitrage (cost $0.9315, profit $0.0685), player ladders kept apart, no team-pair check where ties happen. Linked markets come from Kalshi's tickers, so linking needs no labels. | Offline, gold, deterministic |
+| Logic Scout, live | Every sweep's tally (markets, pairs, crossings before and after fees, closest gap) on the Scoreboard. | Online |
+| Event matching across venues | Kalshi tickers matched to Odds API games by ET date and team pair, checked on real snapshots. | Offline, real data |
 | Live forward test, Dec 4–9 | Every agent pick is graded after the game: result, CLV, ROI with a 95% CI, Brier of the fair chance vs the picked price. Baselines on the same games: random side, always the favorite, best price card side. Calibration of the fair chance. All shown on the Scoreboard. | Online eval |
 | Ladder model calibration | Every settled Kalshi ladder rung (we record settlements) gives an outcome for a model fair chance. Brier score and calibration of the model vs Kalshi's own prices, and the NBA width fitted on our games instead of assumed. | Offline, historical |
 
@@ -322,6 +350,7 @@ What I was least sure would work, and how it turned out (outcomes filled in as t
 | NBA results data from a cloud server | stats.nba.com was the plan | stats.nba.com, nba.com and the NBA CDN return 403 even from a laptop. Switched to the balldontlie API (free key, 5 requests a minute, incremental daily refresh). |
 | The ladder model's tails | Normal tails may be wrong far from the main line. Buy only the 50¢+ side, cap edges at 12%, check calibration on settled rungs. NBA width assumed until measured. | *To be measured* |
 | Rewriting cards every 5 minutes as Kalshi prices move | Rewrite only after a newer sportsbook pull. The feed hides words written for another price. | Built and tested offline |
+| Does logical arbitrage exist on Kalshi sports? | Check every linked pair after fees, on every pull and every 30 min | Not so far. The first sweep checked 46,131 pairs: 4 crossed before fees, 0 after. Closest: 0.42¢ short per $1. The scout is a monitor, not a source of picks. |
 | Kalshi fee details | Taker 0.07 × C × P × (1−P). Maker rate looks like 0.25× taker for sports (`quadratic_with_maker_fees`). Rounding to be confirmed against Kalshi's fee schedule. | *To be confirmed* |
 
 **Legal and safety context.** Kalshi's sports contracts are being fought in court in New York. Advantage Lab is

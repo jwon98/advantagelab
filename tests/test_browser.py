@@ -9,6 +9,7 @@ from __future__ import annotations
 import socket
 import threading
 import time
+from datetime import timedelta
 
 import pytest
 import uvicorn
@@ -193,6 +194,11 @@ def graded(monkeypatch):
     from tests.test_scoreboard import closing_pull, final, graded_ledger, pick_pull
 
     led, _ = graded_ledger()
+    from advantagelab import logicwatch
+    from advantagelab.scouts import logic
+    from tests.test_logic_scout import NOW as LNOW, totals
+    logicwatch.record(logic.check(totals(hi_bid=0.40)), "sweep", LNOW, led)          # one contradiction, logged
+    logicwatch.record(logic.check(totals()), "sweep", LNOW + timedelta(minutes=30), led)
     results = {"evt-1": final(110, 104), "evt-2": final(99, 101, event="evt-2")}
     odds = pick_pull() + closing_pull() + pick_pull(event="evt-2") + closing_pull(event="evt-2")
     bench = {"version": 1, "built_at": "2026-12-06T12:00:00Z", "first_day": "2026-12-04",
@@ -211,6 +217,11 @@ def test_scoreboard_rows_filter_and_tooltip(page, graded, server):
     assert "Ledger check passed" in page.locator(".ledger-line").inner_text()
     assert "Most common reasons" in page.locator(".sb").inner_text()
     assert page.locator(".cal .cal-dot").count() >= 1
+    text = page.locator(".sb").inner_text()
+    assert "Logic scout" in text and "Free bets after fees" in text and "Over 210.5" in text and "$0.07 profit per pair" in text
+    page.get_by_role("button", name="How does the logic scout work?").click()
+    assert "pays at least $1 whatever happens" in page.locator(".sheet").inner_text()
+    page.keyboard.press("Escape")
     page.locator(".cal .cal-dot").first.focus()
     assert page.locator(".sb-tip").is_visible() and "happened" in page.locator(".sb-tip").inner_text()
     page.get_by_role("button", name="NFL", exact=True).click()

@@ -7,6 +7,8 @@ run, as an outside reference point.
 
 Entry: {seq, kind, logged_at, body, prev_hash, hash}
   kind "pick":  body is the pick from the Risk Manager (bet, venue, price, fair chance, stake, ...)
+  kind "arb":   body is a Logic Scout finding: two Kalshi contracts, their cost with fees, the locked-in
+               paper profit per pair (it pays at least $1 whatever happens, so no grade is needed)
   kind "grade": body is {pick_seq, bet_key, result, profit, clv, ...}. A later grade of the same pick
                 replaces an earlier one (for example after a grading bug fix). The old one stays visible.
 
@@ -132,6 +134,18 @@ class Ledger:
         if pick["bet_key"] in self.bet_keys():
             raise LedgerError(f"Already logged: {pick['bet']}")
         return self.backend.append("pick", pick, logged_at)
+
+    def append_arb(self, finding: dict, now: datetime) -> dict:
+        """Log a Logic Scout finding (two Kalshi contracts that pay at least $1 for less, fees included).
+        Refused if the same two contracts are already logged, or the markets have closed."""
+        if finding.get("close_time") and parse(finding["close_time"]) <= now:
+            raise LedgerError("Too late: the markets have closed")
+        if finding["key"] in {e["body"].get("key") for e in self.entries() if e["kind"] == "arb"}:
+            raise LedgerError("Already logged")
+        return self.backend.append("arb", finding, iso(now))
+
+    def arbs(self) -> list[dict]:
+        return [e for e in self.entries() if e["kind"] == "arb"]
 
     def append_grade(self, grade: dict, now: datetime) -> dict:
         if "pick_seq" not in grade:

@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from pydantic import BaseModel, Field
 
-from advantagelab import cardbuilder, config, feed, mockbets, quotes, referee, scoreboard, snapshots, users
+from advantagelab import cardbuilder, config, feed, logicwatch, mockbets, quotes, referee, scoreboard, snapshots, users
 from advantagelab.timeutil import parse
 from advantagelab.timeutil import now_utc
 
@@ -172,7 +172,8 @@ def get_scoreboard(request: Request):
     """The referee's grades by scout and sport, the baselines, the ledger check, and this user's own record."""
     user = current_user(request)
     bench = feed.cached("baselines", scoreboard.load)
-    return scoreboard.view(feed.ledger_entries(), bench, users.swipes(user), mockbets.list_for(user), now_utc())
+    logic = feed.cached("logic", logicwatch.load)
+    return scoreboard.view(feed.ledger_entries(), bench, users.swipes(user), mockbets.list_for(user), now_utc(), logic)
 
 
 # --- quotes and mock bets ------------------------------------------------------------------------------------

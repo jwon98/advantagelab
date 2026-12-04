@@ -141,6 +141,44 @@ function pickItem(p) {
     ${graded}</div>`;
 }
 
+const LOGIC_SPORTS = { basketball_nba: "NBA", americanfootball_nfl: "NFL", icehockey_nhl: "NHL",
+  americanfootball_ncaaf: "College football", basketball_ncaab: "College basketball" };
+const cents = (v) => `${(100 * v).toFixed(v < 0.1 ? 2 : 1).replace(/\.?0+$/, "")}¢`;
+const count = (n) => Number(n || 0).toLocaleString("en-US");
+const when = (t) => new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+function arbItem(a) {
+  const legs = a.legs.map((l) => `${l.contract.toUpperCase()} "${esc(l.title)}" at ${cents(l.price)}`).join(" + ");
+  return `<div class="item"><div class="top"><div class="title">${esc(LOGIC_SPORTS[a.sport] || a.sport || "")} contradiction</div><span class="pill win">Logged</span></div>
+    <div class="sub">${legs}. Cost with fees ${money(a.cost)} for a pair that pays at least $1.00, so ${money(a.profit)} profit per pair${a.contracts ? ` (${count(a.contracts)} on offer)` : ""}.</div>
+    <div class="sub">Logged ${esc(when(a.logged_at))} · Ledger #${a.seq} · <span class="num">${esc(a.hash)}</span></div></div>`;
+}
+
+function logicSection(l) {
+  if (!l) return "";
+  const c = l.closest;
+  const near = c ? (c.margin > 0
+    ? `The closest call was ${esc(LOGIC_SPORTS[c.sport] || "a")} pair "${esc(c.legs[0])}" and "${esc(c.legs[1])}": ${cents(c.margin)} short of a free bet per $1, fees included.`
+    : `The best one paid ${cents(-c.margin)} per $1 after fees: "${esc(c.legs[0])}" and "${esc(c.legs[1])}".`) : "";
+  const last = l.last.at ? `<p class="small">Latest sweep, ${esc(when(l.last.at))}: <b>${count(l.last.markets)}</b> open Kalshi market${l.last.markets === 1 ? "" : "s"}, <b>${count(l.last.pairs)}</b> linked pair${l.last.pairs === 1 ? "" : "s"} checked.
+    ${count(l.last.crossed)} pair${l.last.crossed === 1 ? "" : "s"} crossed before fees, <b>${count(l.last.arbs)}</b> after fees.</p>` : "";
+  return `<h2 class="sb-h">Logic scout</h2>
+    <p class="small muted">Linked Kalshi markets have to agree. "Wins by over 5.5" can't cost more than "wins by over 3.5". When they disagree by more than Kalshi's fees, buying both sides pays at least $1 for less than $1 <button class="q" type="button" data-explain="logic" aria-label="How does the logic scout work?">?</button>. It covers every sport and player prop Kalshi lists here, at no cost, every 30 minutes.</p>
+    ${last}
+    <div class="stats">
+      <div class="stat"><b>${count(l.runs)}</b><span>Checks since ${esc(l.since ? new Date(l.since).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "the start")}</span></div>
+      <div class="stat"><b>${count(l.pair_checks)}</b><span>Pairs compared</span></div>
+      <div class="stat"><b>${count(l.crossed)}</b><span>Crossed before fees</span></div>
+      <div class="stat"><b>${count(l.found)}</b><span>Free bets after fees</span></div>
+    </div>
+    <p class="small">${near} ${l.found ? "" : "So far the prices have been consistent: Kalshi's fees are bigger than any gap. That's the honest result, and it's why this scout is a monitor, not a source of feed cards."}</p>
+    <details class="table-view"><summary>Each check, latest sweep</summary><div class="table-scroll"><table class="num">
+      <thead><tr><th scope="col">Check</th><th scope="col">Pairs</th><th scope="col">Crossed before fees</th><th scope="col">Free after fees</th><th scope="col">Closest, all checks (per $1)</th></tr></thead>
+      <tbody>${l.checks.map((k) => `<tr><th scope="row">${esc(k.label)}</th><td>${count(k.pairs)}</td><td>${count(k.crossed)}</td><td>${count(k.arbs)}</td>
+        <td>${k.tightest ? (k.tightest.margin > 0 ? `${cents(k.tightest.margin)} short` : `+${cents(-k.tightest.margin)}`) : "n/a"}</td></tr>`).join("")}</tbody></table></div></details>
+    ${l.logged.length ? `<h3 class="small">In the ledger</h3>${l.logged.map(arbItem).join("")}` : ""}`;
+}
+
 function youSection(you) {
   const rows = [you.saves, you.passes, you.mock_roi];
   const anything = rows.some((r) => r.n);
@@ -192,6 +230,8 @@ export async function render(view, { isCurrent }) {
       ${cal.brier != null ? `<p class="small">Brier score <b class="num">${cal.brier.toFixed(3)}</b> across ${cal.markets} bets <button class="q" type="button" data-explain="brier" aria-label="What is a Brier score?">?</button>. A coin flip scores 0.250. Lower is better.</p>` : ""}
       ${ab ? `<p class="small">On the agents' ${ab.n} graded pick${ab.n === 1 ? "" : "s"}: the fair chance scored <b class="num">${ab.fair.toFixed(3)}</b>, the picked book's own price scored <b class="num">${ab.price.toFixed(3)}</b>. If the fair chance keeps scoring lower, the outlier prices really were off.</p>` : ""}
       ${calibrationTable(cal)}
+
+      ${logicSection(data.logic)}
 
       ${youSection(data.you)}
 
