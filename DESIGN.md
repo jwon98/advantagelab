@@ -1,0 +1,216 @@
+# Advantage Lab: design doc
+
+Version 1, Dec 4, 2026. Written before the build and updated as the design changes. Anything marked
+"to be measured" doesn't have a number yet.
+
+Advantage Lab is a team of agents that looks for sports bets where one price looks wrong compared with
+the rest of the market. It covers sportsbooks and Kalshi. It shows each candidate as a card in a swipe
+feed and grades every pick it makes. A referee that is plain code, not an LLM, does the grading against
+prices recorded before the game started. **Paper trading only.** The app never places bets and never
+links to a betting or deposit page.
+
+---
+
+## 1. User story
+
+> As a sports bettor who wants to know whether a bet really has an edge, I want an agent team to find
+> bets where the price looks wrong, explain each one with real numbers, and honestly grade how its past
+> picks did, so that I only risk money on edges that hold up, and I can see when they don't.
+
+Many "AI picks" services claim high win rates and can't show a verifiable record. The point of Advantage Lab
+is the record. Every pick is logged with a timestamp before the game starts, in a hash-chained ledger
+that shows tampering. Each pick is then graded with the standard measures: closing line value, return
+on investment, and calibration. They are compared with simple baselines.
+
+---
+
+## 2. Design
+
+### What the research says, and what we built on it
+Strategies are ranked by strength of evidence. Advantage Lab leans on the structural ones.
+
+1. **Bet the outlier price, not an opinion.** Average the odds across many books to get a consensus
+   probability with the bookmaker margin removed. Bet only where one book's price beats that consensus
+   by a margin. Kaunitz, Zhong & Kreiner's 10-year backtest returned +3.5% over 56,435 bets, and real
+   money returned +8.5% over 265 bets. Then the books limited the authors' accounts.
+   https://arxiv.org/pdf/1710.02824 → **Price Scout**.
+2. **Longshot bias on Kalshi.** Contracts priced at 10¢ or less lost over 60% of the money put in.
+   Contracts above 70¢ earned small positive returns after fees. Makers (people posting limit orders)
+   did much better than takers. The bias looks weaker in 2025 data.
+   Bürgi, Deng & Whelan, https://www.ucd.ie/economics/t4media/WP2025_19.pdf → **Market Scout** (a filter
+   and maker limit prices, see below).
+3. **Logical arbitrage between linked markets.** For example, "wins the game" priced below "wins by
+   6.5+". https://arxiv.org/abs/2508.03474 → **Logic Scout**.
+4. **Out-forecasting the market is the weakest route.** On Prophet Arena, frontier LLMs about tie the
+   market on Brier score, and they lose close to resolution. https://arxiv.org/html/2510.17638v2 →
+   **Forecaster** (stretch goal, may be cut).
+5. **How to measure.** Closing line value (CLV) is the standard signal, but positive-CLV groups of bets
+   can still lose money. So we report CLV, ROI with a confidence interval, and Brier score against the
+   market, and compare against random betting. https://www.karlwhelan.com/?p=2595
+
+Practitioner claims that player props and early lines are "softer" are not well supported. Advantage Lab
+treats them as unverified.
+
+### Pipeline
+```
+ Collector (scheduled) ── READ: The Odds API (sportsbooks), Kalshi public market data
+        │                  WRITE: raw + normalized snapshots → Cloud Storage
+        ▼
+ Scouts, in parallel (fan-out) ── each returns candidate edges as schema-checked JSON
+   Price Scout   (code)  no-vig consensus across books, outlier-price rule. Kalshi is one more
+                         venue, with its exact fee taken out.
+   Market Scout  (code)  Kalshi longshot filter and maker limit-price suggestions
+   Logic Scout   (code)  linked Kalshi markets that contradict each other (game vs spread vs total)
+   Forecaster    (LLM)   stretch goal only
+        ▼
+ Risk Manager (code) ── keeps positive expected value after fees and vig, stale-price and
+        │               min-book checks, capped fractional Kelly stake. Logs every rejection and why.
+        ▼
+ Referee (code) ── WRITE: append-only, hash-chained ledger in Firestore. Every candidate that passes
+        │          the Risk Manager is an agent pick, logged once when it's generated, at the best price
+        │          across all tracked venues. After the game: result, CLV, ROI, Brier.
+        ▼
+ Card builder (LLM team) ── Trend agent: one stat trend written as SQL. Code re-runs the query and
+        │                   keeps the trend only if the numbers match.
+        │                   Advocate (pros) and Skeptic (cons) each argue the pick from the data.
+        │                   Editor writes the card (schema-validated, no number allowed that code
+        │                   didn't produce).
+        ▼
+ Web app (FastAPI on Cloud Run, behind IAP)
+   Feed        swipe right to save, left to pass. Filtered by the user's chosen sportsbooks.
+   Saved       live status of saved cards, "Lock in paper bet" (human approval step)
+   Scoreboard  the referee's grades by scout and sport, with baselines
+   Ask         plain-English questions about the ledger, answered with read-only SQL (stretch)
+   How it works
+   READ/WRITE: Firestore (user settings, saves, swipes, lock-ins). READ: snapshots, ledger, cards.
+```
+
+**Who decides what.** Every number is computed by plain code: probabilities, edge, stake, fees and
+grades. The LLMs only write words around numbers that code already checked. This is deliberate. The
+research says the edges are structural, not "the AI knows who wins".
+
+**Why the Logic Scout is code, not an LLM.** The LLM part of the linked-markets paper is spotting which
+markets are linked. Kalshi's game, spread and total markets for one game are already linked by their
+ticker (for example `KXNBAGAME-26DEC03WASMIA` and `KXNBASPREAD-26DEC03WASMIA`). So for game markets the
+check is a rule, and an LLM would add cost and errors without adding value. Matching the same game across
+venues uses team-code tables and start times.
+
+**Why the Market Scout is mostly a filter.** The longshot result is an average over all of Kalshi. For a
+sports contract we also have a sportsbook consensus for the same game, and that is direct evidence about
+that game. So Price Scout prices Kalshi contracts against the consensus. The longshot result is used to
+refuse cheap longshots and to suggest maker limit prices, which pay lower fees.
+
+**Agent picks vs user picks.** The ledger records every candidate that passes the Risk Manager, whether
+or not anyone sees it. Users only change a separate table of saves, passes and lock-ins. This avoids
+selection bias: the scoreboard can't look better because only the winners got shown. It also allows
+"your saves vs your passes" as a comparison.
+
+**Data and environment.**
+| Source | Access | Used for |
+|---|---|---|
+| The Odds API v4 (free plan, 500 credits/month) | READ, API key in Secret Manager | Sportsbook odds: moneyline, spread, total. 10 books including Pinnacle. |
+| Kalshi public market data | READ, no login | Prices, closing prices, settlement (results) |
+| nflverse | READ | NFL results and stat trends |
+| Cloud Storage | WRITE (collector), READ (app) | Snapshots, raw and normalized |
+| Firestore | READ/WRITE | Ledger, cards, user settings, saves, swipes, lock-ins |
+| Gemini on Vertex AI | READ | Card writing (Trend, Advocate, Skeptic, Editor), Ask tab |
+
+**The credit budget.** The free Odds API plan has 500 credits a month. One pull of 3 markets from up to
+10 books costs 3 credits per sport, and costs nothing if no games are returned. So the collector:
+- pulls Kalshi every 5 minutes (free)
+- pulls sportsbooks a few times a day in "pick windows", plus one closing pull just before each group
+  of games starts
+- has a budget guard that stops paid pulls below a reserve and above a daily cap
+
+Expected use for Dec 4–10 is about 170 credits. The cost: sportsbook prices on a card can be a few
+hours old, and the card says so.
+
+**Scheduling on Cloud Run.** CPU is only allocated while a request is open, so the collector runs as a
+Cloud Run Job triggered by Cloud Scheduler. For the first day it runs as a loop on a laptop so data
+starts accruing right away. The web app only reads precomputed cards and snapshots, so the feed opens
+fast.
+
+---
+
+## 3. Evaluation
+
+| What | How | Kind |
+|---|---|---|
+| Odds math | Hand-computed gold cases: odds conversion, no-vig probability, EV, Kelly, Kalshi fee, CLV, Brier. Exact checks. | Offline, gold, deterministic |
+| Collector | Recorded API responses → normalized rows. The scheduler logic tested with a fake clock, including the credit guard. | Offline, deterministic |
+| Card faithfulness | Every number on a card is re-checked against the data it came from. Report the share of cards with zero unsupported numbers. | Offline + every live card |
+| Pros and cons quality | LLM judge with a written rubric on a sample of cards, plus a golden example. | Model as judge |
+| Consistency | Same inputs run k times: does the card keep the same claims? Report pass^k. | pass^k |
+| Logic Scout and event matching | Hand-labeled pairs of linked markets and matched games across venues. Precision and recall. | Offline, gold |
+| Live forward test, Dec 4–9 | Every agent pick is graded after the game: result, CLV, ROI with a 95% CI, Brier vs the market. Baselines: random betting, always the favorite, and the market itself. | Online eval |
+| Backtest | Market Scout's longshot rule on settled Kalshi sports markets. | Offline, historical |
+
+**What to expect, honestly.** Six days is far too few bets to prove a profit. CLV and calibration are
+the early signals, and ROI will have a wide confidence interval. Either result is fine if it's measured
+and reported.
+
+Hill-climbing: one round, written up here (for example, tightening the outlier margin or the Skeptic
+prompt, then re-running the evals). *To be done Dec 8.*
+
+Results: *to be measured.*
+
+---
+
+## 4. Token cost
+
+Code does all the scouting, risk and grading, so those steps cost no tokens. Tokens are spent only on
+cards and on the Ask tab.
+
+Rough estimate per card before measuring:
+
+| Step | Input tokens | Output tokens |
+|---|---|---|
+| Trend agent (write SQL, then the sentence) | ~3,000 | ~400 |
+| Advocate | ~2,000 | ~300 |
+| Skeptic | ~2,000 | ~300 |
+| Editor | ~2,500 | ~400 |
+| **Per card** | **~9,500** | **~1,400** |
+
+Cost per card = input tokens × the input price + output tokens × the output price, at the current
+Vertex AI rate for the configured Gemini model. The app will log real token counts from each response,
+and this table will be replaced with measured numbers.
+
+*Measured cost per card, per batch and per Ask question: to be measured.*
+
+---
+
+## 5. Metrics (if scaled to many users)
+
+- **Is the agent any good?** CLV and ROI with confidence intervals by scout, sport and bet type, over
+  time. Brier score against the market. Share of picks that beat the closing line.
+- **Honesty.** Share of cards with zero unsupported numbers. Share of cards shown after the edge was
+  already gone. Ledger hash-chain check passing.
+- **Users.** Save rate, lock-in rate, and how users' saved picks do vs their passes. Return visits.
+  Time to first card.
+- **Safety.** How often users hit the stake caps. Requests for the helpline link. Any sign of chasing
+  losses, like stakes rising after losses.
+- **Cost and reliability.** Tokens and dollars per card, odds-data credits per day, collector run
+  failures, missing closing snapshots, and feed load time.
+
+---
+
+## 6. Risks
+
+What I was least sure would work, and how it turned out (outcomes filled in as the build goes):
+
+| Risk | Plan | Outcome |
+|---|---|---|
+| Does any edge survive fees and vig in a 6-day window? | Measure, don't assume. Report CLV first. | *To be measured* |
+| The free plan's 500 credits | Pick windows + closing pulls + budget guard | *To be measured* |
+| Matching the same game across venues | Team-code tables + start time, tested on labeled pairs | *To be measured* |
+| Stale Pinnacle prices creating fake edges | Skip quotes older than a cutoff. Require 2+ books on the consensus. | *To be measured* |
+| Tiny sample sizes | Lead with CLV and calibration, show wide intervals | *To be measured* |
+| LLM leakage in backtests | Only code-based strategies are backtested. The Forecaster is a stretch goal and would be tested on new games only. | — |
+| Swipe feel on phones | Playwright tests at phone width, reduced-motion support | *To be measured* |
+| Cloud Run only runs CPU during a request | Collector as a Cloud Run Job on Cloud Scheduler | *To be measured* |
+| Kalshi fee details | Taker 0.07 × C × P × (1−P). Maker rate looks like 0.25× taker for sports (`quadratic_with_maker_fees`). Rounding to be confirmed against Kalshi's fee schedule. | *To be confirmed* |
+
+**Legal and safety context.** Kalshi's sports contracts are being fought in court in New York. Advantage Lab is
+paper only, so it doesn't place or route any bets. Every card shows the chance of losing and the expected
+loss. There's a 21+ notice and a problem-gambling helpline link, and no betting, deposit or affiliate
+links.

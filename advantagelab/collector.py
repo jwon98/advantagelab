@@ -1,0 +1,344 @@
+"""The collector: records prices so every pick can be graded later. Run it every 5 minutes.
+
+    uv run python -m advantagelab.collector             one run: decide what's due, pull it, save it
+    uv run python -m advantagelab.collector --dry-run   free calls only, print what would be paid for
+    uv run python -m advantagelab.collector --probe-exchanges   one 1-credit check: does the Odds API list Kalshi?
+
+Each run:
+1. Kalshi (free): every open NBA/NFL game, spread and total market. Settled results once an hour.
+2. Odds API /events (free): upcoming start times, refreshed every 30 minutes (more often near a start).
+3. Odds API /odds (paid) for a sport only when due:
+   - "pick window": the first run after each hour in PICK_WINDOWS_ET (US Eastern), if games are coming up
+   - "closing": the first start in a group of games is within CLOSING_LEAD_MINUTES. Games starting within
+     CLUSTER_MINUTES of each other share one closing pull. The closing line of a game is the last price
+     recorded before it started.
+   One /odds call returns every upcoming game in the window, so a sport never needs two calls in one run.
+4. The budget guard: pick-window pulls stop when credits left would fall under ODDS_RESERVE or today's spend
+   would pass ODDS_DAILY_CAP. Closing pulls matter most for grading, so they only stop under a small floor.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+from advantagelab import config, snapshots
+from advantagelab.sources import kalshi as kalshi_src
+from advantagelab.sources import odds_api
+
+log = logging.getLogger("advantagelab.collector")
+ET = ZoneInfo("America/New_York")
+CLOSING_FLOOR = 10            # closing pulls continue until this many credits are left
+EVENTS_REFRESH_MINUTES = 30
+SETTLED_REFRESH_MINUTES = 60
+
+
+@dataclass
+class Budget:
+    markets: list[str] = field(default_factory=lambda: list(config.ODDS_MARKETS))
+    bookmakers: list[str] = field(default_factory=lambda: list(config.ODDS_BOOKMAKERS))
+    reserve: int = config.ODDS_RESERVE
+    daily_cap: int = config.ODDS_DAILY_CAP
+    pick_windows: list[int] = field(default_factory=lambda: list(config.PICK_WINDOWS_ET))
+    lookahead_hours: int = config.LOOKAHEAD_HOURS
+    closing_lead_minutes: int = config.CLOSING_LEAD_MINUTES
+    cluster_minutes: int = config.CLUSTER_MINUTES
+
+    @property
+    def cost(self) -> int:
+        return odds_api.odds_cost(self.markets, self.bookmakers)
+
+
+def _iso(dt: datetime) -> str:
+    return odds_api.iso(dt)
+
+
+def _parse(s: str) -> datetime:
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def et_day(now: datetime) -> str:
+    return now.astimezone(ET).date().isoformat()
+
+
+# --- deciding what to pay for (pure, tested with a fake clock) ----------------------------------------------
+
+def plan_run(now: datetime, starts: dict[str, list[datetime]], state: dict, budget: Budget) -> tuple[list[dict], list[dict]]:
+    """Which paid /odds pulls are due now. Returns (pulls, skipped), each a list of dicts with reasons."""
+    pulls, skipped = [], []
+    day = et_day(now)
+    now_et = now.astimezone(ET)
+    remaining = (state.get("credits") or {}).get("remaining")
+    spent_today = (state.get("spent") or {}).get(day, 0)
+    planned = 0
+    for sport, times in starts.items():
+        upcoming = sorted(t for t in times if now < t <= now + timedelta(hours=budget.lookahead_hours))
+        if not upcoming:
+            continue
+        covered = set(state.get("closing_covered", {}).get(sport, []))
+        uncovered = [t for t in upcoming if _iso(t) not in covered]
+        cluster = []
+        if uncovered and uncovered[0] - now <= timedelta(minutes=budget.closing_lead_minutes):
+            first = uncovered[0]
+            cluster = [t for t in uncovered if t - first <= timedelta(minutes=budget.cluster_minutes)]
+        done = set(state.get("pick_done", {}).get(sport, {}).get(day, []))
+        due = [h for h in budget.pick_windows if now_et.hour >= h]
+        window = max(due) if due and max(due) not in done else None
+        if not cluster and window is None:
+            continue
+        kind = "closing" if cluster else "pick"
+        cost = budget.cost
+        left = None if remaining is None else remaining - planned - cost
+        if kind == "closing":
+            ok = left is None or left >= CLOSING_FLOOR
+            why = f"fewer than {CLOSING_FLOOR} credits would be left"
+        else:
+            ok = (left is None or left >= budget.reserve) and spent_today + planned + cost <= budget.daily_cap
+            why = (f"credits left would fall under the reserve ({budget.reserve})"
+                   if left is not None and left < budget.reserve
+                   else f"today's spend would pass the daily cap ({budget.daily_cap})")
+        item = {"sport": sport, "kind": kind, "cost": cost, "window": window,
+                "windows_covered": sorted(h for h in due if h not in done) if window is not None else [],
+                "closing_starts": [_iso(t) for t in cluster], "games_upcoming": len(upcoming)}
+        if ok:
+            pulls.append(item)
+            planned += cost
+        else:
+            skipped.append({**item, "why": why})
+    return pulls, skipped
+
+
+def mark_done(state: dict, pull: dict, now: datetime, spent: int) -> None:
+    day = et_day(now)
+    sport = pull["sport"]
+    state.setdefault("spent", {})[day] = state.get("spent", {}).get(day, 0) + spent
+    if pull.get("windows_covered"):
+        done = state.setdefault("pick_done", {}).setdefault(sport, {}).setdefault(day, [])
+        done.extend(h for h in pull["windows_covered"] if h not in done)
+        done.sort()
+    if pull.get("closing_starts"):
+        cov = state.setdefault("closing_covered", {}).setdefault(sport, [])
+        cov.extend(s for s in pull["closing_starts"] if s not in cov)
+
+
+def prune_state(state: dict, now: datetime) -> None:
+    """Drop bookkeeping older than 3 days so the state file stays small."""
+    cutoff = now - timedelta(days=3)
+    for sport, starts in state.get("closing_covered", {}).items():
+        state["closing_covered"][sport] = [s for s in starts if _parse(s) > cutoff]
+    keep = {(now - timedelta(days=d)).astimezone(ET).date().isoformat() for d in range(4)}
+    for sport, days in state.get("pick_done", {}).items():
+        state["pick_done"][sport] = {d: v for d, v in days.items() if d in keep}
+    state["spent"] = {d: v for d, v in state.get("spent", {}).items() if d >= min(keep)}
+
+
+# --- one run ------------------------------------------------------------------------------------------------
+
+def collect_kalshi(client: kalshi_src.Kalshi, state: dict, now: datetime) -> dict:
+    at = _iso(now)
+    summary = {}
+    for sport, info in config.SPORTS.items():
+        for series in info["kalshi"]:
+            try:
+                events = client.open_events(series)
+                rows = kalshi_src.normalize_events(events, at, sport, series)
+                snapshots.save("kalshi", sport, f"{series}_open", now, events, rows)
+                summary[series] = f"{len(events)} events, {len(rows)} markets"
+            except Exception as exc:  # noqa: BLE001
+                summary[series] = f"failed: {exc}"
+                log.warning("Kalshi %s failed: %s", series, exc)
+    last = state.get("kalshi_settled_at")
+    if not last or now - _parse(last) >= timedelta(minutes=SETTLED_REFRESH_MINUTES):
+        since = int((now - timedelta(hours=48)).timestamp())
+        ok = True
+        for sport, info in config.SPORTS.items():
+            for series in info["kalshi"]:
+                try:
+                    markets = client.settled_markets(series, since)
+                    rows = kalshi_src.normalize_markets(markets, at, sport, series)
+                    snapshots.save("kalshi", sport, f"{series}_settled", now, markets, rows)
+                    summary[f"{series} settled"] = f"{len(rows)} markets"
+                except Exception as exc:  # noqa: BLE001
+                    ok = False
+                    log.warning("Kalshi settled %s failed: %s", series, exc)
+        if ok:
+            state["kalshi_settled_at"] = at
+    return summary
+
+
+def refresh_events(api: odds_api.OddsAPI, state: dict, now: datetime) -> dict[str, list[datetime]]:
+    cache = state.setdefault("events", {})
+    out = {}
+    for sport in config.SPORTS:
+        entry = cache.get(sport) or {}
+        starts = [_parse(s) for s in entry.get("starts", [])]
+        fetched = _parse(entry["fetched_at"]) if entry.get("fetched_at") else None
+        age = (now - fetched) if fetched else None
+        refresh_every = timedelta(hours=6) if state.get("events_cost") else timedelta(minutes=EVENTS_REFRESH_MINUTES)
+        soon = any(now < t <= now + timedelta(minutes=60) for t in starts)
+        if age is None or age >= refresh_every or (soon and age >= timedelta(minutes=4)):
+            try:
+                events = api.events(sport, now, now + timedelta(hours=config.LOOKAHEAD_HOURS))
+                if api.credits.get("last"):
+                    state["events_cost"] = api.credits["last"]
+                    log.warning("The Odds API charged %s credits for /events. Refreshing events every 6 hours now.",
+                                api.credits["last"])
+                snapshots.save("odds_api", sport, "events", now, events, [])
+                starts = [_parse(e["commence_time"]) for e in events if e.get("commence_time")]
+                cache[sport] = {"fetched_at": _iso(now), "starts": [_iso(t) for t in starts]}
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Odds API events for %s failed: %s. Using the cached schedule.", sport, exc)
+        out[sport] = starts
+    if api.credits:
+        state["credits"] = {**api.credits, "at": _iso(now)}
+    return out
+
+
+def run(dry_run: bool = False, now: datetime | None = None, api: odds_api.OddsAPI | None = None,
+        kalshi: kalshi_src.Kalshi | None = None, budget: Budget | None = None) -> dict:
+    now = now or snapshots.now_utc()
+    budget = budget or Budget()
+    state = snapshots.load_state()
+    report = {"at": _iso(now), "dry_run": dry_run}
+    pending = snapshots.retry_pending()
+    if pending:
+        report["uploads_pending"] = pending
+
+    report["kalshi"] = collect_kalshi(kalshi or kalshi_src.Kalshi(), state, now)
+
+    api = api or odds_api.OddsAPI()
+    starts = refresh_events(api, state, now)
+    report["upcoming_games"] = {s: sum(1 for t in v if now < t <= now + timedelta(hours=budget.lookahead_hours))
+                                for s, v in starts.items()}
+    pulls, skipped = plan_run(now, starts, state, budget)
+    report["skipped"] = skipped
+    report["pulls"] = []
+    for pull in pulls:
+        if dry_run:
+            report["pulls"].append({**pull, "done": False, "note": "dry run, not pulled"})
+            continue
+        try:
+            payload = api.odds(pull["sport"], now, now + timedelta(hours=budget.lookahead_hours),
+                               markets=budget.markets, bookmakers=budget.bookmakers)
+        except Exception as exc:  # noqa: BLE001
+            report["pulls"].append({**pull, "done": False, "error": str(exc)})
+            log.warning("Odds pull for %s failed: %s", pull["sport"], exc)
+            continue
+        spent = api.credits.get("last")
+        spent = pull["cost"] if spent is None else spent
+        rows = odds_api.normalize_odds(payload, _iso(now), pull["kind"])
+        saved = snapshots.save("odds_api", pull["sport"], f"odds_{pull['kind']}", now, payload, rows)
+        mark_done(state, pull, now, spent)
+        books = sorted({r["book"] for r in rows})
+        report["pulls"].append({**pull, "done": True, "credits_spent": spent, "games": len(payload),
+                                "rows": saved["n_rows"], "books": books})
+    if api.credits:
+        state["credits"] = {**api.credits, "at": _iso(now)}
+    report["credits"] = state.get("credits")
+    report["spent_today"] = state.get("spent", {}).get(et_day(now), 0)
+    if not dry_run:
+        prune_state(state, now)
+        state["last_run"] = _iso(now)
+        snapshots.save_state(state)
+    return report
+
+
+def probe_exchanges(api: odds_api.OddsAPI | None = None, now: datetime | None = None) -> dict:
+    """One small paid call (1 credit if any games come back): which exchange 'bookmakers' does the Odds API list?"""
+    now = now or snapshots.now_utc()
+    api = api or odds_api.OddsAPI()
+    payload = api.odds("basketball_nba", now, now + timedelta(hours=config.LOOKAHEAD_HOURS),
+                       markets=["h2h"], regions="us_ex")
+    snapshots.save("odds_api", "basketball_nba", "probe_us_ex", now, payload, [])
+    books = sorted({b["key"] for ev in payload for b in ev.get("bookmakers", [])})
+    return {"games": len(payload), "exchange_books": books, "credits": api.credits}
+
+
+def print_report(rep: dict) -> None:
+    print(f"Run at {rep['at']}{' (dry run)' if rep.get('dry_run') else ''}")
+    for k, v in rep.get("kalshi", {}).items():
+        print(f"  Kalshi {k}: {v}")
+    print(f"  Upcoming games (next {config.LOOKAHEAD_HOURS} h): {rep.get('upcoming_games')}")
+    for p in rep.get("pulls", []):
+        if p.get("done"):
+            print(f"  Pulled {p['sport']} ({p['kind']}): {p['games']} games, {p['rows']} rows, "
+                  f"{p['credits_spent']} credits, books: {', '.join(p['books'])}")
+        else:
+            print(f"  Not pulled {p['sport']} ({p['kind']}): {p.get('error') or p.get('note')}")
+    for s in rep.get("skipped", []):
+        print(f"  Skipped {s['sport']} ({s['kind']}): {s['why']}")
+    if not rep.get("pulls") and not rep.get("skipped"):
+        print("  No paid pulls due.")
+    c = rep.get("credits") or {}
+    print(f"  Odds API credits: {c.get('remaining')} left, {c.get('used')} used this month, "
+          f"{rep.get('spent_today')} spent today")
+    if rep.get("uploads_pending"):
+        print(f"  Uploads still pending: {rep['uploads_pending']}")
+
+
+class _Tee:
+    """Send output to the console and append it to a UTF-8 log file."""
+
+    def __init__(self, stream, path: str):
+        self.stream, self.file = stream, open(path, "a", encoding="utf-8")
+
+    def write(self, s):
+        self.file.write(s)
+        self.file.flush()
+        try:
+            self.stream.write(s)
+        except UnicodeEncodeError:   # Windows consoles can't print every character
+            self.stream.write(s.encode("ascii", "replace").decode())
+        return len(s)
+
+    def flush(self):
+        self.file.flush()
+        self.stream.flush()
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description="Record sportsbook and Kalshi prices.")
+    p.add_argument("--dry-run", action="store_true", help="free calls only; show which paid pulls are due")
+    p.add_argument("--probe-exchanges", action="store_true", help="one 1-credit call: is Kalshi listed by the Odds API?")
+    p.add_argument("--log", help="also append everything to this file (UTF-8)")
+    args = p.parse_args(argv)
+    original_stdout = sys.stdout
+    try:
+        return _main(args)
+    finally:
+        if sys.stdout is not original_stdout:
+            sys.stdout.file.close()
+            sys.stdout = original_stdout
+
+
+def _main(args) -> int:
+    if args.log:
+        from pathlib import Path
+
+        Path(args.log).parent.mkdir(parents=True, exist_ok=True)
+        sys.stdout = _Tee(sys.stdout, args.log)
+    logging.basicConfig(level=logging.INFO, stream=sys.stdout,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if problem := config.env_problem():
+        print(problem)
+        return 2
+    started = time.time()
+    try:
+        if args.probe_exchanges:
+            print(probe_exchanges())
+            return 0
+        print_report(run(dry_run=args.dry_run))
+    except odds_api.OddsAPIError as exc:
+        print(f"Odds API problem: {exc}")
+        return 1
+    print(f"  Took {time.time() - started:.1f} s")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

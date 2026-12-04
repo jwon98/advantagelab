@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[oc]
+.venv/
+.pytest_cache/
+build/
+dist/
+*.egg-info
+
+# Secrets (never commit). .env.* also catches .env.txt, which Windows Notepad creates.
+.env
+.env.*
+!.env.example
+
+# Local data: snapshots live in Cloud Storage, the local copy is only a backup
+data/
+*.log
+.DS_Store
+
+# Assistant files never belong in this repo
+CLAUDE.md
+AGENTS.md
+.claude/

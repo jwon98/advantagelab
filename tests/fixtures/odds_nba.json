@@ -1,0 +1,58 @@
+[
+ {
+  "id": "evt-was-mia",
+  "sport_key": "basketball_nba",
+  "sport_title": "NBA",
+  "commence_time": "2026-12-05T00:30:00Z",
+  "home_team": "Miami Heat",
+  "away_team": "Washington Wizards",
+  "bookmakers": [
+   {
+    "key": "pinnacle",
+    "title": "Pinnacle",
+    "last_update": "2026-12-04T15:58:00Z",
+    "markets": [
+     {"key": "h2h", "last_update": "2026-12-04T15:58:00Z", "outcomes": [
+      {"name": "Miami Heat", "price": 1.5},
+      {"name": "Washington Wizards", "price": 2.7}]},
+     {"key": "spreads", "last_update": "2026-12-04T15:58:00Z", "outcomes": [
+      {"name": "Miami Heat", "price": 1.95, "point": -5.5},
+      {"name": "Washington Wizards", "price": 1.9, "point": 5.5}]},
+     {"key": "totals", "last_update": "2026-12-04T15:58:00Z", "outcomes": [
+      {"name": "Over", "price": 1.91, "point": 221.5},
+      {"name": "Under", "price": 1.93, "point": 221.5}]}
+    ]
+   },
+   {
+    "key": "fanduel",
+    "title": "FanDuel",
+    "last_update": "2026-12-04T15:59:00Z",
+    "markets": [
+     {"key": "h2h", "last_update": "2026-12-04T15:59:00Z", "outcomes": [
+      {"name": "Miami Heat", "price": 1.4545454545},
+      {"name": "Washington Wizards", "price": 3.0}]}
+    ]
+   }
+  ]
+ },
+ {
+  "id": "evt-cle-chi",
+  "sport_key": "basketball_nba",
+  "sport_title": "NBA",
+  "commence_time": "2026-12-05T01:00:00Z",
+  "home_team": "Chicago Bulls",
+  "away_team": "Cleveland Cavaliers",
+  "bookmakers": [
+   {
+    "key": "draftkings",
+    "title": "DraftKings",
+    "last_update": "2026-12-04T15:57:00Z",
+    "markets": [
+     {"key": "h2h", "last_update": "2026-12-04T15:57:00Z", "outcomes": [
+      {"name": "Chicago Bulls", "price": 3.4},
+      {"name": "Cleveland Cavaliers", "price": 1.3333333333}]}
+    ]
+   }
+  ]
+ }
+]
