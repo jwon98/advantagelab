@@ -25,6 +25,12 @@ from datetime import datetime, timedelta
 from advantagelab import config, oddsmath, referee
 from advantagelab.timeutil import iso, parse
 
+
+def _eq(field: str, value):
+    from google.cloud.firestore_v1.base_query import FieldFilter
+    return FieldFilter(field, "==", value)
+
+
 log = logging.getLogger("advantagelab.mockbets")
 MIN_STAKE, MAX_STAKE = 0.01, 100_000.0
 COLLECTION = "advantagelab_mock_bets"
@@ -91,10 +97,10 @@ class FirestoreBackend:
         self.col.document(bet_id).update(fields)
 
     def by_user(self, user: str) -> list[dict]:
-        return [d.to_dict() for d in self.col.where("user", "==", user).stream()]
+        return [d.to_dict() for d in self.col.where(filter=_eq("user", user)).stream()]
 
     def open_bets(self) -> list[dict]:
-        return [d.to_dict() for d in self.col.where("status", "==", "open").stream()]
+        return [d.to_dict() for d in self.col.where(filter=_eq("status", "open")).stream()]
 
 
 _default = None
@@ -149,7 +155,8 @@ def place(user: str, quote: dict | None, stake, seen_price_decimal: float, now: 
         "bet_key": quote["bet_key"], "sport": quote["sport"], "event_id": quote["event_id"],
         "commence_time": quote["commence_time"], "home_team": quote["home_team"], "away_team": quote["away_team"],
         "market": quote["market"], "side": quote["side"], "point": quote["point"], "bet": quote["bet"],
-        "venue": quote["venue"], "venue_ref": quote.get("venue_ref"),
+        "venue": quote["venue"], "venue_name": quote.get("venue_name", quote["venue"]),
+        "venue_ref": quote.get("venue_ref"),
         "price_decimal": d, "price_american": quote["price_american"],
         "priced_at": quote["priced_at"], "price_age_minutes": quote.get("age_minutes"),
         "stake": stake, "to_win": round(stake * (d - 1), 2),

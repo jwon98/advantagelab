@@ -87,6 +87,11 @@ advantagelab/referee.py     grades picks after the game: result, closing line va
 advantagelab/kalshi_venue.py  Kalshi contracts matched to the same games, priced with the fee included
 advantagelab/quotes.py      the newest recorded price for any bet at any venue (no paid calls)
 advantagelab/mockbets.py    users' mock bets: place (with an "odds changed" check), cancel, grade
+advantagelab/feed.py        feed cards ("Edge found" picks re-priced at your books, "Best price" cards), Saved status
+advantagelab/users.py       per-user settings (books, sports, bet types), swipes, saved cards (Firestore)
+static/                the web page: plain HTML, CSS and JavaScript modules, no build step
+static/js/feed.js      the swipe feed (scroll-snap reel, drag to save or pass, keys, undo)
 scripts/               collector loop for a laptop, collector job update
 tests/                 offline tests (recorded API responses, no network)
+tests/test_browser.py  phone-size browser tests with Playwright (uses an installed Edge or Chrome, skipped if none)
 ```

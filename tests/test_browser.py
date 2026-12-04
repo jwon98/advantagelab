@@ -1,0 +1,186 @@
+"""Browser tests of the feed at phone size, against the real app with recorded-style prices and in-memory storage.
+
+They use an installed Edge or Chrome (no Playwright browser download). Skipped if neither is found.
+Run just these: uv run pytest tests/test_browser.py
+"""
+
+from __future__ import annotations
+
+import socket
+import threading
+import time
+
+import pytest
+import uvicorn
+
+import app as app_module
+from advantagelab import quotes
+from tests.test_feed import NOW, a_pick_entry, market_rows
+
+sync_api = pytest.importorskip("playwright.sync_api")
+PHONE = {"viewport": {"width": 390, "height": 844}, "is_mobile": True, "has_touch": True, "device_scale_factor": 2}
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture(scope="module")
+def server():
+    port = _free_port()
+    srv = uvicorn.Server(uvicorn.Config(app_module.app, host="127.0.0.1", port=port, log_level="warning"))
+    t = threading.Thread(target=srv.run, daemon=True)
+    t.start()
+    for _ in range(100):
+        if srv.started:
+            break
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    srv.should_exit = True
+    t.join(timeout=5)
+
+
+@pytest.fixture(scope="module")
+def browser():
+    pw = sync_api.sync_playwright().start()
+    b = None
+    for channel in ("msedge", "chrome"):
+        try:
+            b = pw.chromium.launch(channel=channel)
+            break
+        except Exception:  # noqa: BLE001
+            continue
+    if b is None:
+        pw.stop()
+        pytest.skip("No Edge or Chrome installed")
+    yield b
+    b.close()
+    pw.stop()
+
+
+@pytest.fixture
+def market(monkeypatch):
+    """One NBA game: an agent edge at FanDuel on the moneyline, plus spreads and totals (best price cards)."""
+    rows = market_rows()
+    led, entry = a_pick_entry(rows)
+    state = {"book": quotes.QuoteBook(rows, NOW)}
+    monkeypatch.setattr(app_module, "now_utc", lambda: NOW)
+    monkeypatch.setattr(app_module.quotes, "current", lambda now: state["book"])
+    monkeypatch.setattr(app_module.feed, "ledger_picks", lambda: led.picks())
+    monkeypatch.setattr(app_module.feed, "load_history", lambda now: {})
+    return state
+
+
+@pytest.fixture
+def page(browser, server, market):
+    ctx = browser.new_context(**PHONE)
+    p = ctx.new_page()
+    errors = []
+    p.on("pageerror", lambda e: errors.append(str(e)))
+    # the browser logs every non-2xx response; a 409 is the expected "price changed" answer
+    p.on("console", lambda m: errors.append(m.text) if m.type == "error" and "409" not in m.text else None)
+    p.goto(server + "/#/feed")
+    p.wait_for_selector(".card")
+    yield p
+    ctx.close()
+    assert not errors, errors
+
+
+def cards(p):
+    return p.locator(".reel .card")
+
+
+def drag(p, card, dx):
+    box = card.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] * 0.4
+    p.mouse.move(x, y)
+    p.mouse.down()
+    for k in range(1, 11):
+        p.mouse.move(x + dx * k / 10, y + 2, steps=1)
+    p.mouse.up()
+
+
+def test_feed_shows_edge_first_and_fits_a_phone(page, market):
+    assert cards(page).count() == 3                         # edge (moneyline) + best spread + best total
+    first = cards(page).first
+    assert "Outlier price" in first.locator(".tag").inner_text()
+    assert "+$" in first.locator(".big .value").inner_text()
+    assert "Paper bets only. 21+." in first.inner_text() and "1-800-MY-RESET" in first.inner_text()
+    # the whole card, buttons included, is inside the screen, and nothing scrolls sideways
+    box, vh = first.locator(".card-actions").bounding_box(), page.viewport_size["height"]
+    assert box["y"] + box["height"] <= vh - 62
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+
+
+def test_drag_right_saves_and_undo_brings_it_back(page, market, server):
+    first = cards(page).first
+    drag(page, first, 250)
+    page.wait_for_function("document.querySelectorAll('.reel .card').length === 2")
+    assert "Saved" in page.locator("#toast").inner_text()
+    saved = page.request.get(server + "/api/saved").json()["items"]
+    assert [s["card"]["kind"] for s in saved] == ["edge"]
+    page.locator("#toast button").click()
+    page.wait_for_function("document.querySelectorAll('.reel .card').length === 3")
+    assert page.request.get(server + "/api/saved").json()["items"] == []
+
+
+def test_short_drag_springs_back(page, market):
+    drag(page, cards(page).first, 60)                       # under 30% of the width
+    page.wait_for_timeout(400)
+    assert cards(page).count() == 3
+    assert cards(page).first.evaluate("el => el.style.transform") == ""
+
+
+def test_pass_button_and_arrow_keys(page, market):
+    cards(page).first.get_by_role("button", name="Pass").click()
+    page.wait_for_function("document.querySelectorAll('.reel .card').length === 2")
+    assert "Passed" in page.locator("#toast").inner_text()
+    page.keyboard.press("ArrowDown")
+    page.wait_for_function("document.getElementById('reel').scrollTop > 100")
+    page.keyboard.press("ArrowRight")                       # save the card on screen
+    page.wait_for_function("document.querySelectorAll('.reel .card').length === 1")
+
+
+def test_mock_bet_then_my_bets(page, market, server):
+    cards(page).first.get_by_role("button", name="Mock bet").click()
+    sheet = page.locator(".sheet")
+    sheet.locator("input").fill("50")
+    assert "+$70.00" in sheet.inner_text()                   # FanDuel +140 on $50
+    sheet.get_by_role("button", name="Place mock bet").click()
+    page.wait_for_selector(".sheet", state="detached")
+    assert "Mock bet placed" in page.locator("#toast").inner_text()
+    bets = page.request.get(server + "/api/mock-bets").json()["bets"]
+    assert len(bets) == 1 and bets[0]["stake"] == 50 and bets[0]["card"]["pick_seq"] is not None
+    page.goto(server + "/#/bets")
+    page.wait_for_selector(".item")
+    assert "Cancel bet" in page.locator(".item").inner_text()
+
+
+def test_mock_bet_price_change_asks_again(page, market):
+    cards(page).first.get_by_role("button", name="Mock bet").click()
+    market["book"] = quotes.QuoteBook(market_rows(fanduel_away=2.30), NOW)     # the line moves to +130
+    page.locator(".sheet").get_by_role("button", name="Place mock bet").click()
+    page.wait_for_selector(".notice")
+    assert "changed from +140 to +130" in page.locator(".notice").inner_text()
+    page.locator(".sheet").get_by_role("button", name="Place mock bet").click()   # confirm at the new price
+    page.wait_for_selector(".sheet", state="detached")
+
+
+def test_settings_change_the_feed(page, market):
+    page.get_by_role("button", name="Feed settings: books, sports, bet types").click()
+    sheet = page.locator(".sheet")
+    for name in ("Spread", "Total"):
+        sheet.get_by_role("button", name=name, exact=True).click()
+    sheet.get_by_role("button", name="Save", exact=True).click()
+    page.wait_for_function("document.querySelectorAll('.reel .card').length === 1")
+    assert cards(page).first.locator(".meta").inner_text().find("Moneyline") >= 0
+
+
+def test_other_pages_render(page, market, server):
+    for tab, text in (("saved", "Nothing saved yet"), ("bets", "No mock bets yet"), ("how", "Lock the pick"),
+                      ("scoreboard", "Scoreboard")):
+        page.goto(f"{server}/#/{tab}")
+        page.wait_for_function(f"document.getElementById('view').innerText.includes({text!r})")
+        assert page.locator(f'.tabbar a[data-tab="{tab}"]').get_attribute("aria-current") == "page"

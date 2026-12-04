@@ -3,14 +3,16 @@
 Run locally:   uv run app.py           (http://localhost:8080)
 Deployed:      Cloud Run, buildpack entrypoint `uvicorn app:app --host 0.0.0.0 --port $PORT` (see README).
 
-For now this is the shell: the placeholder page, /api/health, /api/me, and /api/status (when the collector
-last ran and how many Odds API credits are left). The feed, saved bets, scoreboard and ask tabs come next.
+Serves the page (static/) and the JSON API: the feed, settings, swipes and Saved, quotes, mock bets, and
+/api/status (when the collector last ran and how many Odds API credits are left). The user comes from the
+Identity-Aware Proxy header. No endpoint here ever makes a paid odds call.
 """
 
 from __future__ import annotations
 
 import logging
 import os
+from datetime import timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -19,7 +21,8 @@ from fastapi.staticfiles import StaticFiles
 
 from pydantic import BaseModel, Field
 
-from advantagelab import config, mockbets, quotes, snapshots
+from advantagelab import config, feed, mockbets, quotes, referee, snapshots, users
+from advantagelab.timeutil import parse
 from advantagelab.timeutil import now_utc
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -84,13 +87,86 @@ def status():
     }
 
 
+# --- feed, settings, swipes, saved ------------------------------------------------------------------------------
+
+def _book_options() -> list[dict]:
+    return [{"key": b, "name": config.BOOK_NAMES.get(b, b)} for b in config.BETTABLE_BOOKS]
+
+
+@app.get("/api/feed")
+def get_feed(request: Request):
+    user = current_user(request)
+    now = now_utc()
+    settings = users.get_settings(user)
+    book = quotes.current(now)
+    swiped = {s["card_id"] for s in users.swipes(user)}
+    history = feed.cached("history", lambda: feed.load_history(now))
+    cards = feed.build(book, feed.ledger_picks(), settings, now, swiped, history)
+    as_of = {}
+    for r in book.rows:
+        if r["book"] != "kalshi":
+            as_of[r["sport"]] = max(as_of.get(r["sport"], ""), r["ts"])
+    return {"user": user, "settings": settings, "cards": cards, "generated_at": now.isoformat(),
+            "sportsbook_prices_at": as_of, "book_options": _book_options(),
+            "sport_options": [{"key": k, "name": v["label"]} for k, v in config.SPORTS.items()]}
+
+
+@app.put("/api/settings")
+def put_settings(body: dict, request: Request):
+    try:
+        return users.update_settings(current_user(request), body)
+    except users.SettingsError as exc:
+        raise HTTPException(400, str(exc)) from None
+
+
+class SwipeRequest(BaseModel):
+    card: dict
+    action: str
+
+
+@app.post("/api/swipes", status_code=201)
+def swipe(body: SwipeRequest, request: Request):
+    if not isinstance(body.card.get("id"), str):
+        raise HTTPException(400, "The card needs an id.")
+    try:
+        return users.record_swipe(current_user(request), body.card, body.action, now_utc())
+    except users.SettingsError as exc:
+        raise HTTPException(400, str(exc)) from None
+
+
+@app.delete("/api/swipes/{card_id}")
+def undo_swipe(card_id: str, request: Request):
+    if not users.undo_swipe(current_user(request), card_id):
+        raise HTTPException(404, "Nothing to undo.")
+    return {"undone": card_id}
+
+
+@app.get("/api/saved")
+def saved(request: Request):
+    user = current_user(request)
+    now = now_utc()
+    settings = users.get_settings(user)
+    sw = users.swipes(user)
+    started = [s["card"] for s in sw if s["action"] == "save" and parse(s["card"]["commence_time"]) <= now]
+    results = {}
+    window = [now - timedelta(days=4), now - timedelta(days=1)]     # score files from 4 days ago to today
+    for sport in sorted({c["sport"] for c in started}):
+        results.update(feed.cached(f"results-{sport}", lambda sport=sport: referee.load_results(sport, window, now)))
+    return {"items": feed.saved_status(sw, quotes.current(now), settings, now, results)}
+
+
 # --- quotes and mock bets ------------------------------------------------------------------------------------
 
 @app.get("/api/quote")
-def quote(bet_key: str, venue: str):
-    """The newest recorded price for a bet at a venue, with its age. Never a paid call."""
+def quote(bet_key: str, request: Request, venue: str | None = None):
+    """The newest recorded price for a bet at a venue (or the best at the user's books), with its age.
+    Never a paid call."""
     now = now_utc()
-    q = quotes.current(now).quote(bet_key, venue, now)
+    book = quotes.current(now)
+    if venue:
+        q = book.quote(bet_key, venue, now)
+    else:
+        q = book.best(bet_key, users.get_settings(current_user(request))["books"], now)
     if not q:
         raise HTTPException(404, "This bet isn't available at that book right now.")
     return q

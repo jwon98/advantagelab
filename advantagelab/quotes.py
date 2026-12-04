@@ -56,6 +56,7 @@ class QuoteBook:
 
     def __init__(self, rows: list[dict], now: datetime) -> None:
         self.now = now
+        self.rows = rows
         self.by_bet: dict[str, dict[str, dict]] = defaultdict(dict)
         self.fair: dict[str, float] = {}
         for r in rows:

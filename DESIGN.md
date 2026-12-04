@@ -88,6 +88,9 @@ treats them as unverified.
         ▼
  Web app (FastAPI on Cloud Run, behind IAP)
    Feed        swipe right to save, left to pass. Filtered by the user's chosen sportsbooks.
+               Two card types: "Edge found" (agent picks, first) and "Best price" (every upcoming
+               game and market at the user's books, with its honest expected value, usually a small
+               loss: the books' cut). Every card can be mock-bet, so the feed is never empty.
    Saved       live status of saved cards, with a "Mock bet" button there too
    My bets     the user's mock bets: open ones with live status, settled ones with result and profit
    Scoreboard  the referee's grades by scout and sport, with baselines
