@@ -30,6 +30,7 @@ def _offline(monkeypatch, tmp_path):
         raise RuntimeError("no network in tests")
 
     monkeypatch.setattr(llm, "generate_json", no_llm)
+    monkeypatch.setattr(llm, "grounded_text", no_llm)
     monkeypatch.setattr(nflverse, "fetch_csv", no_download)
     monkeypatch.setattr(config, "BALLDONTLIE_API_KEY", "")
     monkeypatch.setattr(config, "CARD_BUILDER", "off")

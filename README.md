@@ -9,8 +9,9 @@ numbers, and grades every pick after the game against prices recorded before it 
 **Deployed app: https://advantagelab-git-1083514079301.us-east1.run.app** (sign in with a Columbia
 account). The design doc, with the eval results and costs, is [DESIGN.md](DESIGN.md).
 
-How it works in one breath: a collector job records odds every 5 minutes. Three scouts (plain code) run
-in parallel on each new pull. A Risk Manager keeps only bets with a positive expected value after fees,
+How it works in one breath: a collector job records odds every 5 minutes. Four scouts run in parallel
+on each new pull: three in plain code, plus a Forecaster that makes its own forecast with a language
+model, without seeing the odds. A Risk Manager keeps only bets with a positive expected value after fees,
 and logs them in a hash-chained ledger. Language-model agents write each card (a Trend agent with SQL,
 an Advocate, a Skeptic and an Editor), and code checks every number they write. After the game a
 referee (code, not a model) grades every pick and compares it with simple baselines on the same games.
@@ -56,6 +57,9 @@ signed-in account).
        average and the line is the 95% range. Under it, a plain verdict per row and a table with
        picks, wins and losses, closing line value and how often the pick beat the closing price.
      - **Is the fair chance right?**: a calibration plot and Brier score.
+     - **Forecaster vs the market**: the model's own forecasts, logged before each game, scored against
+       the sportsbooks' view of the same games (Brier score, how far off the margin and total were).
+       Until games finish it lists the latest forecasts and says no games are graded yet.
      - **Logic scout**: how many Kalshi price pairs were checked for contradictions, how many crossed
        before and after fees, and the closest one.
      - **You**: your saves vs your passes, graded as $100 bets, and your mock bets.
@@ -82,16 +86,17 @@ says so rather than claiming a result.
 
 | Group | Concept | Where to see it | File |
 |---|---|---|---|
-| Multi-agent | Parallel fan-out | The Price, Market and Logic scouts run in parallel on each pull. Each card shows which scout found it ("Outlier price", "Longshot bias"). The collector logs each scout's candidates. | [advantagelab/scouts/\_\_init\_\_.py](advantagelab/scouts/__init__.py) |
+| Multi-agent | Parallel fan-out | The Price, Market, Logic and Forecaster scouts run in parallel on each pull. Each card shows which scout found it ("Outlier price", "Longshot bias", "Model"). The collector logs each scout's candidates, and the trace shows the four scouts side by side. | [advantagelab/scouts/\_\_init\_\_.py](advantagelab/scouts/__init__.py), [advantagelab/forecaster.py](advantagelab/forecaster.py) |
 | Multi-agent | Generator/critic | The Advocate writes pros, the Skeptic writes cons and critiques the pros, and the Editor writes the card. Shown in a card's **Details**. | [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py) |
 | Tools and harnesses | Human-in-the-loop approval | Nothing is bet without the user: swipe to save or pass (with undo), and a mock bet needs a confirm step. If the price changed since the user saw it, they must confirm the new price. | [static/js/feed.js](static/js/feed.js), [static/js/mockbet.js](static/js/mockbet.js), [advantagelab/mockbets.py](advantagelab/mockbets.py) |
 | Tools and harnesses | Guardrails | The Risk Manager's rules (rejections are logged with reasons). No number on a card unless code verified it against the cited facts or a re-run query. Read-only SQL with no file or network access. Banned words ("lock", "guaranteed"). Paper bets only. | [advantagelab/risk.py](advantagelab/risk.py), [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py), [advantagelab/stats.py](advantagelab/stats.py) |
 | Memory and context | Memory across sessions | Your books, filters, saves, swipes and mock bets are kept per signed-in account (Identity-Aware Proxy email → Firestore). | [advantagelab/users.py](advantagelab/users.py) |
 | Text2SQL | Text2SQL with permissions on data access, and charts | The Ask tab. A fresh in-memory database per question holds the shared tables plus only your own `my_mock_bets` and `my_swipes`. The SQL, the result and a chart are shown. | [advantagelab/ask.py](advantagelab/ask.py), [static/js/ask.js](static/js/ask.js) |
-| Reasoning | Dynamic reasoning effort | Ask writes SQL at "low" reasoning, and a refused or failed query is retried once at "medium" (shown in the steps). Card writers run at "low", the Trend agent and the judge at "medium". | [advantagelab/ask.py](advantagelab/ask.py), [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py) |
+| Reasoning | Dynamic reasoning effort | Ask writes SQL at "low" reasoning, and a refused or failed query is retried once at "medium" (shown in the steps). Card writers run at "low", the Trend agent and the judge at "medium". The Forecaster runs its news search at "low" and its forecast at "high", the one step where reasoning is the product. Each span in the trace records its level. | [advantagelab/ask.py](advantagelab/ask.py), [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py), [advantagelab/forecaster.py](advantagelab/forecaster.py) |
 | Evaluation | Offline eval suite with a gold dataset, pass@k and pass^k | 29 gold questions with hand-written SQL, each run 3 times: pass@1, pass@3, pass^3. Exact gold tests for all the betting math. | [evals/ask_eval.py](evals/ask_eval.py), [evals/ask_gold.json](evals/ask_gold.json), [tests/test_oddsmath.py](tests/test_oddsmath.py) |
 | Evaluation | Model-as-a-judge with a rubric and golden examples | Does each trend sentence say what its SQL computed? The judge is calibrated on 12 labeled examples first. | [evals/judge_trends.py](evals/judge_trends.py) |
-| Evaluation | Online evals and a hill-climbing write-up | Every pick is graded live against baselines on the Scoreboard. Three before-and-after rounds are written up in DESIGN.md section 3. | [advantagelab/referee.py](advantagelab/referee.py), [advantagelab/scoreboard.py](advantagelab/scoreboard.py), [DESIGN.md](DESIGN.md) |
+| Evaluation | Online evals and a hill-climbing write-up | Every pick is graded live against baselines on the Scoreboard, and every forecast against the market. Three before-and-after rounds are written up in DESIGN.md section 3. | [advantagelab/referee.py](advantagelab/referee.py), [advantagelab/scoreboard.py](advantagelab/scoreboard.py), [DESIGN.md](DESIGN.md) |
+| Observability | Tracing with OpenTelemetry, exported to Cloud Trace | Each collector run is one trace: the scouts fan out side by side, then the Risk Manager, the referee, and each card's Trend agent, Advocate, Skeptic and Editor, with tokens and reasoning level on each model call. Each Ask question is one trace too, and the Ask tab shows its trace id under "How we got this". Open Trace Explorer in the Google Cloud console to see them. | [advantagelab/tracing.py](advantagelab/tracing.py) |
 
 Structured output (every model call returns JSON checked against a schema) is used throughout but isn't
 counted as a headline concept.
@@ -116,7 +121,7 @@ Needs [uv](https://docs.astral.sh/uv/) and Python 3.13.
 ```powershell
 uv sync
 Copy-Item .env.example .env     # then fill in ODDS_API_KEY and the other values
-uv run pytest -q                 # 259 offline tests, no keys or network needed
+uv run pytest -q                 # 280 offline tests, no keys or network needed
 uv run app.py                    # http://localhost:8080
 ```
 
@@ -146,11 +151,13 @@ All of it runs in Google Cloud, region `us-east1`:
 
 - **Web app:** Cloud Run service `advantagelab-git`. It deploys from GitHub on every push to `main`
   (Developer Connect, buildpacks, entrypoint `uvicorn app:app --host 0.0.0.0 --port $PORT`).
-  Identity-Aware Proxy limits it to columbia.edu accounts. Environment variable: `SNAPSHOT_BUCKET`.
+  Identity-Aware Proxy limits it to columbia.edu accounts. Environment variables: `SNAPSHOT_BUCKET`,
+  and `TRACING=on` to send traces to Cloud Trace (off by default, and off in tests).
 - **Collector:** Cloud Run Job `collector`, built from the same image. Its command is
   `launcher python -m advantagelab.collector`. Keys come from Secret Manager (`ODDS_API_KEY`,
   `BALLDONTLIE_API_KEY`). After new prices it also refreshes the results data (once a day) and has the
-  card builder write cards with Gemini on Vertex AI (`CARD_BUILDER=off` turns that off).
+  card builder write cards with Gemini on Vertex AI (`CARD_BUILDER=off` turns that off). The Forecaster
+  runs in the pick windows, once per game (`FORECASTER=off` turns it off). `TRACING=on` here too.
 - **Schedule:** Cloud Scheduler job `collector-every-5-min`, which starts the collector job every
   5 minutes.
 - **Shared state:** snapshots and the collector's state file live in the Cloud Storage bucket, so every
@@ -182,7 +189,11 @@ advantagelab/sources/       The Odds API and Kalshi clients, nflverse and balldo
 advantagelab/snapshots.py   local + Cloud Storage snapshot files
 advantagelab/scouts/        the scouts, run in parallel (price.py: outlier prices across books,
                             market.py: Kalshi ladder lines no sportsbook prices, favorite side only,
-                            logic.py: linked Kalshi markets that contradict each other after fees)
+                            logic.py: linked Kalshi markets that contradict each other after fees,
+                            the Forecaster's candidates come from forecaster.py)
+advantagelab/forecaster.py  the Forecaster: its own forecast per game from team stats and a news search,
+                            without the odds, checked by code, logged before the game, graded vs the market
+advantagelab/tracing.py     OpenTelemetry spans (off unless TRACING=on), exported to Cloud Trace
 advantagelab/logicwatch.py  the Logic Scout's 30-minute sweep of props and more sports, and its tally
 advantagelab/ladder.py      the model that prices lines no sportsbook offers, from the books' main line
 advantagelab/candidates.py  the candidate format every scout returns (schema-checked)

@@ -51,6 +51,12 @@ GEMINI_MAX_CONCURRENT = _int("GEMINI_MAX_CONCURRENT", 6)
 
 # --- the card builder (Trend agent, Advocate, Skeptic, Editor) ---------------------------------------
 CARD_BUILDER = _env("CARD_BUILDER", "on").lower()      # off: the collector writes no cards
+TRACING = _env("TRACING", "off").lower()               # on: spans go to Google Cloud Trace
+FORECASTER = _env("FORECASTER", "on").lower()          # off: no new forecasts (stored ones are still used)
+FORECASTER_NEWS = _env("FORECASTER_NEWS", "on").lower()  # off: forecasts from stats only, no web search
+FORECAST_HOURS = _int("FORECAST_HOURS", 26)            # forecast games starting within this many hours
+FORECAST_MAX_PER_RUN = _int("FORECAST_MAX_PER_RUN", 12)
+FORECAST_BUDGET_SECONDS = _int("FORECAST_BUDGET_SECONDS", 120)
 CARD_BUILD_SECONDS = _int("CARD_BUILD_SECONDS", 120)    # time budget per collector run (runs are 5 min apart)
 CARD_BUILD_MAX = _int("CARD_BUILD_MAX", 40)              # cards per collector run at most
 CARD_WORKERS = _int("CARD_WORKERS", 4)                   # cards built at once
@@ -96,6 +102,7 @@ BETTABLE_BOOKS = _list("BETTABLE_BOOKS", "draftkings,fanduel,betmgm,betrivers,es
 MIN_KALSHI_CONTRACTS = _int("MIN_KALSHI_CONTRACTS", 100)   # Kalshi order book depth at the price
 MIN_EDGE = _float("MIN_EDGE", 0.02)                  # at least +$2 expected per $100
 MAX_EDGE = _float("MAX_EDGE", 0.12)                  # bigger "edges" are almost always stale or bad data
+FORECAST_MIN_EDGE = _float("FORECAST_MIN_EDGE", 0.04)   # a model's own chance is noisier: it must clear more
 MARKET_MIN_PRICE = float(_env("MARKET_MIN_PRICE", "0.50"))
 # Logic Scout sweep (free Kalshi data): player props and more sports, every so many minutes.
 LOGIC_SWEEP_MINUTES = _int("LOGIC_SWEEP_MINUTES", 30)

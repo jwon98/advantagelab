@@ -8,6 +8,7 @@ import { explain } from "./sheet.js";
 const TABLES = [
   ["picks", "Every agent pick in the ledger, with its grade"],
   ["baseline_bets", "Simple strategies on the same finished games"],
+  ["forecasts", "The Forecaster's view of each game, next to the market's"],
   ["logic_checks", "The logic scout's latest sweep"],
   ["team_games", "NFL and NBA results, for trends"],
   ["my_mock_bets", "Your mock bets (only yours)"],
@@ -97,7 +98,7 @@ function panelHtml(run) {
       <p class="small muted">The model wrote this query. Code checked it's a single read-only SELECT, then ran it on a database that holds the shared tables and only your own bets.</p>
       <pre class="sql">${esc(run.sql)}</pre>
       ${run.refused.map((f) => `<p class="small">A first query was refused (${esc(f.reason)}), so the model tried again with more reasoning:</p><pre class="sql muted">${esc(f.sql)}</pre>`).join("")}
-      <p class="tiny muted">${r.rows.length} row${r.rows.length === 1 ? "" : "s"} in ${r.ms} ms.${run.done ? ` Answered in ${run.done.seconds} s, ${(run.done.tokens.input || 0).toLocaleString("en-US")} tokens in, ${(run.done.tokens.output || 0).toLocaleString("en-US")} out.${run.done.cached ? " Answered from a cache of the same question on the same data." : ""}` : ""}</p>
+      <p class="tiny muted">${r.rows.length} row${r.rows.length === 1 ? "" : "s"} in ${r.ms} ms.${run.done ? ` Answered in ${run.done.seconds} s, ${(run.done.tokens.input || 0).toLocaleString("en-US")} tokens in, ${(run.done.tokens.output || 0).toLocaleString("en-US")} out.${run.done.cached ? " Answered from a cache of the same question on the same data." : ""}${run.done.trace_id ? ` Trace <span class="num">${esc(run.done.trace_id.slice(0, 12))}</span> in Cloud Trace.` : ""}` : ""}</p>
     </details>` : "";
   return `<article class="ask-run" aria-busy="${!run.finished}">
     <h2 class="ask-q">${esc(run.question)}</h2>

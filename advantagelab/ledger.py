@@ -9,6 +9,8 @@ Entry: {seq, kind, logged_at, body, prev_hash, hash}
   kind "pick":  body is the pick from the Risk Manager (bet, venue, price, fair chance, stake, ...)
   kind "arb":   body is a Logic Scout finding: two Kalshi contracts, their cost with fees, the locked-in
                paper profit per pair (it pays at least $1 whatever happens, so no grade is needed)
+  kind "forecast": body is the Forecaster's view of one game before it starts (its chance, margin and total,
+               the market's at the same moment, its reasons and news). Graded on the Scoreboard, not here.
   kind "grade": body is {pick_seq, bet_key, result, profit, clv, ...}. A later grade of the same pick
                 replaces an earlier one (for example after a grading bug fix). The old one stays visible.
 
@@ -143,6 +145,19 @@ class Ledger:
         if finding["key"] in {e["body"].get("key") for e in self.entries() if e["kind"] == "arb"}:
             raise LedgerError("Already logged")
         return self.backend.append("arb", finding, iso(now))
+
+    def append_forecast(self, forecast: dict, now: datetime) -> dict:
+        """Log a Forecaster forecast. Refused once the game has started, or if this game already has a
+        forecast of the same version (one per game, so it can't be re-rolled until it looks good)."""
+        if parse(forecast["commence_time"]) <= now:
+            raise LedgerError("Too late: the game has started")
+        key = (forecast["event_id"], forecast.get("version"))
+        if key in {(e["body"].get("event_id"), e["body"].get("version")) for e in self.entries() if e["kind"] == "forecast"}:
+            raise LedgerError("This game already has a forecast")
+        return self.backend.append("forecast", forecast, iso(now))
+
+    def forecasts(self) -> list[dict]:
+        return [e for e in self.entries() if e["kind"] == "forecast"]
 
     def arbs(self) -> list[dict]:
         return [e for e in self.entries() if e["kind"] == "arb"]

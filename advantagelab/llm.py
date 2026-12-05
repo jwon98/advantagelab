@@ -93,7 +93,19 @@ def _strip_fences(text: str) -> str:
 def generate_json(prompt: str, schema: dict, system: str | None = None, thinking: str | None = None,
                   timeout_ms: int | None = None) -> tuple[dict, dict]:
     """(parsed JSON, usage). `thinking` is the reasoning level for this step (low, medium, ...).
-    `timeout_ms` caps one request for steps a person is waiting on: a stuck call is retried instead."""
+    `timeout_ms` caps one request for steps a person is waiting on: a stuck call is retried instead.
+    Each call is a span in the trace, with its model, reasoning level and tokens."""
+    from advantagelab import tracing
+
+    with tracing.span("gemini.generate_json", reasoning_level=thinking or config.GEMINI_THINKING,
+                      prompt_chars=len(prompt)) as s:
+        out, usage = _generate_json(prompt, schema, system, thinking, timeout_ms)
+        tracing.tokens(s, usage)
+        return out, usage
+
+
+def _generate_json(prompt: str, schema: dict, system: str | None, thinking: str | None,
+                   timeout_ms: int | None) -> tuple[dict, dict]:
     from google.genai import types
 
     t0 = time.time()
@@ -124,3 +136,53 @@ def generate_json(prompt: str, schema: dict, system: str | None = None, thinking
         return json.loads(_strip_fences(resp.text or "")), usage
     except (ValueError, TypeError) as exc:
         raise LLMError("the model returned malformed JSON") from exc
+
+
+def grounded_text(prompt: str, system: str | None = None, thinking: str | None = "low",
+                  timeout_ms: int | None = None) -> tuple[str, list[dict], dict]:
+    """Plain text answered with Google Search grounding: (text, sources [{title, url}], usage).
+    usage["search_html"] is the Search suggestions chip Google's terms require showing with the result.
+    Kept apart from the JSON calls, so the search results can be shown with their sources and the next
+    step's structured output never depends on a tool call."""
+    from google.genai import types
+
+    from advantagelab import tracing
+
+    with tracing.span("gemini.grounded_search", reasoning_level=thinking) as s:
+        text, sources, usage = _grounded_text(prompt, system, thinking, timeout_ms)
+        tracing.tokens(s, usage)
+        tracing.set(s, search_queries=usage.get("search_queries"), sources=len(sources))
+        return text, sources, usage
+
+
+def _grounded_text(prompt, system, thinking, timeout_ms):
+    from google.genai import types
+
+    t0 = time.time()
+    cfg = types.GenerateContentConfig(system_instruction=system,
+                                      tools=[types.Tool(google_search=types.GoogleSearch())],
+                                      http_options=types.HttpOptions(timeout=timeout_ms) if timeout_ms else None)
+    if thinking and thinking != "off" and thinking not in _unsupported_levels:
+        cfg = cfg.model_copy(update={"thinking_config": types.ThinkingConfig(thinking_level=thinking)})
+    try:
+        resp = with_retries(lambda: client().models.generate_content(model=config.GEMINI_MODEL, contents=prompt,
+                                                                     config=cfg))
+    except Exception as exc:  # noqa: BLE001
+        raise LLMError(f"Grounded search failed ({exc.__class__.__name__}: {str(exc)[:200]})") from exc
+    sources, seen, queries, html = [], set(), [], ""
+    try:
+        meta = resp.candidates[0].grounding_metadata
+        queries = list(getattr(meta, "web_search_queries", None) or []) if meta else []
+        sep = getattr(meta, "search_entry_point", None) if meta else None
+        html = (getattr(sep, "rendered_content", None) or "") if sep else ""
+        for chunk in (meta.grounding_chunks or []) if meta else []:
+            web = getattr(chunk, "web", None)
+            if web and web.uri and web.uri not in seen:
+                seen.add(web.uri)
+                sources.append({"title": web.title or web.domain or "Source", "url": web.uri})
+    except (AttributeError, IndexError):
+        pass
+    usage = {**_usage(resp), "seconds": round(time.time() - t0, 2), "thinking_level": thinking,
+             "model": config.GEMINI_MODEL, "search_queries": len(queries),
+             "search_html": html[:20_000]}     # Google's "Search suggestions" chip: shown wherever the result is
+    return (resp.text or "").strip(), sources[:6], usage

@@ -87,7 +87,7 @@ def test_risk_manager_keeps_one_rung_per_ladder():
 def test_fan_out_runs_every_scout():
     kalshi_snapshot = []          # the venue rows come from Kalshi snapshots; here we feed rows straight in
     cands, rep = run_all(ScoutInput(now=NOW, odds_rows=books(), kalshi_rows=kalshi_snapshot))
-    assert set(rep) == {"price", "market", "logic"} and all("error" not in r for r in rep.values())
+    assert set(rep) == {"price", "market", "logic", "forecaster"} and all("error" not in r for r in rep.values())
     direct = market.scout(books() + ladder_rows())
     assert all(c.scout == "market" for c in direct)
 

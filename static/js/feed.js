@@ -88,7 +88,9 @@ function cardHtml(c) {
   const n = c.books.length;
   const bestAmong = n > 1 ? `Best of ${n} of your books` : "Only at this book among yours";
   const explainLine = edge
-    ? (c.edge_gone ? "" : `This price pays more than the fair chance says it should. Picked by the ${esc(c.tag.toLowerCase())} agent.`)
+    ? (c.edge_gone ? "" : c.fair_source === "forecaster"
+      ? `The Forecaster rates this bet at ${pct(c.fair_prob)}. The sportsbooks say ${pct(c.market_fair_prob)}. An experiment: see the Scoreboard.`
+      : `This price pays more than the fair chance says it should. Picked by the ${esc(c.tag.toLowerCase())} agent.`)
     : (ev != null && ev >= 0
       ? "No agent pick here, but the best price at your books is worth about break-even or better."
       : "No edge found. This is the best price at your books, and on average it loses a little: the books' cut.");
@@ -110,7 +112,7 @@ function cardHtml(c) {
       <div class="big"><span class="value ${evClass(ev)}">${ev == null ? "n/a" : money(ev, { sign: true })}</span><span class="unit">per $100</span></div>
     </div>
     <div class="probs">
-      <div class="prob"><b>${pct(c.fair_prob)}</b><span>Fair chance <button class="q" type="button" data-explain="fair" aria-label="What is fair chance?">?</button></span></div>
+      <div class="prob"><b>${pct(c.fair_prob)}</b><span>${c.fair_source === "forecaster" ? `Forecaster's chance <button class="q" type="button" data-explain="forecaster" aria-label="What is the Forecaster?">?</button>` : `Fair chance <button class="q" type="button" data-explain="fair" aria-label="What is fair chance?">?</button>`}</span></div>
       <div class="prob"><b>${pct(c.implied_prob)}</b><span>Chance the price implies <button class="q" type="button" data-explain="implied" aria-label="What is implied chance?">?</button></span></div>
     </div>
     ${explainLine ? `<p class="explain">${explainLine}</p>` : ""}
@@ -150,8 +152,9 @@ function detailsHtml(c) {
     <p class="section-title">Prices at your books</p>${books || `<p class="small muted">None of your books offers this bet right now.</p>`}
     ${kalshi}
     ${wordsDetailsHtml(c)}
+    ${c.forecast ? `<div data-forecast><p class="section-title">The Forecaster's view</p><p class="small muted">Loading…</p></div>` : ""}
     <p class="section-title">How the numbers are made</p>
-    ${c.fair_note ? `<p class="small"><b>This line's fair chance is from a model.</b> ${esc(c.fair_note)}</p>` : ""}
+    ${c.fair_note ? `<p class="small"><b>${c.fair_source === "forecaster" ? "This card's chance is the Forecaster's own estimate." : "This line's fair chance is from a model."}</b> ${esc(c.fair_note)}</p>` : ""}
     <p class="small">The fair chance removes each sportsbook's cut and averages the books, including Pinnacle and the offshore books. Kalshi is never in that average. Expected value compares that chance with the price. All of these numbers are computed by code from recorded prices, not by a language model.</p>
     <div class="actions"><button class="btn" type="button" data-close>Close</button></div>`;
 }
@@ -163,9 +166,57 @@ function openTrend(card) {
   sheet.querySelector("[data-close]").addEventListener("click", closeSheet);
 }
 
+function forecastHtml(f, c) {
+  const mk = f.market || {};
+  const fmtM = (v) => (v == null ? "n/a" : `${v > 0 ? "+" : ""}${v.toFixed(1)}`);
+  const row = (label, mine, theirs) => `<tr><th scope="row">${label}</th><td>${mine}</td><td>${theirs}</td></tr>`;
+  const byId = Object.fromEntries((f.facts || []).map((x) => [x.id, x.text]));
+  byId.N1 = "Injury news from a web search (below)";
+  const reasons = (f.reasons || []).map((r) => `<li class="pc"><span class="mark" aria-hidden="true">·</span><div>${esc(r.text)}
+      <div class="cites">${r.facts.map((id) => `<span>${esc(byId[id] || id)}</span>`).join("")}</div></div></li>`).join("");
+  const facts = (f.facts || []).map((x) => `<li>${esc(x.text)}</li>`).join("");
+  const sources = (f.news.sources || []).map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a>`).join(", ");
+  const res = f.result;
+  const resultLine = res ? `<p class="small"><b>Final:</b> ${esc(f.home_team)} by ${res.margin} (total ${res.total}).
+      ${res.brier != null && res.market_brier != null ? `Brier score <button class="q" type="button" data-explain="brier" aria-label="What is a Brier score?">?</button>: Forecaster ${res.brier.toFixed(3)}, market ${res.market_brier.toFixed(3)} (lower is better).` : ""}</p>` : "";
+  return `<p class="section-title">The Forecaster's view <button class="q" type="button" data-explain="forecaster" aria-label="What is the Forecaster?">?</button></p>
+    <p class="small">For this bet: <b>${pct(c.forecast.bet_chance)}</b>. The sportsbooks' fair chance: <b>${pct(c.market_fair_prob)}</b>.
+      ${f.consistent ? "" : "Its chance and its margin disagree, so it makes no picks from this forecast."}</p>
+    <div class="table-scroll"><table class="num small fc-table"><thead><tr><th scope="col"></th><th scope="col">Forecaster</th><th scope="col">Sportsbooks</th></tr></thead>
+      <tbody>${row(`${esc(f.home_team)} win`, pct(f.home_win_prob), pct(mk.home_win_prob))}
+      ${row("Home margin", fmtM(f.home_margin), fmtM(mk.home_margin))}
+      ${row("Total points", f.total_points.toFixed(1), mk.total_points == null ? "n/a" : mk.total_points.toFixed(1))}</tbody></table></div>
+    ${resultLine}
+    ${reasons ? `<p class="label">Its reasons</p><ul class="points">${reasons}</ul>` : ""}
+    <p class="tiny muted">Logged in the ledger (#${f.seq} · <span class="num">${esc(f.hash)}</span>) at ${esc(new Date(f.forecast_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}, before the game.
+      Confidence: ${esc(f.confidence || "n/a")}. It never saw the odds. Code checked every number in its reasons against the facts below.</p>
+    <details class="table-view"><summary>The facts it read</summary><ul class="facts-list small">${facts}</ul></details>
+    ${f.news.text ? `<details class="table-view"><summary>Injury news from a web search</summary>
+      <p class="small pre">${esc(f.news.text)}</p>
+      ${sources ? `<p class="tiny muted">Sources: ${sources}. Not checked by code.</p>` : ""}
+      ${f.news.search_html ? `<iframe class="search-chip" sandbox="allow-popups allow-popups-to-escape-sandbox" title="Google Search suggestions" srcdoc="${esc(f.news.search_html)}"></iframe>` : ""}
+    </details>` : ""}`;
+}
+
+async function loadForecast(sheet, card) {
+  const box = sheet.querySelector("[data-forecast]");
+  if (!box) return;
+  try {
+    const f = await api.forecast(card.event_id);
+    box.innerHTML = forecastHtml(f, card);
+  } catch (err) {
+    box.innerHTML = `<p class="section-title">The Forecaster's view</p><p class="small muted">${esc(err.message)}</p>`;
+  }
+}
+
 function openDetails(card) {
   const sheet = openSheet(detailsHtml(card), { label: "Card details" });
   sheet.querySelector("[data-close]").addEventListener("click", closeSheet);
+  sheet.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-explain]");
+    if (t) explain(t.dataset.explain);
+  });
+  loadForecast(sheet, card);
   const link = sheet.querySelector("[data-trend]");
   if (link) link.addEventListener("click", () => openTrend(card));
 }

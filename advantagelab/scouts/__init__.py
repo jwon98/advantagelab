@@ -16,7 +16,7 @@ from typing import Callable
 
 from pydantic import ValidationError
 
-from advantagelab import kalshi_venue
+from advantagelab import forecaster, kalshi_venue, tracing
 from advantagelab.candidates import Candidate
 from advantagelab.scouts import logic, market, price
 
@@ -28,6 +28,8 @@ class ScoutInput:
     now: datetime
     odds_rows: list[dict] = field(default_factory=list)      # one sportsbook pull, normalized
     kalshi_rows: list[dict] = field(default_factory=list)    # latest Kalshi snapshot (for later scouts)
+    ledger: object = None                                     # the Forecaster logs its forecasts here
+    allow_llm: bool = False                                   # dry runs and tests never make new forecasts
 
 
 def _kalshi(inp: ScoutInput) -> list[dict]:
@@ -51,7 +53,13 @@ def _logic(inp: ScoutInput) -> dict:
             "findings": [{**f.model_dump(), "key": f.key} for f in out["findings"]]}
 
 
-SCOUTS: dict[str, Callable[[ScoutInput], list | dict]] = {"price": _price, "market": _market, "logic": _logic}
+def _forecaster(inp: ScoutInput) -> dict:
+    # The one LLM scout: new forecasts for games without one (logged first), then prices this pull with all.
+    return forecaster.scout(inp.odds_rows + _kalshi(inp), inp.now, ledger=inp.ledger, allow_new=inp.allow_llm)
+
+
+SCOUTS: dict[str, Callable[[ScoutInput], list | dict]] = {"price": _price, "market": _market, "logic": _logic,
+                                                          "forecaster": _forecaster}
 
 
 def run_all(inp: ScoutInput, scouts: dict[str, Callable[[ScoutInput], list]] | None = None
@@ -61,13 +69,17 @@ def run_all(inp: ScoutInput, scouts: dict[str, Callable[[ScoutInput], list]] | N
     report: dict[str, dict] = {}
     candidates: list[Candidate] = []
 
-    def timed(fn):
+    def timed(name, fn):
         start = time.perf_counter()
-        out = fn(inp)
+        with tracing.span(f"scout.{name}") as s:
+            out = fn(inp)
+            found = out.get("candidates", []) if isinstance(out, dict) else out
+            tracing.set(s, candidates=len(found))
         return out, time.perf_counter() - start
 
-    with ThreadPoolExecutor(max_workers=max(1, len(scouts))) as pool:
-        futures = {name: pool.submit(timed, fn) for name, fn in scouts.items()}
+    with (tracing.span("scouts.fan_out", scouts=",".join(scouts)),
+          ThreadPoolExecutor(max_workers=max(1, len(scouts))) as pool):
+        futures = {name: pool.submit(tracing.wrap(timed), name, fn) for name, fn in scouts.items()}
         for name, fut in futures.items():
             try:
                 found, seconds = fut.result()
@@ -88,5 +100,5 @@ def run_all(inp: ScoutInput, scouts: dict[str, Callable[[ScoutInput], list]] | N
                     log.warning("Scout %s returned a malformed candidate: %s", name, str(exc)[:300])
             candidates.extend(good)
             report[name] = {"candidates": len(good), "malformed": bad, "seconds": round(seconds, 3), **extra}
-    log.info("Scouts: %s", {n: {k: v for k, v in r.items() if k not in ("findings", "stats")} for n, r in report.items()})
+    log.info("Scouts: %s", {n: {k: v for k, v in r.items() if k not in ("findings", "stats", "failed")} for n, r in report.items()})
     return candidates, report

@@ -44,7 +44,7 @@ STRATEGIES = {
     "random": "Random side",
 }
 SCOUT_NAMES = {"price": "Price scout (outlier prices)", "market": "Market scout (longshot bias)",
-               "logic": "Logic scout (linked markets)", "forecaster": "Forecaster"}
+               "logic": "Logic scout (linked markets)", "forecaster": "Forecaster (model)"}
 
 
 # --- small statistics ------------------------------------------------------------------------------------
@@ -366,6 +366,8 @@ def logic_view(doc: dict | None, entries: list[dict]) -> dict | None:
 def view(entries: list[dict], bench: dict | None, swipes: list[dict], bets: list[dict], now: datetime,
          logic: dict | None = None) -> dict:
     """Everything the Scoreboard tab shows, for "all" and for each sport."""
+    from advantagelab import forecaster
+
     items = agent_items(entries)
     rows = (bench or {}).get("rows", [])
     strat = strategies(rows)
@@ -378,6 +380,7 @@ def view(entries: list[dict], bench: dict | None, swipes: list[dict], bets: list
             table.append(summarize([x for x in strat[key] if keep(x)], key, label, "baseline"))
         by_sport[sport] = {"rows": table, "calibration": calibration([r for r in rows if keep(r)]),
                            "agent_brier": _agent_brier(mine),
+                           "forecaster": forecaster.view(entries, (bench or {}).get("results", {}), sport),
                            "games": len({r["event_id"] for r in rows if keep(r)})}
     check = verify_entries(entries)
     recent = sorted(items, key=lambda i: -i["seq"])[:30]

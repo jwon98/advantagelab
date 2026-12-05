@@ -43,7 +43,7 @@ Strategies are ranked by strength of evidence. Advantage Lab leans on the struct
    6.5+". https://arxiv.org/abs/2508.03474 → **Logic Scout**.
 4. **Out-forecasting the market is the weakest route.** On Prophet Arena, frontier LLMs about tie the
    market on Brier score, and they lose close to resolution. https://arxiv.org/html/2510.17638v2 →
-   **Forecaster** (stretch goal, not built yet).
+   **Forecaster** (built Dec 5 as a measured experiment).
 5. **How to measure.** Closing line value (CLV) is the standard signal, but positive-CLV groups of bets
    can still lose money. So we report CLV, ROI with a confidence interval, and Brier score against the
    market, and compare against random betting. https://www.karlwhelan.com/?p=2595
@@ -65,7 +65,9 @@ treats them as unverified.
    Logic Scout   (code)  linked Kalshi markets that contradict each other by more than the fees
                          (a line vs a harder line, "wins" vs "wins by more", the two teams). Also
                          swept every 30 min over 27 series: player props, NHL, college (free data).
-   Forecaster    (LLM)   stretch goal, not built yet
+   Forecaster    (LLM)   its own chance for each game from team stats and injury news (a grounded web
+                         search), without the odds. Logged in the ledger before the game, graded
+                         against the market. Must clear +$4 per $100, not +$2. Below.
         ▼
  Risk Manager (code) ── keeps positive expected value after fees and vig, stale-price and
         │               min-book checks, capped fractional Kelly stake. Logs every rejection and why.
@@ -110,7 +112,9 @@ treats them as unverified.
 
 **Who decides what.** Every number is computed by plain code: probabilities, edge, stake, fees and
 grades. The LLMs only write words around numbers that code already checked. This is deliberate. The
-research says the edges are structural, not "the AI knows who wins".
+research says the edges are structural, not "the AI knows who wins". The one exception is the
+Forecaster, whose chance is a model's own estimate. It's labeled that way everywhere, asked for a bigger
+edge, and graded against the market.
 
 **Why the Logic Scout is code, not an LLM.** The LLM part of the linked-markets paper is spotting which
 markets are linked. Kalshi's game, spread and total markets for one game are already linked by their
@@ -250,6 +254,75 @@ different best price for the same bet, so the feed shows the agents' pros and co
 book and price match what the agents saw. Otherwise it shows only the game's trend, which doesn't depend on
 the price, and Details says why. "How we got this" shows the trend's SQL and the row it returned.
 
+### Forecaster: the one LLM scout, run as a measured experiment
+
+`advantagelab/forecaster.py`. The research (Prophet Arena) says frontier models about tie the market at
+best and lose close to the start. So this scout exists to measure that claim on live games, next to the
+code-only scouts, not because I expect it to win.
+
+```
+ game in the next 26 h, no forecast yet
+   ├─ fact sheet (code)        record, home or road record, last 5, rest days, head to head,
+   │                           league context, how widely results spread (team_games, before the game)
+   ├─ news search (LLM, low)   Google-Search-grounded call: injuries and lineup news, with sources
+   └─ Forecaster (LLM, high)   home win chance, expected margin and total, 2-4 reasons citing facts.
+        It never sees the odds.
+   checks (code)               numbers in range; chance consistent with the margin (within 15 points,
+                               or it makes no picks); every number in a reason is in a cited F fact
+                               (news can name players, not supply numbers); banned words refused
+   market view (code)          the books' no-vig home chance and the centers of the main spread and
+                               total, stored next to the forecast
+   ledger                      kind "forecast", before the start, once per game (no re-rolls)
+ every pull: price the main lines with the forecast → candidates → Risk Manager (needs +$4 per $100
+ for this scout, not +$2) → picks tagged "Model" in the feed
+```
+
+- **Dynamic reasoning effort.** The Forecaster runs at "high", the hardest judgment in the app. The news
+  search and the card writers run at "low", the Trend agent and the judge at "medium", and Ask goes from
+  "low" to "medium" only when its query fails.
+- **Grading.** The Scoreboard compares every finished forecast with the market at the same moment:
+  Brier score on who wins, and the average miss on the margin and the total, with how often the
+  Forecaster was closer. Its picks are graded like any other scout's (result, CLV, ROI).
+- **No leakage.** These are live games after the model's training data ends, logged before the start.
+  One honest caveat: the news search can surface an article that quotes the betting line, so the
+  Forecaster isn't strictly blind. The prompt says to ignore any line.
+- **Google's grounding terms.** Wherever the app shows the news, it also shows Google's "Search
+  suggestions" chip, in a sandboxed frame, as the terms require.
+- **First real forecast (Dec 4, laptop, nothing logged):** Mavericks vs Spurs. Forecaster 36% for the
+  home Mavericks, the books 26%. Its 3 reasons all passed the number check. 23 s, 1,320 input, 335 output
+  and 2,191 thinking tokens, 2 search queries. That disagreement would be a 35% "edge", which the Risk
+  Manager rejects as too big to trust (over $12 per $100). Expect most of its disagreements to end the
+  same way.
+
+### Tracing: OpenTelemetry to Cloud Trace
+
+`advantagelab/tracing.py`, on when `TRACING=on`. Each collector run and each Ask question is one trace:
+
+```
+collector.run
+├─ pipeline (sport, credits)
+│  ├─ scouts.fan_out
+│  │  ├─ scout.price  ├─ scout.market  ├─ scout.logic     ← side by side: the parallel fan-out
+│  │  └─ scout.forecaster
+│  │     └─ forecaster.game ×N ─ agent.news_search ─ gemini.grounded_search
+│  │                         └─ agent.forecaster ─ gemini.generate_json (reasoning high, tokens)
+│  └─ risk_manager.review (passed, rejected)
+├─ referee.scores_and_grades
+├─ cards.build ─ card ×N ─ agent.trend ─ agent.advocate ─ agent.skeptic ─ agent.editor
+└─ scout.logic_sweep
+ask.question ─ ask.load_data ─ agent.sql_writer (low) ─ guardrail.read_only_query
+             ─ [agent.sql_writer (medium) ─ guardrail.read_only_query]  ← only after a refusal
+             ─ agent.answer_writer ─ guardrail.number_check
+```
+
+Every Gemini span carries its model, reasoning level and input, output and thinking tokens, so cost and
+latency can be read per agent. Thread pools carry the parent span across threads, and the streamed Ask
+response starts its spans with an explicit parent, so the tree stays whole. The collector prints the
+trace id of each run, and the Ask page shows it under "How we got this". Tested offline with an
+in-memory exporter (the tree shape across threads and the stream). A real export from the laptop
+succeeded, but the project's trace storage bucket had to be switched on once in the console before
+traces could be read back.
+
 ### Ask: questions about the record (Text2SQL with permissions)
 
 The Ask tab answers plain-English questions about the agents' record, the baselines, game results and
@@ -262,7 +335,7 @@ the user's own bets (`advantagelab/ask.py`, page `static/js/ask.js`).
 ```
 
 - **A database per question, holding only what this person may see.** Each question gets a fresh
-  in-memory DuckDB with the shared tables (`picks`, `baseline_bets`, `logic_checks`, `team_games`) and
+  in-memory DuckDB with the shared tables (`picks`, `baseline_bets`, `forecasts`, `logic_checks`, `team_games`) and
   the signed-in person's own `my_mock_bets` and `my_swipes`, picked by the Identity-Aware Proxy email.
   Nobody else's rows are ever loaded, so no query can reach them. File and network access are off.
   The same keyword check as the Trend agent allows one `SELECT`, with a 5 s limit and at most 50 rows.
@@ -317,6 +390,8 @@ scripted fake model and recorded API responses.
 | Logic Scout, live | Every sweep's tally (markets, pairs, crossings before and after fees, closest gap) on the Scoreboard. | Online |
 | Event matching across venues | Kalshi tickers matched to Odds API games by ET date and team pair, checked on real snapshots. | Offline, real data |
 | Live forward test, Dec 4–9 | Every agent pick is graded after the game: result, CLV, ROI with a 95% CI, Brier of the fair chance vs the picked price. Baselines on the same games: random side, always the favorite, best price card side. Calibration of the fair chance. All shown on the Scoreboard. | Online eval |
+| Forecaster vs the market | Every forecast is logged before its game, next to the books' view at that moment. After the game, code scores both: Brier on who wins, average miss on margin and total, how often the Forecaster was closer. Its picks are graded like any scout's. Offline tests cover the fact sheet, every code check, the market view, pricing, the ledger rules and grading, with a fake model. | Online eval, against a baseline |
+| Tracing | An in-memory exporter checks the span tree: the four scouts under the fan-out across threads, the Forecaster's agents under each game, one Ask question as one trace through the stream. | Offline |
 | Ladder model calibration | `evals/ladder_calibration.py`: every settled Kalshi ladder rung gives an outcome for the model's fair chance at the last pull before the start. Brier score of the model vs Kalshi's own mid price, calibration bins, and the Market Scout rule replayed. | Offline, historical |
 
 ### Results (Dec 4, real Gemini `gemini-3.8-flash`)
@@ -330,6 +405,7 @@ scripted fake model and recorded API responses.
 | Judge calibration | 12 of 12 golden examples right (6 of 6 mistakes caught, 0 of 6 false alarms). |
 | Judge on trends, previous prompt (live) | 11 of 14 faithful. The 3 flagged ones all said "the spread margin" or "the projected line" without the number the query used. |
 | Judge on trends, current prompt (card v2) | 10 of 11 faithful. The 1 flag is borderline: "won 0 of their last 6 games against the Spurs", where the query has no season filter and the sentence doesn't say one. |
+| Forecaster vs the market | Built Dec 5. Forecasts start with the first pick window after deploy. No graded games yet. |
 | Ladder calibration | No settled rungs with a matching pull yet (the first games settled the night of Dec 4). To be re-run on Dec 8. |
 | Live forward test | Running. Pick #1 (Spurs +3.5 at Kalshi, estimated +$2.98 per $100) was logged at 00:00 UTC Dec 5. The Scoreboard shows the live state. |
 
@@ -386,6 +462,7 @@ Measured on Dec 4 from the token counts each card stores (`usage`) and the Ask e
 | Advocate + Skeptic + Editor (thinking low) | per card | ~2,740 | ~715 | 0 | ~$0.0047 |
 | Trend agent (thinking medium) | per game, reused by its cards | ~960 | ~525 | ~2,540 | ~$0.012 |
 | Ask question (SQL + answer, thinking low) | per question | ~2,540 | ~155 | 0 | ~$0.0025 |
+| News search + Forecaster (thinking low, then high) | per game, once | ~1,320 | ~335 | ~2,190 | ~$0.011, plus 2 searches (5,000 a month free) |
 | Judge (thinking medium) | per trend judged | ~890 | ~50 | ~305 | ~$0.002 |
 
 **A real batch:** the collector run at 00:00 UTC on Dec 5 wrote 11 cards for 4 games: 34,464 input,
@@ -394,7 +471,9 @@ Measured on Dec 4 from the token counts each card stores (`usage`) and the Ask e
 **Per day:** cards are rewritten only after a newer sportsbook pull changes their facts (3 pick windows a
 day), and trends once per game. A full NBA night (about 8 games, 3 cards each, up to 3 rewrites) is
 about 72 card writes ($0.34) plus 8 trend runs ($0.10), so roughly **$0.45 a day**, and about double on
-a Sunday with NFL. Ask adds $0.0025 per question, and repeated questions are cached for 10 minutes.
+a Sunday with NFL. The Forecaster adds about $0.011 per game, once (about $0.09 on an 8-game NBA night).
+Its web searches are free up to 5,000 a month, and we use a few hundred. Ask adds $0.0025 per question,
+and repeated questions are cached for 10 minutes.
 
 **Evals:** one full Ask eval (69 runs) costs about $0.17. The judge eval with fresh trends (about 48 judge calls
 plus 6 trend runs) costs about $0.17.
@@ -413,6 +492,8 @@ The odds data is the scarcer budget: the free Odds API plan has 500 credits a mo
   Time to first card.
 - **Safety.** How often users hit the stake caps. Requests for the helpline link. Any sign of chasing
   losses, like stakes rising after losses.
+- **Forecaster.** Brier score against the market over a rolling window, by sport and by how far ahead
+  the forecast was made, and the share of forecasts whose chance and margin disagree.
 - **Cost and reliability.** Tokens and dollars per card, odds-data credits per day, collector run
   failures, missing closing snapshots, and feed load time.
 
@@ -431,6 +512,9 @@ What I was least sure would work, and how it turned out (as of Dec 5):
 | Tiny sample sizes | Lead with CLV and calibration, show wide intervals | As expected, the sample is tiny. The Scoreboard shows the 95% interval on ROI and says "too few to tell" under 30 picks, and Ask answers do the same. |
 | LLM leakage in backtests | Only code-based strategies are backtested. The Forecaster is a stretch goal and would be tested on new games only. | — |
 | Swipe feel on phones | Playwright tests at phone width, reduced-motion support | Tested in Playwright at 390×844 and 360×640 (swipe, undo, keys, sheets, no sideways overflow), with reduced motion. Not yet tried on a real phone by other people. |
+| Does a language model beat the market? (the Forecaster) | Measure it live against the books, before each game, with a bigger edge required for its picks | Built Dec 5. First real forecast: 36% vs the books' 26% on one game, a gap the Risk Manager rejects as too big to trust. Graded results on the Scoreboard as games finish. |
+| Collector runs overlapping | Forecasts make some runs longer. If a run is still going when the next one starts (every 5 min), the next one read the old state and could buy the same odds pull again. | Found while adding the Forecaster. Fixed: the state is saved right after each paid pull, before the slow steps, with a test. Forecasts have a 120 s budget per pull, and the rest wait for the next pull. |
+| Traces from Cloud Run | OpenTelemetry to Cloud Trace | The export worked, but the project's trace storage (the `_Trace` bucket) isn't created automatically for Cloud Run, so it had to be switched on once in the console. |
 | Cloud Run only runs CPU during a request | Collector as a Cloud Run Job on Cloud Scheduler | Working since 10:05 am ET Dec 4. The job runs every 5 minutes, takes about 5 s, and up to about 75 s when it writes cards. Catch: the job doesn't update itself on a push, so `scripts/update_collector_job.ps1` must be run after each collector change. I forgot once. |
 | Can a language model write card text without inventing numbers? | It never writes numbers on its own. It cites facts, and code checks every number against them, or fills blanks from re-run SQL. | Working. On 23 live cards, 1 point was dropped for a number not in its facts, and an independent re-check of all 137 points shown found 0 problems. The checks are proven on deliberate mistakes in offline tests. |
 | A trend sentence that misdescribes its SQL | Code can't see this. Planned judge eval on a sample. | It happened. The judge flagged 5 of 11 trends from the first prompt and 3 of 14 live ones, mostly "the projected line" without the number. A new prompt plus a code check (the sentence must state the query's threshold) brought it to 10 of 11 (section 3, hill-climbing round 2). |

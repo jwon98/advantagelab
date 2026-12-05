@@ -29,7 +29,7 @@ from collections import Counter
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from advantagelab import cardbuilder, config, llm, stats
+from advantagelab import cardbuilder, config, llm, stats, tracing
 from advantagelab.timeutil import parse
 
 log = logging.getLogger("advantagelab.ask")
@@ -73,6 +73,12 @@ SWIPES = [("swiped_at", "TIMESTAMP"), ("action", "VARCHAR"), ("card_kind", "VARC
           ("fair_prob", "DOUBLE"), ("ev_per_100", "DOUBLE"), ("result", "VARCHAR"), ("return_per_100", "DOUBLE")]
 LOGIC = [("check_name", "VARCHAR"), ("description", "VARCHAR"), ("pairs", "INTEGER"),
          ("crossed_before_fees", "INTEGER"), ("free_after_fees", "INTEGER"), ("closest_cents", "DOUBLE")]
+FORECASTS = [("forecast_at", "TIMESTAMP"), ("league", "VARCHAR"), ("sport", "VARCHAR"), ("game_date", "DATE"),
+             ("commence_time", "TIMESTAMP"), ("home_team", "VARCHAR"), ("away_team", "VARCHAR"),
+             ("home_win_prob", "DOUBLE"), ("market_home_win_prob", "DOUBLE"), ("home_margin", "DOUBLE"),
+             ("market_home_margin", "DOUBLE"), ("total_points", "DOUBLE"), ("market_total", "DOUBLE"),
+             ("confidence", "VARCHAR"), ("status", "VARCHAR"), ("home_won", "INTEGER"), ("final_margin", "INTEGER"),
+             ("final_total", "INTEGER"), ("brier", "DOUBLE"), ("market_brier", "DOUBLE")]
 TEAM_GAMES = stats.COLUMNS + [("league", "VARCHAR")]
 
 SCHEMA_DOC = """All money is per $100 bet unless the column says otherwise. league is 'NBA' or 'NFL'.
@@ -82,7 +88,7 @@ TIMESTAMPs. game_date is the game's day in US Eastern time.
 
 Table picks: every agent pick in the ledger, logged before its game started, with its latest grade.
   seq, logged_at, scout ('price' = outlier prices across sportsbooks, 'market' = Kalshi ladder lines /
-  longshot bias, 'logic' = linked Kalshi markets), league, sport, game_date, commence_time, home_team,
+  longshot bias, 'logic' = linked Kalshi markets, 'forecaster' = a language model's own forecast), league, sport, game_date, commence_time, home_team,
   away_team, market, bet (plain words, e.g. 'Miami Heat -5.5'), venue (book key, 'kalshi' for Kalshi),
   price_american, fair_prob (our fair chance 0-1), ev_per_100 (estimated edge at pick time), stake (paper
   dollars), status ('open' = not graded yet, 'graded', 'void'), result, return_per_100 (what $100 returned:
@@ -97,6 +103,13 @@ Table logic_checks: the Logic Scout's latest sweep of linked Kalshi markets.
   check_name ('ladder', 'game_spread', 'pair'), description, pairs (pairs compared), crossed_before_fees,
   free_after_fees (pairs that paid at least $1 for less, fees included), closest_cents (how far the closest
   pair was from a free dollar, in cents; negative means it was free).
+Table forecasts: the Forecaster's view of each game (a language model reading team stats and injury news,
+  without the odds), logged in the ledger before the start, next to the market's view at the same moment.
+  forecast_at, league, sport, game_date, commence_time, home_team, away_team, home_win_prob (0-1),
+  market_home_win_prob (the sportsbooks' no-vig chance), home_margin (expected home minus away points),
+  market_home_margin, total_points, market_total, confidence ('low', 'medium', 'high'), status ('open' or
+  'final'), home_won (1, 0, NULL for a tie or before the end), final_margin, final_total, brier and
+  market_brier (squared error of each chance of a home win, lower is better; NULL until final).
 Table my_mock_bets: the signed-in user's own mock (play-money) bets. Only theirs.
   placed_at, league, sport, game_date, home_team, away_team, market, bet, venue, price_american, stake
   (dollars), fair_prob, expected_profit (dollars), status ('open', 'settled', 'cancelled'), result, profit
@@ -193,6 +206,26 @@ def logic_rows(doc: dict | None) -> list[dict]:
             for c in v["checks"]]
 
 
+def forecast_rows(entries: list[dict], bench: dict | None) -> list[dict]:
+    from advantagelab import forecaster
+
+    results = (bench or {}).get("results", {})
+    out = []
+    for f in forecaster.stored(entries).values():
+        mk = f.get("market") or {}
+        g = forecaster.grade(f, results[f["event_id"]]) if f["event_id"] in results else None
+        out.append({"forecast_at": _ts(f["forecast_at"]), "league": LEAGUE.get(f["sport"], f["sport"]), "sport": f["sport"],
+                    "game_date": _day(f["commence_time"]), "commence_time": _ts(f["commence_time"]),
+                    "home_team": f["home_team"], "away_team": f["away_team"], "home_win_prob": f["home_win_prob"],
+                    "market_home_win_prob": mk.get("home_win_prob"), "home_margin": f["home_margin"],
+                    "market_home_margin": mk.get("home_margin"), "total_points": f["total_points"],
+                    "market_total": mk.get("total_points"), "confidence": f.get("confidence"),
+                    "status": "final" if g else "open", "home_won": (g or {}).get("home_won"),
+                    "final_margin": (g or {}).get("margin"), "final_total": (g or {}).get("total"),
+                    "brier": (g or {}).get("brier"), "market_brier": (g or {}).get("market_brier")})
+    return out
+
+
 def game_rows(games: list[dict]) -> list[dict]:
     return [{**r, "league": LEAGUE.get(r["sport"], r["sport"])} for r in stats.team_rows(games)]
 
@@ -206,6 +239,8 @@ class AskDB:
             "picks": stats.load_table(self.con, "picks", PICKS, pick_rows(data.get("entries", []))),
             "baseline_bets": stats.load_table(self.con, "baseline_bets", BASELINES, baseline_rows(data.get("bench"))),
             "logic_checks": stats.load_table(self.con, "logic_checks", LOGIC, logic_rows(data.get("logic"))),
+            "forecasts": stats.load_table(self.con, "forecasts", FORECASTS,
+                                          forecast_rows(data.get("entries", []), data.get("bench"))),
             "team_games": stats.load_table(self.con, "team_games", TEAM_GAMES, game_rows(data.get("games", []))),
             "my_mock_bets": stats.load_table(self.con, "my_mock_bets", MOCK, mock_rows(data.get("bets", []))),
             "my_swipes": stats.load_table(self.con, "my_swipes", SWIPES,
@@ -241,6 +276,11 @@ def notes(db: AskDB, now: datetime) -> str:
         seasons = db.con.execute("SELECT league, MIN(season), MAX(season) FROM team_games GROUP BY 1 ORDER BY 1").fetchall()
         lines.append(f"team_games: {c['team_games']} rows; " + "; ".join(f"{lg} seasons {a} to {b}" for lg, a, b in seasons)
                      + ". The NFL's current season is 2026, the NBA's current season is 2026 (2026-27).")
+    if c["forecasts"]:
+        final = db.scalar("SELECT COUNT(*) FROM forecasts WHERE status = 'final'")
+        lines.append(f"forecasts: {c['forecasts']} rows, {final} final (graded against the market).")
+    else:
+        lines.append("forecasts: 0 rows. The Forecaster hasn't logged a forecast yet.")
     lines.append(f"logic_checks: {c['logic_checks']} rows. my_mock_bets: {c['my_mock_bets']} rows. "
                  f"my_swipes: {c['my_swipes']} rows.")
     return "\n".join(lines)
@@ -394,7 +434,20 @@ def clean_question(q: str) -> str:
 
 
 def run(question: str, user: str, data: dict, now: datetime):
-    """Yields events for the page: step, sql, result, answer, done (or error). Every step is real."""
+    """Yields events for the page: step, sql, result, answer, done (or error). Every step is real.
+    The whole question is one trace (when tracing is on), and "done" carries its id."""
+    root = tracing.start("ask.question", question_chars=len(question or ""))
+    try:
+        for e in _run(question, user, data, now, root):
+            if e["type"] == "done" and not e.get("cached") and (tid := tracing.trace_id(root)):
+                e = {**e, "trace_id": tid}
+            yield e
+    finally:
+        root.end()
+        tracing.flush()
+
+
+def _run(question: str, user: str, data: dict, now: datetime, root):
     t0 = time.time()
     question = clean_question(question)
     if len(question) < 3:
@@ -416,8 +469,10 @@ def run(question: str, user: str, data: dict, now: datetime):
 
     tokens = Counter()
     yield emit({"type": "step", "step": "data", "text": "Loading the ledger, baselines and your bets"})
-    db = AskDB(data)
-    db_notes = notes(db, now)
+    with tracing.child("ask.load_data", root) as s:
+        db = AskDB(data)
+        db_notes = notes(db, now)
+        tracing.set(s, **{f"rows.{k}": v for k, v in db.counts.items()})
     yield emit({"type": "tables", "counts": db.counts})
 
     plan = sql = result = None
@@ -426,8 +481,9 @@ def run(question: str, user: str, data: dict, now: datetime):
         yield emit({"type": "step", "step": "sql", "text": "Writing the query" if attempt == 1 else
                     "Fixing the query", "thinking": effort, "attempt": attempt})
         try:
-            plan, usage = llm.generate_json(sql_prompt(question, db_notes, error, sql), SQL_SCHEMA, system=SQL_SYSTEM,
-                                            thinking=effort, timeout_ms=CALL_TIMEOUT_MS)
+            with tracing.child("agent.sql_writer", root, attempt=attempt, reasoning_level=effort):
+                plan, usage = llm.generate_json(sql_prompt(question, db_notes, error, sql), SQL_SCHEMA,
+                                                system=SQL_SYSTEM, thinking=effort, timeout_ms=CALL_TIMEOUT_MS)
             tokens.update({k: usage.get(k, 0) for k in ("input", "output", "thinking")})
         except llm.LLMError as exc:
             log.warning("Ask: SQL writer failed: %s", exc)
@@ -442,7 +498,13 @@ def run(question: str, user: str, data: dict, now: datetime):
         sql = (plan.get("sql") or "").strip()
         try:
             q0 = time.time()
-            result = db.query(sql)
+            with tracing.child("guardrail.read_only_query", root, attempt=attempt) as s:
+                try:
+                    result = db.query(sql)
+                    tracing.set(s, rows=len(result["rows"]))
+                except stats.SQLRefused as exc:
+                    tracing.set(s, refused=str(exc))
+                    raise
             result["ms"] = round(1000 * (time.time() - q0))
             break
         except stats.SQLRefused as exc:
@@ -461,11 +523,14 @@ def run(question: str, user: str, data: dict, now: datetime):
     yield emit({"type": "step", "step": "answer", "text": "Writing the answer", "thinking": "low"})
     text, why = None, None
     try:
-        out, usage = llm.generate_json(answer_prompt(question, sql, result, db_notes), ANSWER_SCHEMA,
-                                       system=ANSWER_SYSTEM, thinking="low", timeout_ms=CALL_TIMEOUT_MS)
+        with tracing.child("agent.answer_writer", root, reasoning_level="low"):
+            out, usage = llm.generate_json(answer_prompt(question, sql, result, db_notes), ANSWER_SCHEMA,
+                                           system=ANSWER_SYSTEM, thinking="low", timeout_ms=CALL_TIMEOUT_MS)
         tokens.update({k: usage.get(k, 0) for k in ("input", "output", "thinking")})
         text = (out.get("answer") or "").strip()
-        why = check_answer(text, number_pool(result, db_notes, question))
+        with tracing.child("guardrail.number_check", root) as s:
+            why = check_answer(text, number_pool(result, db_notes, question))
+            tracing.set(s, passed=why is None, reason=why)
     except llm.LLMError as exc:
         why = f"the answer writer failed ({exc.__class__.__name__})"
     if why:
@@ -494,6 +559,7 @@ def table_summary(data: dict) -> dict:
     """What the page lists under 'What you can ask about' (row counts without building the database)."""
     bench = data.get("bench")
     counts = {"picks": len(pick_rows(data.get("entries", []))), "baseline_bets": len(baseline_rows(bench)),
-              "logic_checks": len(logic_rows(data.get("logic"))), "team_games": len(stats.team_rows(data.get("games", []))),
+              "logic_checks": len(logic_rows(data.get("logic"))),
+              "forecasts": len(forecast_rows(data.get("entries", []), bench)), "team_games": len(stats.team_rows(data.get("games", []))),
               "my_mock_bets": len(data.get("bets", [])), "my_swipes": len(data.get("swipes", []))}
     return {"counts": counts, "examples": EXAMPLES}

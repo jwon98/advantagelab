@@ -247,6 +247,20 @@ def test_full_run_writes_snapshots_and_state(caplog):
     assert sum(1 for c in calls if c.url.path.endswith("/events")) == events_before
 
 
+def test_a_pull_is_saved_as_done_before_the_slow_steps_start(monkeypatch):
+    """A run still busy with scouts, forecasts or cards when the next run starts must not cause a second pull."""
+    api, kal, _calls = mock_apis()
+    seen = {}
+
+    def slow_picks(rows, now, sport, kalshi_rows=None):
+        seen["done"] = snapshots.load_state().get("pick_done", {}).get(sport)
+        return {"summary": "skipped", "logged": []}
+
+    monkeypatch.setattr(collector, "make_picks_safely", slow_picks)
+    collector.run(now=et(4, 11, 5), api=api, kalshi=kal, budget=budget(bookmakers=["pinnacle", "fanduel", "draftkings"]))
+    assert seen["done"] == {"2026-12-04": [11]}
+
+
 def test_dry_run_pays_for_nothing():
     api, kal, calls = mock_apis()
     rep = collector.run(dry_run=True, now=et(4, 11, 5), api=api, kalshi=kal, budget=budget())

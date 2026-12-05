@@ -20,6 +20,7 @@ from advantagelab.timeutil import iso, minutes_between
 class Limits:
     bettable: list[str] = field(default_factory=lambda: list(config.BETTABLE_BOOKS))
     min_edge: float = config.MIN_EDGE
+    min_edge_by_scout: dict = field(default_factory=lambda: {"forecaster": config.FORECAST_MIN_EDGE})
     max_edge: float = config.MAX_EDGE
     min_books: int = config.MIN_CONSENSUS_BOOKS
     stale_minutes: int = config.STALE_MINUTES
@@ -42,9 +43,10 @@ def rules(limits: Limits, now: datetime) -> list[tuple[str, Callable[[Candidate]
             return f"{_name(c.venue)} is used for the fair price only, not for picks"
 
     def min_edge(c):
-        if c.edge < limits.min_edge:
-            return (f"Edge is ${c.ev_per_100:.2f} per $100, under the "
-                    f"${limits.min_edge * 100:.2f} minimum")
+        floor = limits.min_edge_by_scout.get(c.scout, limits.min_edge)
+        if c.edge < floor:
+            extra = " for the Forecaster, whose chance is its own estimate" if c.scout in limits.min_edge_by_scout else ""
+            return f"Edge is ${c.ev_per_100:.2f} per $100, under the ${floor * 100:.2f} minimum{extra}"
 
     def max_edge(c):
         if c.edge > limits.max_edge:

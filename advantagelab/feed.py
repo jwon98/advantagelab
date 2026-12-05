@@ -43,7 +43,7 @@ def _card_base(q: dict, user_books: list[str], book: QuoteBook, now: datetime) -
         "market": q["market"], "side": q["side"], "point": q["point"], "bet": q["bet"], "bet_key": q["bet_key"],
         "venue": q["venue"], "venue_name": q["venue_name"], "venue_ref": q.get("venue_ref"),
         "price_decimal": d, "price_american": q["price_american"], "priced_at": q["priced_at"],
-        "age_minutes": q["age_minutes"], "fair_prob": fair, "implied_prob": 1 / d,
+        "age_minutes": q["age_minutes"], "fair_prob": fair, "market_fair_prob": fair, "implied_prob": 1 / d,
         "fair_source": q.get("fair_source"), "fair_note": q.get("fair_note"),
         "ev_per_100": q["ev_per_100"], "prob_lose": None if fair is None else 1 - fair,
         "books": [{"venue": o["venue"], "venue_name": o["venue_name"], "price_american": o["price_american"],
@@ -67,6 +67,10 @@ def edge_cards(book: QuoteBook, picks: list[dict], settings: dict, now: datetime
             continue          # none of the user's books offers this bet now
         card = {"id": f"pick-{e['seq']}", "kind": "edge", "tag": tag, "scout": p["scout"], "pick": logged,
                 "pick_seq": e["seq"], **_card_base(q, settings["books"], book, now)}
+        if p["scout"] == "forecaster":
+            # Its edge is against its own chance, so re-price with that, not with the books' consensus.
+            card.update(fair_prob=p["fair_prob"], prob_lose=1 - p["fair_prob"], fair_source="forecaster",
+                        fair_note=p.get("method"), ev_per_100=oddsmath.ev_per_100(p["fair_prob"], card["price_decimal"]))
         ev = card["ev_per_100"]
         card["edge_gone"] = ev is None or ev / 100 < settings["min_edge"]
         if card["edge_gone"]:
@@ -137,6 +141,21 @@ def build(book: QuoteBook, picks: list[dict], settings: dict, now: datetime, swi
     for c in cards:
         c["history"] = history_for(history or {}, c["bet_key"], settings["books"])
     return cards
+
+
+def attach_forecasts(cards: list[dict], entries: list[dict]) -> None:
+    """Each card whose game has a forecast gets the Forecaster's chance for that exact bet (details sheet)."""
+    from advantagelab import forecaster
+
+    fcs = forecaster.stored(entries)
+    for c in cards:
+        fc = fcs.get(c["event_id"])
+        if not fc:
+            c["forecast"] = None
+            continue
+        c["forecast"] = {"event_id": fc["event_id"], "seq": fc.get("seq"), "forecast_at": fc["forecast_at"],
+                         "bet_chance": forecaster.chance(fc, c["market"], c["side"], c["point"]),
+                         "home_win_prob": fc["home_win_prob"], "consistent": fc.get("consistent")}
 
 
 def attach_writeups(cards: list[dict], writeups: dict[str, dict]) -> None:

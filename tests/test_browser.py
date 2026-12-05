@@ -318,3 +318,46 @@ def test_ask_streams_steps_answer_chart_and_query(page, graded, server, monkeypa
     page.goto(server + "/#/ask")
     page.wait_for_selector(".ask-run")
     assert page.locator(".ask-run").count() == 2
+
+
+@pytest.fixture
+def forecasted(market, monkeypatch):
+    """The Forecaster (fake model, real checks) has logged a forecast for the game on the cards."""
+    from advantagelab import forecaster, stats
+    from advantagelab.ledger import Ledger
+    from tests.test_forecaster import GAMES, FakeForecast
+    from tests.test_forecaster import market as fc_market
+
+    FakeForecast().install(monkeypatch)
+    led = Ledger()
+    rep = forecaster.scout(fc_market(), NOW, ledger=led, db_for=lambda s: stats.StatsDB(GAMES))
+    assert rep["forecasts_new"] == 1
+    monkeypatch.setattr(app_module.feed, "ledger_entries", led.entries)
+    return led
+
+
+def test_forecaster_in_card_details_and_on_the_scoreboard(forecasted, page, server, monkeypatch):
+    cards(page).first.get_by_role("button", name="Details").click()
+    sheet = page.locator(".sheet")
+    page.wait_for_function("document.querySelector('.sheet').innerText.includes('Its reasons')")
+    text = sheet.inner_text()
+    assert "The Forecaster's view" in text and "Sportsbooks" in text and "It never saw the odds" in text
+    assert "2-1 at home" in text and "62%" in text
+    sheet.locator("summary", has_text="Injury news from a web search").click()
+    assert "one starter questionable" in sheet.inner_text()
+    assert sheet.locator("iframe.search-chip").count() == 1 and sheet.locator("a[href='https://example.com/x']").count() == 1
+    sheet.get_by_role("button", name="What is the Forecaster?").first.click()
+    assert "never sees the odds" in page.locator(".sheet").inner_text()
+    page.keyboard.press("Escape")
+
+    from tests.test_scoreboard import final
+    bench = {"version": 1, "built_at": "2026-12-06T12:00:00Z", "first_day": "2026-12-04", "rows": [],
+             "results": {"evt-1": final(110, 104)}, "activity": None}
+    monkeypatch.setattr(app_module.scoreboard, "load", lambda: bench)
+    app_module.feed.clear_cache()                               # the details sheet cached "no baselines yet"
+    page.goto(server + "/#/scoreboard")
+    page.wait_for_selector(".sb")
+    sb = page.locator(".sb").inner_text()
+    assert "Forecaster vs the market" in sb and "Forecasts logged" in sb and "Who wins: Brier" in sb
+    assert "Only 1 finished game, too few to tell much" in sb and "1 of 1 games" in sb
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390

@@ -15,11 +15,12 @@ export function render(view) {
     <p>On Kalshi we add the exact trading fee to the price first. The fee is highest near 50¢. Research on Kalshi found that very cheap contracts lose most of the money put in, while contracts bought at 50¢ and up did slightly better than break-even (<a href="https://www.ucd.ie/economics/t4media/WP2025_19.pdf" target="_blank" rel="noopener">Bürgi, Deng and Whelan, 2025</a>).</p>
     <p>The market scout uses that. Kalshi lists a whole ladder of lines for each game, like "wins by over 1.5", "over 3.5" and so on. Sportsbooks only price the main line, so we estimate the rest with a simple model: the final margin is spread out around the books' main line in a bell curve. For the NFL we measured how wide that curve is from past games. For the NBA we use a typical value for now. The scout only buys the expensive side of a rung, never the cheap long shot.</p>
     <p>The logic scout looks for Kalshi prices that contradict each other. "Wins by over 5.5" can never be worth more than "wins by over 3.5", because the first can't happen without the second. If the prices say otherwise by more than the fees, buying both sides pays at least $1 for less than $1. A study found traders took about $40 million this way on Polymarket (<a href="https://arxiv.org/abs/2508.03474" target="_blank" rel="noopener">Saguillo and others, 2025</a>). Every 30 minutes it checks tens of thousands of linked pairs, including player props, NHL and college games. The first sweep, on Dec 4, found none after fees. The Scoreboard shows the running tally.</p>
+    <p>The Forecaster is the one scout that asks a language model who wins. Code gives it a sheet of team stats, a web search adds injury news, and it never sees the odds. It writes down the home team's chance, the expected margin and total, and its reasons. Each forecast goes into the ledger before the game. Research found that the best models about tie the market at best, and lose close to the start, when markets react to news faster (<a href="https://arxiv.org/html/2510.17638v2" target="_blank" rel="noopener">Prophet Arena, 2025</a>). So we treat it as an experiment, ask it for a bigger edge than the other scouts, and grade every forecast against the market on the Scoreboard.</p>
 
     <h2>4. Check the risks</h2>
     <p>A risk manager written in plain code keeps a pick only if all of these hold:</p>
     <ul>
-      <li>The edge is at least $2 per $100, and not so big that it looks like a data error (over $12).</li>
+      <li>The edge is at least $2 per $100 ($4 for the Forecaster), and not so big that it looks like a data error (over $12).</li>
       <li>At least 4 books agree on the fair chance.</li>
       <li>The price is less than 30 minutes old, and the game is at least 30 minutes away.</li>
       <li>The bet isn't a long shot (fair chance at least 10%).</li>
@@ -53,6 +54,7 @@ export function render(view) {
       <li>Most of the time the books' prices are efficient, so most cards show a small expected loss. That's the books' cut, shown honestly.</li>
       <li>A week of picks is far too few to prove an edge. Expect wide error bars.</li>
       <li>Expected value assumes the fair chance is right. It's an estimate. For Kalshi's ladder lines it comes from a model, and for the NBA that model's width is a typical value, not yet measured on our own games.</li>
+      <li>The Forecaster's web search may turn up an article that mentions the betting line, so it isn't strictly blind to the market.</li>
       <li>Books limit winning accounts. A paper edge may not be bettable in real life.</li>
     </ul>
 

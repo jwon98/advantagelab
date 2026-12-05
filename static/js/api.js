@@ -27,6 +27,7 @@ export const api = {
   scoreboard: () => call("GET", "/api/scoreboard"),
   cancelMockBet: (id) => call("POST", `/api/mock-bets/${encodeURIComponent(id)}/cancel`),
   askInfo: () => call("GET", "/api/ask"),
+  forecast: (eventId) => call("GET", `/api/forecasts/${encodeURIComponent(eventId)}`),
 };
 
 // Ask streams one JSON object per line as each step finishes.

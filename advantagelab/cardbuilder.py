@@ -29,7 +29,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from advantagelab import config, llm, oddsmath
+from advantagelab import config, llm, oddsmath, tracing
 from advantagelab.kalshi_venue import NBA as NBA_TEAMS, NFL as NFL_TEAMS
 from advantagelab.timeutil import iso, parse
 
@@ -132,11 +132,19 @@ def fact_sheet(card: dict, book, now: datetime) -> list[dict]:
                         f"{MARKET_WORDS.get(card['market'], card['market'])}), starting {_et(card['commence_time'])}")]
     venue = card["venue_name"] + (" (fee included)" if card["venue"] == "kalshi" else "")
     facts.append(fact("F2", f"Best price at the US books we track: {venue} {_american(card['price_american'])}"))
-    if card.get("fair_prob") is not None:
+    if card.get("fair_prob") is not None and card.get("fair_source") == "forecaster":
+        mk = card.get("market_fair_prob")
+        books = f" The sportsbooks' fair chance is {100 * mk:.1f}%." if mk is not None else ""
+        facts.append(fact("F3", f"The Forecaster's own chance (a language model's estimate from team stats and injury "
+                                f"news, made without the odds, not proven): {100 * card['fair_prob']:.1f}%.{books}",
+                          100 * card["fair_prob"], *([100 * mk] if mk is not None else [])))
+    elif card.get("fair_prob") is not None:
         how = ("from a model of the sportsbooks' main line, since no sportsbook offers this line"
                if card.get("fair_source") == "model" else "each sportsbook's cut removed, then averaged across books")
         facts.append(fact("F3", f"Fair chance ({how}): {100 * card['fair_prob']:.1f}%", 100 * card["fair_prob"]))
-        facts.append(fact("F4", f"Chance this loses, using the fair chance: {100 * card['prob_lose']:.1f}%",
+    if card.get("fair_prob") is not None:
+        whose = "the Forecaster's chance" if card.get("fair_source") == "forecaster" else "the fair chance"
+        facts.append(fact("F4", f"Chance this loses, using {whose}: {100 * card['prob_lose']:.1f}%",
                           100 * card["prob_lose"]))
     facts.append(fact("F5", f"Break-even chance at the best price: {100 * card['implied_prob']:.1f}%",
                       100 * card["implied_prob"]))
@@ -296,7 +304,8 @@ def verify_trend(cand: dict, db, min_n: int) -> tuple[dict | None, str | None]:
 def build_trends(event: dict, cards: list[dict], db, season: int, gen=None) -> dict:
     gen = gen or llm.generate_json
     system = TREND_SYSTEM.replace("{min_n}", str(config.MIN_TREND_SAMPLE))
-    data, usage = gen(_trend_prompt(event, cards, season), TREND_SCHEMA, system, "medium")
+    with tracing.span("agent.trend", reasoning_level="medium"):
+        data, usage = gen(_trend_prompt(event, cards, season), TREND_SCHEMA, system, "medium")
     verified, dropped = [], []
     for cand in (data.get("candidates") or [])[:6]:
         t, why = verify_trend(cand, db, config.MIN_TREND_SAMPLE)
@@ -389,21 +398,26 @@ def debate(card: dict, facts: list[dict], gen=None) -> dict:
     head = f"Bet: {card['bet']} at {card['venue_name']} {_american(card['price_american'])}\n\nFact sheet:\n{sheet}"
     dropped, usage = [], {}
 
-    adv, usage["advocate"] = gen(f"{head}\n\nWrite the case for this bet.", POINTS_SCHEMA, ADVOCATE_SYSTEM, "low")
-    pros = _check_all(adv.get("points"), by_id, "advocate", dropped)
+    with tracing.span("agent.advocate", role="generator") as s:
+        adv, usage["advocate"] = gen(f"{head}\n\nWrite the case for this bet.", POINTS_SCHEMA, ADVOCATE_SYSTEM, "low")
+        pros = _check_all(adv.get("points"), by_id, "advocate", dropped)
+        tracing.set(s, points_kept=len(pros))
 
-    skp, usage["skeptic"] = gen(f"{head}\n\nThe Advocate's points:\n{_points(pros)}\n\nWrite the case against "
-                                "this bet, then critique the Advocate's points.", SKEPTIC_SCHEMA, SKEPTIC_SYSTEM, "low")
-    cons = _check_all(skp.get("points"), by_id, "skeptic", dropped)
-    critiques = [c for c in skp.get("critiques") or [] if isinstance(c.get("advocate_point"), int)]
+    with tracing.span("agent.skeptic", role="critic") as s:
+        skp, usage["skeptic"] = gen(f"{head}\n\nThe Advocate's points:\n{_points(pros)}\n\nWrite the case against "
+                                    "this bet, then critique the Advocate's points.", SKEPTIC_SCHEMA, SKEPTIC_SYSTEM, "low")
+        cons = _check_all(skp.get("points"), by_id, "skeptic", dropped)
+        critiques = [c for c in skp.get("critiques") or [] if isinstance(c.get("advocate_point"), int)]
+        tracing.set(s, points_kept=len(cons), critiques=len(critiques))
 
     summary, editor_ok = None, False
     try:
-        ed, usage["editor"] = gen(
-            f"{head}\n\nPros from the Advocate:\n{_points(pros)}\n\nCons from the Skeptic:\n{_points(cons)}\n\n"
-            "The Skeptic's critiques of the pros:\n"
-            + ("\n".join(f"- pro {c['advocate_point']}: {c['why_weak']}" for c in critiques) or "(none)"),
-            EDITOR_SCHEMA, EDITOR_SYSTEM, "low")
+        with tracing.span("agent.editor", role="editor"):
+            ed, usage["editor"] = gen(
+                f"{head}\n\nPros from the Advocate:\n{_points(pros)}\n\nCons from the Skeptic:\n{_points(cons)}\n\n"
+                "The Skeptic's critiques of the pros:\n"
+                + ("\n".join(f"- pro {c['advocate_point']}: {c['why_weak']}" for c in critiques) or "(none)"),
+                EDITOR_SCHEMA, EDITOR_SYSTEM, "low")
         e_pros = _check_all(ed.get("pros"), by_id, "editor", dropped)[:3]
         e_cons = _check_all(ed.get("cons"), by_id, "editor", dropped)[:3]
         why = check_summary((ed.get("summary") or "").strip(), by_id)
@@ -626,7 +640,7 @@ def build_due(now: datetime, budget_seconds: float | None = None, max_cards: int
     with ThreadPoolExecutor(max_workers=max(1, config.CARD_WORKERS)) as pool:
         futures = {}
         for c in queue:
-            futures[pool.submit(_build_in_budget, c, by_event[c["event_id"]], book, store, db_for, now, gen,
+            futures[pool.submit(tracing.wrap(_build_in_budget), c, by_event[c["event_id"]], book, store, db_for, now, gen,
                                 event_locks[c["event_id"]], t0, budget)] = c
         for fut in as_completed(futures):
             c = futures[fut]
@@ -650,7 +664,8 @@ def build_due(now: datetime, budget_seconds: float | None = None, max_cards: int
 def _build_in_budget(card, event_cards, book, store, db_for, now, gen, lock, t0, budget):
     if time.time() - t0 > budget:
         return None                                       # out of time: the next collector run continues
-    return build_card(card, event_cards, book, store, db_for, now, gen, lock)
+    with tracing.span("card", bet=card["bet"], kind=card.get("kind"), venue=card.get("venue")):
+        return build_card(card, event_cards, book, store, db_for, now, gen, lock)
 
 
 def build_safely(now: datetime) -> dict:

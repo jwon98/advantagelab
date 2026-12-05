@@ -2,7 +2,7 @@
 // then the calibration check of the fair chance, the user's own record, and the latest picks.
 // Every number comes from /api/scoreboard, which computes it from recorded prices and final scores.
 import { api } from "./api.js";
-import { american, esc, money, pct, startTime } from "./format.js";
+import { american, countdown, esc, money, pct, startTime } from "./format.js";
 import { explain } from "./sheet.js";
 
 const RULES = {
@@ -179,6 +179,45 @@ function logicSection(l) {
     ${l.logged.length ? `<h3 class="small">In the ledger</h3>${l.logged.map(arbItem).join("")}` : ""}`;
 }
 
+const sign1 = (v) => (v == null ? "n/a" : `${v > 0 ? "+" : ""}${v.toFixed(1)}`);
+
+function forecastItem(f) {
+  const r = f.result;
+  const mk = f.market || {};
+  const status = r ? `<span class="pill">Final</span>` : `<span class="pill">${esc(countdown(f.commence_time))}</span>`;
+  const score = r
+    ? `<div class="sub">Final: ${esc(f.home_team)} ${r.margin > 0 ? "won" : r.margin < 0 ? "lost" : "tied"} by ${Math.abs(r.margin)}, total ${r.total}.
+        ${r.brier != null && r.market_brier != null ? `Brier: Forecaster <b class="num">${r.brier.toFixed(3)}</b>, market <b class="num">${r.market_brier.toFixed(3)}</b>.` : ""}</div>` : "";
+  return `<div class="item"><div class="top"><div class="title">${esc(f.away_team)} at ${esc(f.home_team)}</div>${status}</div>
+    <div class="sub">${esc(f.home_team)} win: Forecaster <b class="num">${pct(f.home_win_prob)}</b>, sportsbooks <b class="num">${pct(mk.home_win_prob)}</b>.
+      Margin ${sign1(f.home_margin)} vs ${sign1(mk.home_margin)}. Total ${f.total_points.toFixed(1)} vs ${mk.total_points == null ? "n/a" : mk.total_points.toFixed(1)}.</div>
+    ${score}
+    <div class="sub">Logged ${esc(when(f.forecast_at))} · Ledger #${f.seq} · <span class="num">${esc(f.hash)}</span></div></div>`;
+}
+
+function forecasterSection(f, recent) {
+  if (!f) return "";
+  const graded = f.compared
+    ? `<div class="table-scroll"><table class="num small fc-table">
+        <thead><tr><th scope="col"></th><th scope="col">Forecaster</th><th scope="col">Sportsbooks</th><th scope="col">Forecaster closer in</th></tr></thead>
+        <tbody>
+        <tr><th scope="row">Who wins: Brier <button class="q" type="button" data-explain="brier" aria-label="What is a Brier score?">?</button></th><td>${f.brier.toFixed(3)}</td><td>${f.market_brier.toFixed(3)}</td><td>${f.closer_win} of ${f.compared} games</td></tr>
+        ${f.margin_games ? `<tr><th scope="row">Margin: average miss</th><td>${f.margin_error.toFixed(1)} pts</td><td>${f.market_margin_error.toFixed(1)} pts</td><td>${f.closer_margin} of ${f.margin_games} games</td></tr>` : ""}
+        ${f.total_games ? `<tr><th scope="row">Total: average miss</th><td>${f.total_error.toFixed(1)} pts</td><td>${f.market_total_error.toFixed(1)} pts</td><td>${f.closer_total} of ${f.total_games} games</td></tr>` : ""}
+        </tbody></table></div>
+      <p class="small">${f.compared < 30 ? `Only ${f.compared} finished game${f.compared === 1 ? "" : "s"}, too few to tell much. ` : ""}Lower is better in every row.</p>`
+    : `<p class="small">No forecast game has finished yet. Grades appear after the final scores.</p>`;
+  return `<h2 class="sb-h">Forecaster vs the market</h2>
+    <p class="small muted">An experiment <button class="q" type="button" data-explain="forecaster" aria-label="What is the Forecaster?">?</button>. A language model forecasts each game from team stats and injury news, without seeing the odds. Each forecast goes into the ledger before the game, next to the sportsbooks' view at that moment. Research says the market usually wins this contest.</p>
+    <div class="stats">
+      <div class="stat"><b>${count(f.forecasts)}</b><span>Forecasts logged</span></div>
+      <div class="stat"><b>${count(f.graded)}</b><span>Games finished</span></div>
+      <div class="stat"><b>${count(f.open)}</b><span>Waiting for a result</span></div>
+    </div>
+    ${graded}
+    ${recent.length ? `<details class="table-view"><summary>Latest forecasts</summary><div class="fc-list">${recent.map(forecastItem).join("")}</div></details>` : ""}`;
+}
+
 function youSection(you) {
   const rows = [you.saves, you.passes, you.mock_roi];
   const anything = rows.some((r) => r.n);
@@ -230,6 +269,8 @@ export async function render(view, { isCurrent }) {
       ${cal.brier != null ? `<p class="small">Brier score <b class="num">${cal.brier.toFixed(3)}</b> across ${cal.markets} bets <button class="q" type="button" data-explain="brier" aria-label="What is a Brier score?">?</button>. A coin flip scores 0.250. Lower is better.</p>` : ""}
       ${ab ? `<p class="small">On the agents' ${ab.n} graded pick${ab.n === 1 ? "" : "s"}: the fair chance scored <b class="num">${ab.fair.toFixed(3)}</b>, the picked book's own price scored <b class="num">${ab.price.toFixed(3)}</b>. If the fair chance keeps scoring lower, the outlier prices really were off.</p>` : ""}
       ${calibrationTable(cal)}
+
+      ${forecasterSection(s.forecaster, (s.forecaster?.recent || []))}
 
       ${logicSection(data.logic)}
 

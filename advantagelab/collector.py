@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from advantagelab import config, snapshots
+from advantagelab import config, snapshots, tracing
 from advantagelab.sources import kalshi as kalshi_src
 from advantagelab.sources import odds_api
 
@@ -357,7 +357,13 @@ def make_picks_safely(rows: list[dict], now: datetime, sport: str, kalshi_rows: 
         from advantagelab import pipeline
 
         rep = pipeline.process_pull(rows, now, sport, kalshi_rows=kalshi_rows)
-        return {"summary": pipeline.summary(rep), "logged": rep["logged"], "ledger": rep.get("ledger")}
+        fc = (rep.get("scouts") or {}).get("forecaster") or {}
+        forecasts = {k: fc.get(k) for k in ("forecasts_new", "forecasts_used", "tokens", "search_queries", "error")
+                     if fc.get(k) is not None}
+        if fc.get("failed"):
+            forecasts["failed"] = fc["failed"]
+        return {"summary": pipeline.summary(rep), "logged": rep["logged"], "ledger": rep.get("ledger"),
+                "forecaster": forecasts}
     except Exception as exc:  # noqa: BLE001
         log.exception("Making picks failed for %s", sport)
         return {"summary": f"failed: {exc.__class__.__name__}: {exc}"[:300], "logged": []}
@@ -403,18 +409,25 @@ def run(dry_run: bool = False, now: datetime | None = None, api: odds_api.OddsAP
         for g in payload:
             if g.get("id") and g.get("commence_time"):
                 waiting[g["id"]] = g["commence_time"]
+        # Save now, before the slow steps (scouts, forecasts, cards): a run that's still going when the next
+        # scheduled run starts must not let that run buy the same pull again.
+        snapshots.save_state(state)
         books = sorted({r["book"] for r in rows})
         done = {**pull, "done": True, "credits_spent": spent, "games": len(payload),
                 "rows": saved["n_rows"], "books": books}
         if make_picks and rows:
-            done["picks"] = make_picks_safely(rows, now, pull["sport"], kalshi_open)
+            with tracing.span("pipeline", sport=pull["sport"], pull=pull["kind"], rows=len(rows), credits=spent):
+                done["picks"] = make_picks_safely(rows, now, pull["sport"], kalshi_open)
         report["pulls"].append(done)
     if not dry_run:
-        report["scores"] = collect_scores(api, state, now)
-        report["baselines"] = refresh_baselines(state, report["scores"], now, report.get("pulls"))
+        with tracing.span("referee.scores_and_grades"):
+            report["scores"] = collect_scores(api, state, now)
+            report["baselines"] = refresh_baselines(state, report["scores"], now, report.get("pulls"))
         report["stats"] = refresh_stats(state, now)
-        report["cards"] = write_cards(state, now, cards_may_change(report["pulls"], report["stats"]))
-        report["logic"] = logic_sweep(state, now)
+        with tracing.span("cards.build"):
+            report["cards"] = write_cards(state, now, cards_may_change(report["pulls"], report["stats"]))
+        with tracing.span("scout.logic_sweep"):
+            report["logic"] = logic_sweep(state, now)
     if api.credits:
         state["credits"] = {**api.credits, "at": _iso(now)}
     report["credits"] = state.get("credits")
@@ -451,6 +464,13 @@ def print_report(rep: dict) -> None:
                 for e in p["picks"].get("logged", []):
                     print(f"      #{e['seq']} {e['bet']} at {e['venue']} {e['price_american']:+d}, "
                           f"+${e['ev_per_100']:.2f} per $100 (hash {e['hash']})")
+                fc = p["picks"].get("forecaster") or {}
+                if fc:
+                    print(f"    Forecaster: {fc.get('forecasts_new', 0)} new forecasts, {fc.get('forecasts_used', 0)} used, "
+                          f"tokens {fc.get('tokens')}, {fc.get('search_queries', 0)} searches"
+                          + (f", error: {fc['error']}" if fc.get("error") else ""))
+                    for f in fc.get("failed", []):
+                        print(f"      No forecast for {f.get('game') or f['event_id']}: {f['why']}")
                 if p["picks"].get("ledger"):
                     lg = p["picks"]["ledger"]
                     print(f"    Ledger: {lg['entries']} entries, chain {'intact' if lg['ok'] else 'BROKEN'}")
@@ -540,10 +560,20 @@ def _main(args) -> int:
         if args.probe_exchanges:
             print(probe_exchanges())
             return 0
-        print_report(run(dry_run=args.dry_run))
+        tracing.setup("advantagelab-collector")
+        with tracing.span("collector.run", dry_run=args.dry_run) as s:
+            rep = run(dry_run=args.dry_run)
+            tracing.set(s, paid_pulls=sum(1 for p in rep.get("pulls", []) if p.get("done")),
+                        cards=(rep.get("cards") or {}).get("built"))
+            tid = tracing.trace_id(s)
+        print_report(rep)
+        if tid:
+            print(f"  Trace: {tid}")
     except odds_api.OddsAPIError as exc:
         print(f"Odds API problem: {exc}")
         return 1
+    finally:
+        tracing.flush()
     print(f"  Took {time.time() - started:.1f} s")
     return 0
 

@@ -22,7 +22,8 @@ from fastapi.staticfiles import StaticFiles
 
 from pydantic import BaseModel, Field
 
-from advantagelab import ask, cardbuilder, config, feed, logicwatch, mockbets, quotes, referee, scoreboard, snapshots, stats, users
+from advantagelab import (ask, cardbuilder, config, feed, logicwatch, mockbets, quotes, referee, scoreboard, snapshots,
+                          stats, tracing, users)
 from advantagelab.timeutil import parse
 from advantagelab.timeutil import now_utc
 
@@ -30,6 +31,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("advantagelab.app")
 STATIC = Path(__file__).resolve().parent / "static"
 
+tracing.setup("advantagelab-web")          # Ask questions become traces in Cloud Trace when TRACING=on
 app = FastAPI(title="Advantage Lab", description="Agents that hunt for betting edges and grade every pick. Paper trading only.")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
@@ -104,6 +106,7 @@ def get_feed(request: Request):
     history = feed.cached("history", lambda: feed.load_history(now))
     cards = feed.build(book, feed.ledger_picks(), settings, now, swiped, history)
     feed.attach_writeups(cards, feed.cached("writeups", lambda: _writeups(now)))
+    feed.attach_forecasts(cards, feed.ledger_entries())
     as_of = {}
     for r in book.rows:
         if r["book"] != "kalshi":
@@ -187,6 +190,19 @@ def ask_data(user: str) -> dict:
     return {"entries": feed.ledger_entries(), "bench": feed.cached("baselines", scoreboard.load),
             "logic": feed.cached("logic", logicwatch.load), "games": games,
             "bets": mockbets.list_for(user), "swipes": users.swipes(user)}
+
+
+@app.get("/api/forecasts/{event_id}")
+def get_forecast(event_id: str, request: Request):
+    """One game's forecast: its chance, reasons, news with sources, the market's view, and the result."""
+    from advantagelab import forecaster
+
+    current_user(request)
+    fc = forecaster.stored(feed.ledger_entries()).get(event_id)
+    if not fc:
+        raise HTTPException(404, "No forecast for this game.")
+    results = (feed.cached("baselines", scoreboard.load) or {}).get("results", {})
+    return forecaster.public(fc, results.get(event_id))
 
 
 @app.get("/api/ask")
