@@ -12,6 +12,11 @@ For each pick in the ledger without a current grade:
 3. Money: flat-stake return per $100 (for ROI) and the profit on the logged paper stake.
 4. Calibration inputs: the fair chance at pick time and at close, and the 0/1 outcome (None for a push).
 
+Player props (Props Scout picks, all on Kalshi) are graded from Kalshi's own settlement of the contract,
+since we have no free box scores. Their closing line has two parts: clv_price compares the pick price with
+Kalshi's last price for the same contract before the start, and clv_prob uses the props model on the
+sportsbooks' closing prop pull (only made for games with a prop pick).
+
 Each grade is appended to the ledger (hash-chained like the picks). Raising GRADER_VERSION re-grades
 everything with new entries; the old grades stay visible.
 """
@@ -23,13 +28,15 @@ from collections import Counter
 from datetime import datetime, timedelta
 from statistics import mean
 
-from advantagelab import config, ladder, oddsmath, snapshots
+from advantagelab import config, ladder, oddsmath, props, snapshots
+from advantagelab.candidates import is_prop
 from advantagelab.ledger import Ledger
 from advantagelab.scouts.price import SHARP_BOOK, group_lines, line_key
 from advantagelab.timeutil import iso, minutes_between, parse
 
 log = logging.getLogger("advantagelab.referee")
 GRADER_VERSION = 3          # 2: closing snapshot after the pick's price. 3: ladder-model close for Market Scout picks
+# (Player props were added under version 3: they only grade new prop picks, so nothing is re-graded.)
 # Hours after the start when a game is usually over (first score check). Later checks follow hourly.
 GAME_HOURS = {"basketball_nba": 2.75, "americanfootball_nfl": 3.25}
 VOID_AFTER_HOURS = 96       # no final score by then: postponed or cancelled, graded as void (stake back)
@@ -152,6 +159,89 @@ def grade_pick(entry: dict, result: dict, odds_rows: list[dict], now: datetime) 
     }
 
 
+# --- player props (settled by Kalshi) -------------------------------------------------------------------
+
+def prop_ticker(bet: dict) -> str | None:
+    """The Kalshi contract that settles a prop bet: its own on Kalshi, else the same line's rung on Kalshi
+    (a sportsbook's Over 24.5 settles like Kalshi's "25+")."""
+    if bet.get("venue") == "kalshi":
+        return (bet.get("venue_ref") or {}).get("ticker")
+    return bet.get("settle_ticker")
+
+
+def settle_prop(bet: dict, settled: dict | None) -> str | None:
+    """win / loss / void from Kalshi's settled market row for the bet's contract. None while not settled."""
+    if not settled:
+        return None
+    result = (settled.get("result") or "").lower()
+    contract = ((bet.get("venue_ref") or {}).get("contract") if bet.get("venue") == "kalshi"
+                else "yes" if bet.get("side") == "Over" else "no")
+    if result in ("yes", "no") and contract in ("yes", "no"):
+        return "win" if result == contract else "loss"
+    if settled.get("status") in ("settled", "finalized") or result:
+        return "void"           # settled without a yes or no (e.g. the market was voided)
+    return None
+
+
+def prop_closing(pick: dict, start: datetime, book_rows: list[dict], kalshi_rows: list[dict],
+                 after: datetime | None = None) -> dict:
+    """Closing prices for a prop pick: Kalshi's last price for the contract before the start, and the props
+    model's fair chance on the sportsbooks' last prop pull before the start (after the pick)."""
+    out = {"at": None, "fair_prob": None, "venue_price_decimal": None, "books": 0, "note": ""}
+    notes = []
+    ref = pick.get("venue_ref") or {}
+    close_k = [r for r in kalshi_rows if r.get("market_ticker") == ref.get("ticker") and parse(r["ts"]) < start
+               and (after is None or parse(r["ts"]) > after)]
+    if close_k:
+        last = max(close_k, key=lambda r: r["ts"])
+        ask = last.get("yes_ask") if ref.get("contract") == "yes" else last.get("no_ask")
+        if ask and 0 < ask < 1:
+            out["venue_price_decimal"] = oddsmath.kalshi_effective_decimal(ask, 100)
+            out["kalshi_at"] = last["ts"]
+    else:
+        notes.append("No Kalshi price was recorded between the pick and the start")
+    before = [r for r in book_rows if parse(r["ts"]) < start and (after is None or parse(r["ts"]) > after)]
+    if before:
+        last_ts = max(r["ts"] for r in before)
+        rows = [r for r in before if r["ts"] == last_ts]
+        me = {"event_id": pick["event_id"], "market": pick["market"], "player": pick.get("player"),
+              "side": pick["side"], "point": pick["point"], "book": "kalshi"}
+        info = props.fairs(rows + [me]).get(pick["bet_key"])
+        if info:
+            out.update(at=last_ts, minutes_before_start=round(minutes_between(last_ts, start), 1),
+                       fair_prob=info["fair"], books=len(info["books"]))
+            notes.append(f"Closing fair chance from the sportsbooks' prop lines ({info['source']})")
+        else:
+            notes.append("The sportsbooks no longer listed this player at close")
+    else:
+        notes.append("No sportsbook prop prices were recorded between the pick and the start")
+    out["note"] = ". ".join(notes)
+    return out
+
+
+def grade_prop_pick(entry: dict, settled: dict, book_rows: list[dict], kalshi_rows: list[dict], now: datetime) -> dict:
+    pick = entry["body"]
+    res = settle_prop(pick, settled)
+    won = {"win": True, "loss": False}.get(res)
+    d = pick["price_decimal"]
+    close = prop_closing(pick, parse(pick["commence_time"]), book_rows, kalshi_rows,
+                         after=parse(pick["priced_at"]) if pick.get("priced_at") else None)
+    return {
+        "pick_seq": entry["seq"], "bet_key": pick["bet_key"], "event_id": pick["event_id"], "sport": pick["sport"],
+        "scout": pick["scout"], "venue": pick["venue"], "market": pick["market"], "bet": pick["bet"],
+        "player": pick.get("player"), "result": res, "home_score": None, "away_score": None,
+        "kalshi_result": settled.get("result"),
+        "price_decimal": d, "stake": pick["stake"],
+        "profit": round(oddsmath.profit(pick["stake"], d, won), 2) if res != "void" else 0.0,
+        "return_per_100": {"win": 100 * (d - 1), "loss": -100.0, "void": 0.0}[res],
+        "fair_prob_at_pick": pick["fair_prob"], "fair_prob_at_close": close.get("fair_prob"),
+        "outcome": None if won is None else int(won),
+        "clv_price": d / close["venue_price_decimal"] - 1 if close.get("venue_price_decimal") else None,
+        "clv_prob": close["fair_prob"] * d - 1 if close.get("fair_prob") else None, "close": close,
+        "settled_at": settled.get("settlement_ts"), "graded_at": iso(now), "grader_version": GRADER_VERSION,
+    }
+
+
 def void_grade(entry: dict, now: datetime) -> dict:
     pick = entry["body"]
     return {
@@ -192,6 +282,42 @@ def load_results(sport: str, starts: list[datetime], now: datetime) -> dict[str,
     return out
 
 
+def load_prop_settlements(sport: str, starts: list[datetime], now: datetime) -> dict[str, dict]:
+    """Kalshi market ticker → its settled row, for the prop series, from the hourly settled snapshots."""
+    from advantagelab.kalshi_venue import PROP_SERIES
+
+    days = sorted({d for s in starts for d in _days(s, 0, 4, now)})
+    out = {}
+    for day in days:
+        for f in snapshots.list_rows("kalshi", day, sport):
+            series = f["label"].rsplit("_", 1)[0]
+            if f["label"].endswith("_settled") and series in PROP_SERIES:
+                for r in snapshots.read_rows(f["rel"]):
+                    if r.get("market_ticker"):
+                        out[r["market_ticker"]] = r
+    return out
+
+
+def load_prop_prices(pick: dict, start: datetime, now: datetime) -> tuple[list[dict], list[dict]]:
+    """(sportsbook prop rows for the pick's game, Kalshi rows for its contract), before the start."""
+    from advantagelab.kalshi_venue import SERIES_OF_PROP
+
+    book_rows, kalshi_rows = [], []
+    series = SERIES_OF_PROP.get(pick["market"])
+    ticker = (pick.get("venue_ref") or {}).get("ticker")
+    picked = parse(pick["priced_at"]) if pick.get("priced_at") else start - timedelta(days=1)
+    for day in _days(start, 1, 0, now):
+        for f in snapshots.list_rows("odds_api", day, pick["sport"], "props_"):
+            if f["label"].endswith(pick["event_id"]):
+                book_rows += [r for r in snapshots.read_rows(f["rel"]) if r.get("player") == pick.get("player")]
+        # Kalshi: only the last snapshot before the start is needed (one every 5 minutes)
+        files = [f for f in snapshots.list_rows("kalshi", day, pick["sport"], f"{series}_open")
+                 if picked < datetime.strptime(f"{day} {f['hms']}", "%Y-%m-%d %H%M%S").replace(tzinfo=start.tzinfo) < start]
+        if files:
+            kalshi_rows = [r for r in snapshots.read_rows(files[-1]["rel"]) if r.get("market_ticker") == ticker] or kalshi_rows
+    return book_rows, kalshi_rows
+
+
 def is_final(r: dict) -> bool:
     return bool(r.get("completed")) and r.get("home_score") is not None and r.get("away_score") is not None
 
@@ -205,21 +331,50 @@ def pending_picks(ledger: Ledger) -> list[dict]:
 
 
 def run(now: datetime, results: dict[str, dict] | None = None, ledger: Ledger | None = None,
-        odds_loader=load_event_odds) -> dict:
-    """Grade every pick whose game has a final score. `results` (event_id → score row) skips loading."""
+        odds_loader=load_event_odds, which: str = "all", settlements: dict[str, dict] | None = None,
+        prop_prices=load_prop_prices) -> dict:
+    """Grade every pick whose game has a final score (props: whose Kalshi contract has settled).
+    `results` (event_id → score row) and `settlements` (ticker → settled row) skip loading.
+    `which`: "all", "games" or "props"."""
     ledger = ledger or Ledger()
-    pending = pending_picks(ledger)
+    pending = [e for e in pending_picks(ledger)
+               if which == "all" or (which == "props") == is_prop(e["body"].get("market"))]
     report = {"at": iso(now), "pending": len(pending), "graded": [], "voided": [], "waiting": 0, "errors": []}
     if not pending:
         return report
+    games = [e for e in pending if not is_prop(e["body"].get("market"))]
+    prop_picks = [e for e in pending if is_prop(e["body"].get("market"))]
     if results is None:
         results = {}
-        for sport in {e["body"]["sport"] for e in pending}:
-            starts = [parse(e["body"]["commence_time"]) for e in pending if e["body"]["sport"] == sport]
+        for sport in {e["body"]["sport"] for e in games}:
+            starts = [parse(e["body"]["commence_time"]) for e in games if e["body"]["sport"] == sport]
             results.update(load_results(sport, starts, now))
+    if settlements is None:
+        settlements = {}
+        for sport in {e["body"]["sport"] for e in prop_picks}:
+            starts = [parse(e["body"]["commence_time"]) for e in prop_picks if e["body"]["sport"] == sport]
+            settlements.update(load_prop_settlements(sport, starts, now))
     for e in sorted(pending, key=lambda x: x["seq"]):
         pick = e["body"]
         start = parse(pick["commence_time"])
+        if is_prop(pick.get("market")):
+            try:
+                settled = settlements.get(prop_ticker(pick))
+                if settle_prop(pick, settled) and now > start:
+                    book_rows, kalshi_rows = prop_prices(pick, start, now)
+                    g = grade_prop_pick(e, settled, book_rows, kalshi_rows, now)
+                    ledger.append_grade(g, now)
+                    report["graded"].append({"seq": e["seq"], "bet": pick["bet"], "result": g["result"],
+                                             "profit": g["profit"], "clv_prob": g["clv_prob"]})
+                elif now - start > timedelta(hours=VOID_AFTER_HOURS):
+                    ledger.append_grade({**void_grade(e, now), "note": f"Kalshi hadn't settled it {VOID_AFTER_HOURS} hours after the start"}, now)
+                    report["voided"].append({"seq": e["seq"], "bet": pick["bet"]})
+                else:
+                    report["waiting"] += 1
+            except Exception as exc:  # noqa: BLE001
+                log.exception("Grading prop pick %s failed", e["seq"])
+                report["errors"].append({"seq": e["seq"], "error": f"{exc.__class__.__name__}: {exc}"[:200]})
+            continue
         result = results.get(pick["event_id"])
         try:
             if result and is_final(result):

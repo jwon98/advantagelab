@@ -134,6 +134,20 @@ SPORTS = {
 }
 
 
+# --- player props ------------------------------------------------------------------------------------------
+# Sportsbook prop prices cost 1 credit per game per prop type (one /events/{id}/odds call per game), so they
+# have their own daily cap and reserve, and never take credits from the main lines.
+PROPS = _env("PROPS", "on").lower()                    # off: no prop pulls (stored props still grade)
+PROP_MARKETS = {
+    "basketball_nba": _list("PROP_MARKETS_NBA", "player_points,player_rebounds,player_assists"),
+    "americanfootball_nfl": _list("PROP_MARKETS_NFL", "player_rush_yds,player_reception_yds"),
+}
+PROPS_PICK_MINUTES = _int("PROPS_PICK_MINUTES", 180)    # the pick pull: the first run this close to the start
+PROPS_CLOSE_MINUTES = _int("PROPS_CLOSE_MINUTES", 20)   # the closing pull, only for games with a prop pick
+PROPS_DAILY_CAP = _int("PROPS_DAILY_CAP", 60)          # prop credits per day (US Eastern), on top of ODDS_DAILY_CAP
+PROPS_RESERVE = _int("PROPS_RESERVE", 100)             # no prop pulls once fewer credits than this are left
+
+
 def running_on_cloud_run() -> bool:
     return bool(os.environ.get("K_SERVICE") or os.environ.get("CLOUD_RUN_JOB"))
 

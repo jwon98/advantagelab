@@ -8,7 +8,16 @@ import { closeSheet, explain, openSheet, sheetOpen, toast } from "./sheet.js";
 
 const THRESHOLD = 0.3;          // share of the card width that commits a swipe
 const LOCK_PX = 10;             // movement before we decide between scrolling and swiping
-const MARKET_NAMES = { h2h: "Moneyline", spreads: "Spread", totals: "Total" };
+const MARKET_NAMES = {
+  h2h: "Moneyline", spreads: "Spread", totals: "Total",
+  player_points: "Player points", player_rebounds: "Player rebounds", player_assists: "Player assists",
+  player_threes: "Player threes", player_points_rebounds_assists: "Player points + rebounds + assists",
+  player_rush_yds: "Player rushing yards", player_reception_yds: "Player receiving yards",
+  player_pass_yds: "Player passing yards", player_receptions: "Player receptions",
+};
+// The feed's bet-type switches. "props" covers every player prop.
+const BET_TYPES = { h2h: "Moneyline", spreads: "Spread", totals: "Total", props: "Player props" };
+const isProp = (c) => String(c.market || "").startsWith("player_");
 const HELP = `<a href="https://www.ncpgambling.org/help-treatment/national-problem-gambling-helpline/" target="_blank" rel="noopener">1-800-MY-RESET</a>`;
 const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -70,7 +79,8 @@ function wordsDetailsHtml(c) {
 function sparkline(history, c) {
   const pts = (history || []).filter((h) => h.best_american != null);
   if (pts.length < 2) {
-    const why = pts.length ? "One sportsbook price check so far. The line chart fills in as we record more."
+    const why = isProp(c) ? "Player prop prices are checked once, about 3 hours before the start, so there's no line chart."
+      : pts.length ? "One sportsbook price check so far. The line chart fills in as we record more."
       : c.venue === "kalshi" ? "No sportsbook offers this line, so there's no price history to chart." : "";
     return `<p class="tiny muted" style="margin:0">${why}</p>`;
   }
@@ -97,7 +107,9 @@ function cardHtml(c) {
   const explainLine = edge
     ? (c.edge_gone ? "" : c.fair_source === "forecaster"
       ? `The Forecaster rates this bet at ${pct(c.fair_prob)}. The sportsbooks say ${pct(c.market_fair_prob)}. An experiment: see the Scoreboard.`
-      : `This price pays more than the fair chance says it should. Picked by the ${esc(c.tag.toLowerCase())} agent.`)
+      : c.scout === "props"
+        ? "Kalshi's price for this player pays more than the sportsbooks' lines say it should. Picked by the props scout."
+        : `This price pays more than the fair chance says it should. Picked by the ${esc(c.tag.toLowerCase())} agent.`)
     : (ev != null && ev >= 0
       ? "No agent pick here, but the best price at your books is worth about break-even or better."
       : "No edge found. This is the best price at your books, and on average it loses a little: the books' cut.");
@@ -106,7 +118,7 @@ function cardHtml(c) {
     <div class="stamp save" aria-hidden="true">Save</div><div class="stamp pass" aria-hidden="true">Pass</div>
     <div class="card-head">
       <div class="meta">${esc(c.league)} · ${esc(MARKET_NAMES[c.market] || c.market)} · ${esc(startTime(c.commence_time))} · <span data-countdown="${esc(c.commence_time)}">${esc(countdown(c.commence_time))}</span></div>
-      <button class="tag ${edge ? "edge" : ""}" type="button" data-explain="${edge ? "edgecard" : "best"}">${esc(edge ? c.tag : "Best price")}</button>
+      <button class="tag ${edge ? "edge" : ""}" type="button" data-explain="${edge ? (c.scout === "props" ? "props" : "edgecard") : "best"}">${esc(edge ? c.tag : "Best price")}</button>
     </div>
     <div>
       <div class="matchup">${esc(c.away_team)} at ${esc(c.home_team)}</div>
@@ -234,7 +246,7 @@ function openSettings(onSaved) {
   const s = structuredClone(state.settings);
   const chips = (group, options, chosen) => options.map((o) =>
     `<button class="chip" type="button" data-group="${group}" data-key="${esc(o.key)}" aria-pressed="${chosen.includes(o.key)}">${esc(o.name)}</button>`).join("");
-  const markets = Object.entries(MARKET_NAMES).map(([key, name]) => ({ key, name }));
+  const markets = Object.entries(BET_TYPES).map(([key, name]) => ({ key, name }));
   const sheet = openSheet(`
     <h2>Your feed</h2>
     <p class="muted small">The feed only shows bets at the books you pick, and prices each card at the best of them.</p>

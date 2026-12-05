@@ -49,7 +49,8 @@ Strategies are ranked by strength of evidence. Advantage Lab leans on the struct
    market, and compare against random betting. https://www.karlwhelan.com/?p=2595
 
 Practitioner claims that player props and early lines are "softer" are not well supported. Advantage Lab
-treats them as unverified.
+treats them as unverified, and the Props Scout (added Dec 5) is there to test the props claim rather than
+assume it.
 
 ### Pipeline
 ```
@@ -68,6 +69,9 @@ treats them as unverified.
    Forecaster    (LLM)   its own chance for each game from team stats and injury news (a grounded web
                          search), without the odds. Logged in the ledger before the game, graded
                          against the market. Must clear +$4 per $100, not +$2. Below.
+   Props Scout   (code)  on each prop pull (one game, ~3 h before the start): Kalshi's player-prop
+                         ladders priced from the sportsbooks' prop lines, players matched by name.
+                         Kalshi only, 50¢+ side only, one pick per player and stat. Below.
         ▼
  Risk Manager (code) ── keeps positive expected value after fees and vig, stale-price and
         │               min-book checks, capped fractional Kelly stake. Logs every rejection and why.
@@ -165,6 +169,33 @@ average, as the paper says. The far tails are also where the model is weakest, s
 type (`one_per_ladder`). The same dry run found 42 candidates and 1 pick (76ers +4.5 at Kalshi, −183,
 +$5.38 per $100). The referee grades CLV for these picks with the same model on the books' closing line.
 
+**Props Scout: player props (added Dec 5).** Kalshi lists a ladder for each player and stat ("Jayson
+Tatum: 25+ points", "30+", ...; YES = Over 24.5). The Odds API sells sportsbook prop prices one game per
+call, at 1 credit per prop type, so the collector makes one prop pull per game about 3 hours before the
+start (NBA points, rebounds, assists; NFL rushing and receiving yards), and a second just before the start
+only for games that got a prop pick (for CLV). Props have their own daily cap and a reserve, so they never
+use the credits the game lines need. A test pull (Dec 5, 5 credits) found 9 of our 10 books pricing props,
+Pinnacle included, and Bovada listing a ladder of 5 to 9 lines per player.
+
+The model (`advantagelab/props.py`) is the Market Scout's idea applied per player. Each player's stat is a
+normal curve. Its width is fitted to a sportsbook ladder (one book with 3+ lines: the line against the
+probit of its no-vig chance is a straight line whose slope is the width). Players without a ladder borrow
+the typical width-to-center ratio of the players that have one. Its center averages every book's main
+line, so each book counts once. When 3+ books price a rung's exact line, their no-vig average is used
+instead. The model only prices lines near the ones the books offer (hill-climbing round 5).
+
+Players are matched across venues by code (named entity matching): accents, punctuation and suffixes like
+"Jr." removed, then a unique last name with the same first initial. A name that doesn't match is counted
+and skipped, never guessed. On the test pull, 53 of 54 Kalshi players matched; the one miss (a quarterback's
+rushing yards) had no sportsbook line at all.
+
+Picks are on Kalshi only, for grading reasons: we have no free box scores for every game, but Kalshi
+settles each contract itself, and the referee grades a prop pick from that settlement (`settle_prop`). Its
+CLV has two parts: Kalshi's own last price for the contract before the start (`clv_price`) and the props
+model on the sportsbooks' closing prop pull (`clv_prob`). A mock bet on a prop at a sportsbook settles from
+Kalshi's rung for the same line. Prop cards get no Advocate/Skeptic words: we have no player stats to
+build a fact sheet from, so their Details show the model instead.
+
 **Mock bets (human in the loop).** A user can mock-bet the bet on any feed card to see how it would
 turn out, without real money. "Mock bet" opens an amount picker (any stake, no bankroll), shows what
 it would pay, the chance it loses, and the expected profit, and asks the user to confirm. The price is
@@ -204,8 +235,8 @@ same games?", and it has data from the first finished game, even if the agents m
 **Data and environment.**
 | Source | Access | Used for |
 |---|---|---|
-| The Odds API v4 (free plan, 500 credits/month) | READ, API key in Secret Manager | Sportsbook odds: moneyline, spread, total. 10 books including Pinnacle. |
-| Kalshi public market data | READ, no login | Prices, closing prices, settlement (results). The Logic Scout's sweep of 27 series every 30 min. |
+| The Odds API v4 (free plan, 500 credits/month) | READ, API key in Secret Manager | Sportsbook odds: moneyline, spread, total. 10 books including Pinnacle. Player props one game per call (1 credit per prop type). |
+| Kalshi public market data | READ, no login | Prices, closing prices, settlement (results, including player props). Prop ladders for games today and tomorrow every 5 min. The Logic Scout's sweep of 27 series every 30 min. |
 | nflverse `games.csv` (public GitHub file) | READ, once a day | NFL results with closing spread and total lines, for trends |
 | balldontlie API (free key) | READ, once a day, 5 requests a minute | NBA results for trends. stats.nba.com and nba.com block scripted requests (403), even from a laptop. |
 | Cloud Storage | WRITE (collector), READ (app) | Snapshots, raw and normalized |
@@ -415,7 +446,7 @@ agent handles these kinds of questions, not every question. The judge is itself 
 runs its verdict on the same trends moved by 1 (live 10 → 11 of 14, prompt v1 4 → 6 → 5 of 11). The card
 sample is one day of cards.
 
-### Hill-climbing (four rounds, measured before and after)
+### Hill-climbing (five rounds, measured before and after)
 
 **1. The Ask answer check (v1 → v2).** The first full run passed every SQL check, but the code check
 dropped 16 of 60 written answers. I read all 16. None was a wrong number. They were false alarms: a
@@ -456,6 +487,17 @@ rewrites all cards once after a version change. Result, real Gemini on the 7 car
 trends match their bet type, both Under cards use the "went under in only 33% / 36%" trends as cons, and
 no point was dropped. That's one small batch, not a full re-run of the card faithfulness eval.
 
+**5. The props model's reach (Dec 5).** The first run of the Props Scout on real prices (one NBA game,
+one NFL game, 1,140 sportsbook prop rows, 556 Kalshi rows) gave 108 candidates and 11 picks, and the
+picks were mostly far tails: "Isaac TeSlaa under 50 receiving yards" at a fair chance of 1.000, "Kevin
+Huerter under 6 assists" at 0.99. Those are the model stretching a bell curve far past the lines any book
+priced, which is where it is least trustworthy (receiving yards have a long right tail: one long catch).
+Change: the model only prices lines within the range the books offer, plus a quarter of a width on each
+side (`PropFit.covers`). Result on the same data: 8 candidates, 0 picks (rejected for thin Kalshi books,
+the minimum edge or `max_edge`). Inside the books' range the model tracks Kalshi closely: Jahmyr Gibbs 100+
+rushing yards, Kalshi 55¢ vs fair 55.5%; Amon-Ra St. Brown 80+ receiving yards, 47¢ vs 47.2%. After
+Kalshi's fee those are small expected losses, so finding nothing there is the right answer.
+
 **What to expect, honestly.** Six days is far too few bets to prove a profit. CLV and calibration are
 the early signals, and ROI will have a wide confidence interval. Either result is fine if it's measured
 and reported.
@@ -494,6 +536,15 @@ and repeated questions are cached for 10 minutes.
 **Evals:** one full Ask eval (69 runs) costs about $0.17. The judge eval with fresh trends (about 48 judge calls
 plus 6 trend runs) costs about $0.17.
 
+**A real batch after the Dec 5 card update:** the first job run on card v3 rewrote all 7 cards for the
+next two games: 22,050 input, 5,933 output and 4,218 thinking tokens, about **$0.055** (about $0.008 a
+card, trends included).
+
+**Player props cost no tokens** (the Props Scout and its model are code, and prop cards get no LLM
+words). They cost odds-data credits instead: 1 credit per game per prop type, so about 3 credits per NBA
+game and 2 per NFL game, plus the same again for a closing pull on games with a prop pick. A Sunday with
+11 NFL and 6 NBA games is about 40 credits, under the props cap of 60 a day.
+
 The odds data is the scarcer budget: the free Odds API plan has 500 credits a month (section 2).
 
 ---
@@ -508,6 +559,8 @@ The odds data is the scarcer budget: the free Odds API plan has 500 credits a mo
   Time to first card.
 - **Safety.** How often users hit the stake caps. Requests for the helpline link. Any sign of chasing
   losses, like stakes rising after losses.
+- **Props.** The props model's calibration on settled Kalshi rungs (fair chance vs how often they hit),
+  CLV of prop picks against Kalshi's close, and the name-matching rate between Kalshi and the books.
 - **Forecaster.** Brier score against the market over a rolling window, by sport and by how far ahead
   the forecast was made, and the share of forecasts whose chance and margin disagree.
 - **Cost and reliability.** Tokens and dollars per card, odds-data credits per day, collector run
@@ -536,6 +589,8 @@ What I was least sure would work, and how it turned out (as of Dec 5):
 | A trend sentence that misdescribes its SQL | Code can't see this. Planned judge eval on a sample. | It happened. The judge flagged 5 of 11 trends from the first prompt and 3 of 14 live ones, mostly "the projected line" without the number. A new prompt plus a code check (the sentence must state the query's threshold) brought it to 10 of 11 (section 3, hill-climbing round 2). |
 | NBA results data from a cloud server | stats.nba.com was the plan | stats.nba.com, nba.com and the NBA CDN return 403 even from a laptop. Switched to the balldontlie API (free key, 5 requests a minute, incremental daily refresh). |
 | The ladder model's tails | Normal tails may be wrong far from the main line. Buy only the 50¢+ side, cap edges at 12%, check calibration on settled rungs. NBA width assumed until measured. | Not measured yet. The calibration eval is built but had no settled rungs on Dec 4. To be re-run on Dec 8. |
+| Are player props "softer"? (the Props Scout) | Price Kalshi's prop ladders from the sportsbooks' prop lines, only near lines the books offer, grade from Kalshi's settlement | Built Dec 5. On the first real data (one NBA and one NFL game), the model tracked Kalshi within 1–2¢ inside the books' range, and found 0 picks after fees. Before the model's reach was limited, it "found" 11 picks that were all tail artifacts (section 3, round 5). Graded results on the Scoreboard as games finish. |
+| Matching players across venues | Code matching on normalized names, never a guess | 53 of 54 Kalshi players matched on the first pull. The one miss had no sportsbook line. Unmatched names are logged on every prop pull. |
 | Ask answers that invent a number | The SQL result is the only source. Code checks every number in the answer. | Working, after one fix. The first check dropped 16 of 60 good answers (false alarms on percents and totals). After the fix: 0 of 60, with SQL right on all 29 gold questions, 3 runs each (section 3, round 1). |
 | Ask being slow or hanging | Stream each step as it happens, cache repeats | One real model call took 55 s. Each call now has a 20 s timeout and is retried. About 6 s warm, up to about 28 s cold. |
 | Rewriting cards every 5 minutes as Kalshi prices move | Rewrite only after a newer sportsbook pull. The feed hides words written for another price. | Built and tested offline |

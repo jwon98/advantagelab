@@ -55,7 +55,8 @@ EXAMPLES = [
 
 PICKS = [("seq", "INTEGER"), ("logged_at", "TIMESTAMP"), ("scout", "VARCHAR"), ("league", "VARCHAR"),
          ("sport", "VARCHAR"), ("game_date", "DATE"), ("commence_time", "TIMESTAMP"), ("home_team", "VARCHAR"),
-         ("away_team", "VARCHAR"), ("market", "VARCHAR"), ("bet", "VARCHAR"), ("venue", "VARCHAR"),
+         ("away_team", "VARCHAR"), ("market", "VARCHAR"), ("bet", "VARCHAR"), ("player", "VARCHAR"),
+         ("venue", "VARCHAR"),
          ("price_american", "INTEGER"), ("fair_prob", "DOUBLE"), ("ev_per_100", "DOUBLE"), ("stake", "DOUBLE"),
          ("status", "VARCHAR"), ("result", "VARCHAR"), ("return_per_100", "DOUBLE"), ("profit", "DOUBLE"),
          ("clv_per_100", "DOUBLE")]
@@ -85,13 +86,17 @@ TEAM_GAMES = stats.COLUMNS + [("league", "VARCHAR")]
 
 SCHEMA_DOC = """All money is per $100 bet unless the column says otherwise. league is 'NBA' or 'NFL'.
 sport is 'basketball_nba' or 'americanfootball_nfl'. market is 'h2h' (moneyline, who wins), 'spreads' or
-'totals'. result is 'win', 'loss', 'push' or 'void' (NULL while the game hasn't finished). Times are UTC
+'totals', or for player props (picks only) a stat such as 'player_points', 'player_rebounds', 'player_assists',
+'player_rush_yds' or 'player_reception_yds' (player props: market LIKE 'player_%').
+result is 'win', 'loss', 'push' or 'void' (NULL while the game hasn't finished). Times are UTC
 TIMESTAMPs. game_date is the game's day in US Eastern time.
 
 Table picks: every agent pick in the ledger, logged before its game started, with its latest grade.
   seq, logged_at, scout ('price' = outlier prices across sportsbooks, 'market' = Kalshi ladder lines /
-  longshot bias, 'logic' = linked Kalshi markets, 'forecaster' = a language model's own forecast), league, sport, game_date, commence_time, home_team,
-  away_team, market, bet (plain words, e.g. 'Miami Heat -5.5'), venue (book key, 'kalshi' for Kalshi),
+  longshot bias, 'logic' = linked Kalshi markets, 'forecaster' = a language model's own forecast, 'props' =
+  player props on Kalshi priced from the sportsbooks' prop lines), league, sport, game_date, commence_time,
+  home_team, away_team, market, bet (plain words, e.g. 'Miami Heat -5.5' or 'Jayson Tatum 25+ points'),
+  player (player props only, else NULL), venue (book key, 'kalshi' for Kalshi),
   price_american, fair_prob (our fair chance 0-1), ev_per_100 (estimated edge at pick time), stake (paper
   dollars), status ('open' = not graded yet, 'graded', 'void'), result, return_per_100 (what $100 returned:
   +profit or -100), profit (on the paper stake), clv_per_100 (closing line value per $100, NULL if no

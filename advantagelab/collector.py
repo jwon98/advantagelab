@@ -15,6 +15,10 @@ Each run:
    One /odds call returns every upcoming game in the window, so a sport never needs two calls in one run.
 4. The budget guard: pick-window pulls stop when credits left would fall under ODDS_RESERVE or today's spend
    would pass ODDS_DAILY_CAP. Closing pulls matter most for grading, so they only stop under a small floor.
+5. Player props (paid, one call per game): a pick pull PROPS_PICK_MINUTES before each start, then the Props
+   Scout. A closing pull PROPS_CLOSE_MINUTES before the start only for games that got a prop pick. Props have
+   their own daily cap and stop at PROPS_RESERVE, so they never take credits from the game lines. Kalshi's
+   prop ladders (free) are snapshotted with the other Kalshi markets, for games today and tomorrow.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ from __future__ import annotations
 import argparse
 import logging
 import math
+import re
 import sys
 import time
 from dataclasses import dataclass, field
@@ -119,6 +124,94 @@ def plan_run(now: datetime, starts: dict[str, list[datetime]], state: dict, budg
     return pulls, skipped
 
 
+def plan_props(now: datetime, games: dict[str, list[dict]], state: dict) -> tuple[list[dict], list[dict]]:
+    """Which prop pulls (one paid call per game) are due now. `games`: sport → [{id, commence_time}].
+
+    pick:    the first run within PROPS_PICK_MINUTES of the start (once per game).
+    closing: the first run within PROPS_CLOSE_MINUTES of the start, only for games that got a prop pick.
+    The cost is counted as one credit per prop type (the most it can be: types with no data cost nothing).
+    """
+    if config.PROPS != "on":
+        return [], []
+    pulls, skipped = [], []
+    day = et_day(now)
+    remaining = (state.get("credits") or {}).get("remaining")
+    spent = (state.get("props_spent") or {}).get(day, 0)
+    seen = state.get("props") or {}
+    planned = 0
+    for sport, gs in games.items():
+        markets = list(config.PROP_MARKETS.get(sport) or [])
+        if not markets:
+            continue
+        for g in sorted(gs, key=lambda x: x["commence_time"]):
+            minutes = (_parse(g["commence_time"]) - now).total_seconds() / 60
+            st = seen.get(g["id"]) or {}
+            if minutes <= 0:
+                continue
+            if minutes <= config.PROPS_CLOSE_MINUTES:
+                if st.get("close_at") or not st.get("picks"):
+                    continue
+                stage = "closing"
+            elif minutes <= config.PROPS_PICK_MINUTES:
+                if st.get("pick_at"):
+                    continue
+                stage = "pick"
+            else:
+                continue
+            cost = len(markets)
+            item = {"sport": sport, "event_id": g["id"], "commence_time": g["commence_time"], "stage": stage,
+                    "markets": markets, "cost": cost}
+            left = None if remaining is None else remaining - planned - cost
+            if left is not None and left < config.PROPS_RESERVE:
+                skipped.append({**item, "why": f"credits left would fall under the props reserve ({config.PROPS_RESERVE})"})
+            elif spent + planned + cost > config.PROPS_DAILY_CAP:
+                skipped.append({**item, "why": f"today's prop spend would pass the props daily cap ({config.PROPS_DAILY_CAP})"})
+            else:
+                pulls.append(item)
+                planned += cost
+    return pulls, skipped
+
+
+def pull_props(api: odds_api.OddsAPI, state: dict, now: datetime, pulls: list[dict], budget: "Budget",
+               kalshi_open: list[dict], make_picks: bool = True) -> list[dict]:
+    """Make the due prop pulls, save them, then run the Props Scout once per sport on this run's pick pulls."""
+    out, pick_rows = [], {}
+    day = et_day(now)
+    for pull in pulls:
+        try:
+            payload = api.event_odds(pull["sport"], pull["event_id"], pull["markets"], budget.bookmakers)
+        except Exception as exc:  # noqa: BLE001
+            out.append({**pull, "done": False, "error": str(exc)})
+            log.warning("Prop pull for %s %s failed: %s", pull["sport"], pull["event_id"], exc)
+            continue
+        spent = api.credits.get("last")
+        spent = pull["cost"] if spent is None else spent
+        rows = odds_api.normalize_odds([payload] if payload else [], _iso(now), f"props_{pull['stage']}")
+        snapshots.save("odds_api", pull["sport"], f"props_{pull['stage']}_{pull['event_id']}", now, payload, rows)
+        st = state.setdefault("props", {}).setdefault(pull["event_id"], {"start": pull["commence_time"]})
+        st["pick_at" if pull["stage"] == "pick" else "close_at"] = _iso(now)
+        props_spent = state.setdefault("props_spent", {})
+        props_spent[day] = props_spent.get(day, 0) + spent
+        snapshots.save_state(state)            # paid for: never buy the same pull twice
+        game = f"{payload.get('away_team')} at {payload.get('home_team')}" if payload else pull["event_id"]
+        out.append({**pull, "done": True, "credits_spent": spent, "rows": len(rows), "game": game,
+                    "players": len({(r["market"], r["player"]) for r in rows if r.get("player")}),
+                    "books": sorted({r["book"] for r in rows})})
+        if pull["stage"] == "pick" and rows:
+            pick_rows.setdefault(pull["sport"], []).extend(rows)
+    for sport, rows in pick_rows.items():
+        if not make_picks:
+            continue
+        with tracing.span("pipeline.props", sport=sport, rows=len(rows)):
+            res = make_picks_safely(rows, now, sport, kalshi_open, props=True)
+        for e in res.get("logged", []):
+            st = state.setdefault("props", {}).get(e.get("event_id"))
+            if st is not None:
+                st["picks"] = st.get("picks", 0) + 1
+        out.append({"sport": sport, "stage": "scout", "done": True, "picks": res})
+    return out
+
+
 def mark_done(state: dict, pull: dict, now: datetime, spent: int) -> None:
     day = et_day(now)
     sport = pull["sport"]
@@ -141,18 +234,27 @@ def prune_state(state: dict, now: datetime) -> None:
     for sport, days in state.get("pick_done", {}).items():
         state["pick_done"][sport] = {d: v for d, v in days.items() if d in keep}
     state["spent"] = {d: v for d, v in state.get("spent", {}).items() if d >= min(keep)}
+    if "props_spent" in state:
+        state["props_spent"] = {d: v for d, v in state["props_spent"].items() if d >= min(keep)}
+    if "props" in state:
+        state["props"] = {eid: v for eid, v in state["props"].items() if _parse(v["start"]) > cutoff}
 
 
 # --- one run ------------------------------------------------------------------------------------------------
 
 def collect_kalshi(client: kalshi_src.Kalshi, state: dict, now: datetime, open_rows: list | None = None) -> dict:
     """Snapshot open (and hourly, settled) Kalshi markets. Open rows are also added to `open_rows`."""
+    from advantagelab import kalshi_venue
+
     at = _iso(now)
     summary = {}
     for sport, info in config.SPORTS.items():
-        for series in info["kalshi"]:
+        props = kalshi_venue.prop_series(sport) if config.PROPS == "on" else []
+        for series in info["kalshi"] + props:
             try:
                 events = client.open_events(series)
+                if series in props:          # prop ladders are big: only games today or tomorrow (US Eastern)
+                    events = [e for e in events if soon_event(e.get("event_ticker"), now)]
                 rows = kalshi_src.normalize_events(events, at, sport, series)
                 snapshots.save("kalshi", sport, f"{series}_open", now, events, rows)
                 if open_rows is not None:
@@ -166,7 +268,7 @@ def collect_kalshi(client: kalshi_src.Kalshi, state: dict, now: datetime, open_r
         since = int((now - timedelta(hours=48)).timestamp())
         ok = True
         for sport, info in config.SPORTS.items():
-            for series in info["kalshi"]:
+            for series in info["kalshi"] + kalshi_venue.prop_series(sport):
                 try:
                     markets = client.settled_markets(series, since)
                     rows = kalshi_src.normalize_markets(markets, at, sport, series)
@@ -177,7 +279,26 @@ def collect_kalshi(client: kalshi_src.Kalshi, state: dict, now: datetime, open_r
                     log.warning("Kalshi settled %s failed: %s", series, exc)
         if ok:
             state["kalshi_settled_at"] = at
+            summary["_settled_refreshed"] = True
     return summary
+
+
+_TICKER_DAY = re.compile(r"-(?P<yy>\d{2})(?P<mon>[A-Z]{3})(?P<dd>\d{2})")
+
+
+def soon_event(event_ticker: str | None, now: datetime) -> bool:
+    """A Kalshi event for a game today or tomorrow (US Eastern), from the date in its ticker."""
+    from advantagelab.kalshi_venue import MONTHS
+
+    m = _TICKER_DAY.search(event_ticker or "")
+    if not m or m["mon"] not in MONTHS:
+        return False
+    try:
+        day = datetime(2000 + int(m["yy"]), MONTHS[m["mon"]], int(m["dd"])).date()
+    except ValueError:
+        return False
+    today = now.astimezone(ET).date()
+    return today <= day <= today + timedelta(days=1)
 
 
 def refresh_events(api: odds_api.OddsAPI, state: dict, now: datetime) -> dict[str, list[datetime]]:
@@ -199,7 +320,9 @@ def refresh_events(api: odds_api.OddsAPI, state: dict, now: datetime) -> dict[st
                                 api.credits["last"])
                 snapshots.save("odds_api", sport, "events", now, events, [])
                 starts = [_parse(e["commence_time"]) for e in events if e.get("commence_time")]
-                cache[sport] = {"fetched_at": _iso(now), "starts": [_iso(t) for t in starts]}
+                cache[sport] = {"fetched_at": _iso(now), "starts": [_iso(t) for t in starts],
+                                "games": [{"id": e["id"], "commence_time": e["commence_time"]}
+                                          for e in events if e.get("id") and e.get("commence_time")]}
             except Exception as exc:  # noqa: BLE001
                 log.warning("Odds API events for %s failed: %s. Using the cached schedule.", sport, exc)
         out[sport] = starts
@@ -279,13 +402,13 @@ def collect_scores(api: odds_api.OddsAPI, state: dict, now: datetime) -> dict:
     return out
 
 
-def grade_safely(now: datetime, results: dict[str, dict]) -> dict:
-    """Run the referee on fresh results. A failure here never stops the collector."""
+def grade_safely(now: datetime, results: dict[str, dict], props_only: bool = False) -> dict:
+    """Run the referee on fresh results (props: on Kalshi's settlements). A failure never stops the collector."""
     out = {"summary": "", "graded": []}
     try:
         from advantagelab import referee
 
-        rep = referee.run(now, results=results)
+        rep = referee.run(now, results=results, which="props" if props_only else "all")
         out = {"summary": referee.summary(rep), "graded": rep["graded"]}
     except Exception as exc:  # noqa: BLE001
         log.exception("Grading failed")
@@ -293,13 +416,26 @@ def grade_safely(now: datetime, results: dict[str, dict]) -> dict:
     try:
         from advantagelab import mockbets
 
-        mb = mockbets.grade_open(now, results=results)
+        mb = mockbets.grade_open(now, results=results, which="props" if props_only else "all")
         out["mock_bets"] = mb
         out["summary"] += f"; mock bets: {mb['settled']} settled, {mb['voided']} voided, {mb['waiting']} waiting"
     except Exception as exc:  # noqa: BLE001
         log.exception("Settling mock bets failed")
         out["summary"] += f"; mock bets failed: {exc.__class__.__name__}"
     return out
+
+
+def grade_props(state: dict, now: datetime) -> dict | None:
+    """Grade prop picks and prop mock bets from Kalshi's settlements (refreshed hourly, free), while any
+    game with props started in the last 4 days."""
+    from advantagelab.referee import VOID_AFTER_HOURS
+
+    recent = [v for v in (state.get("props") or {}).values()
+              if timedelta(0) < now - _parse(v["start"]) <= timedelta(hours=VOID_AFTER_HOURS + 2)]
+    if not recent:
+        return None
+    rep = grade_safely(now, {}, props_only=True)
+    return rep if rep.get("graded") or "failed" in rep.get("summary", "") or rep.get("mock_bets", {}).get("settled") else None
 
 
 def refresh_baselines(state: dict, scores: dict, now: datetime, pulls: list[dict] | None = None) -> dict | None:
@@ -354,19 +490,27 @@ def write_cards(state: dict, now: datetime, changed: bool) -> dict | None:
     return rep
 
 
-def make_picks_safely(rows: list[dict], now: datetime, sport: str, kalshi_rows: list[dict] | None = None) -> dict:
+def make_picks_safely(rows: list[dict], now: datetime, sport: str, kalshi_rows: list[dict] | None = None,
+                      props: bool = False) -> dict:
     """Run scouts → Risk Manager → ledger on a fresh pull. A failure here never stops the collector."""
     try:
         from advantagelab import pipeline
+        from advantagelab.scouts import PROP_SCOUTS
 
-        rep = pipeline.process_pull(rows, now, sport, kalshi_rows=kalshi_rows)
+        rep = (pipeline.process_pull(rows, now, sport, kalshi_rows=kalshi_rows, scouts=PROP_SCOUTS, label="review_props")
+               if props else pipeline.process_pull(rows, now, sport, kalshi_rows=kalshi_rows))
         fc = (rep.get("scouts") or {}).get("forecaster") or {}
         forecasts = {k: fc.get(k) for k in ("forecasts_new", "forecasts_used", "tokens", "search_queries", "error")
                      if fc.get(k) is not None}
         if fc.get("failed"):
             forecasts["failed"] = fc["failed"]
-        return {"summary": pipeline.summary(rep), "logged": rep["logged"], "ledger": rep.get("ledger"),
-                "forecaster": forecasts}
+        out = {"summary": pipeline.summary(rep), "logged": rep["logged"], "ledger": rep.get("ledger"),
+               "forecaster": forecasts}
+        if props:
+            pr = (rep.get("scouts") or {}).get("props") or {}
+            out["matching"] = {k: pr.get(k) for k in ("players", "matched", "unmatched", "kalshi_rows", "error")
+                               if pr.get(k) is not None}
+        return out
     except Exception as exc:  # noqa: BLE001
         log.exception("Making picks failed for %s", sport)
         return {"summary": f"failed: {exc.__class__.__name__}: {exc}"[:300], "logged": []}
@@ -384,6 +528,7 @@ def run(dry_run: bool = False, now: datetime | None = None, api: odds_api.OddsAP
 
     kalshi_open: list[dict] = []
     report["kalshi"] = collect_kalshi(kalshi or kalshi_src.Kalshi(), state, now, kalshi_open)
+    settled_refreshed = report["kalshi"].pop("_settled_refreshed", False)
 
     api = api or odds_api.OddsAPI()
     starts = refresh_events(api, state, now)
@@ -422,9 +567,20 @@ def run(dry_run: bool = False, now: datetime | None = None, api: odds_api.OddsAP
             with tracing.span("pipeline", sport=pull["sport"], pull=pull["kind"], rows=len(rows), credits=spent):
                 done["picks"] = make_picks_safely(rows, now, pull["sport"], kalshi_open)
         report["pulls"].append(done)
+
+    games = {sport: (state.get("events", {}).get(sport) or {}).get("games", []) for sport in config.SPORTS}
+    prop_pulls, prop_skipped = plan_props(now, games, state)
+    report["props_skipped"] = prop_skipped
+    if dry_run:
+        report["props"] = [{**p, "done": False, "note": "dry run, not pulled"} for p in prop_pulls]
+    elif prop_pulls:
+        with tracing.span("props.pulls", calls=len(prop_pulls)):
+            report["props"] = pull_props(api, state, now, prop_pulls, budget, kalshi_open, make_picks)
     if not dry_run:
         with tracing.span("referee.scores_and_grades"):
             report["scores"] = collect_scores(api, state, now)
+            if settled_refreshed:
+                report["prop_grades"] = grade_props(state, now)
             report["baselines"] = refresh_baselines(state, report["scores"], now, report.get("pulls"))
         report["stats"] = refresh_stats(state, now)
         with tracing.span("cards.build"):
@@ -435,6 +591,7 @@ def run(dry_run: bool = False, now: datetime | None = None, api: odds_api.OddsAP
         state["credits"] = {**api.credits, "at": _iso(now)}
     report["credits"] = state.get("credits")
     report["spent_today"] = state.get("spent", {}).get(et_day(now), 0)
+    report["props_spent_today"] = (state.get("props_spent") or {}).get(et_day(now), 0)
     if not dry_run:
         prune_state(state, now)
         state["last_run"] = _iso(now)
@@ -479,6 +636,24 @@ def print_report(rep: dict) -> None:
                     print(f"    Ledger: {lg['entries']} entries, chain {'intact' if lg['ok'] else 'BROKEN'}")
         else:
             print(f"  Not pulled {p['sport']} ({p['kind']}): {p.get('error') or p.get('note')}")
+    for p in rep.get("props") or []:
+        if p.get("stage") == "scout":
+            pk = p["picks"]
+            print(f"  Props scout {p['sport']}: {pk['summary']}; players matched to Kalshi: {pk.get('matching')}")
+            for e in pk.get("logged", []):
+                print(f"      #{e['seq']} {e['bet']} at {e['venue']} {e['price_american']:+d}, "
+                      f"+${e['ev_per_100']:.2f} per $100 (hash {e['hash']})")
+        elif p.get("done"):
+            print(f"  Props {p['stage']} {p['game']}: {p['players']} player lines, {p['rows']} rows, "
+                  f"{p['credits_spent']} credits")
+        else:
+            print(f"  Props not pulled for {p['event_id']} ({p['stage']}): {p.get('error') or p.get('note')}")
+    for s in rep.get("props_skipped") or []:
+        print(f"  Props skipped {s['event_id']} ({s['stage']}): {s['why']}")
+    if rep.get("prop_grades"):
+        print(f"  Prop grades (Kalshi settlements): {rep['prop_grades']['summary']}")
+        for g in rep["prop_grades"]["graded"]:
+            print(f"      #{g['seq']} {g['bet']}: {g['result']}, ${g['profit']:+.2f}")
     for sport, sc in (rep.get("scores") or {}).items():
         if sport == "gave_up":
             print(f"  Scores: gave up on {sc['games']} games with no final score after {GIVE_UP_HOURS} h")
@@ -493,11 +668,11 @@ def print_report(rep: dict) -> None:
             print(f"  Scores {sport}: {sc.get('skipped') or sc.get('error')}")
     for s in rep.get("skipped", []):
         print(f"  Skipped {s['sport']} ({s['kind']}): {s['why']}")
-    if not rep.get("pulls") and not rep.get("skipped"):
+    if not rep.get("pulls") and not rep.get("skipped") and not rep.get("props"):
         print("  No paid pulls due.")
     c = rep.get("credits") or {}
     print(f"  Odds API credits: {c.get('remaining')} left, {c.get('used')} used this month, "
-          f"{rep.get('spent_today')} spent today")
+          f"{rep.get('spent_today')} spent today on game lines, {rep.get('props_spent_today', 0)} on props")
     if rep.get("stats"):
         print(f"  Results data for trends: {rep['stats']}")
     if rep.get("cards"):

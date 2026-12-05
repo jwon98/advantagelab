@@ -5,7 +5,7 @@ export function render(view) {
     <p class="lede">A team of agents looks for bets where the price looks wrong. A referee grades every pick after the game. It's paper betting only. Nothing here places a real bet.</p>
 
     <h2>1. Collect prices</h2>
-    <p>A scheduled job records prices from about ten sportsbooks at 11 am, 3 pm and 6 pm Eastern, and again just before each game. It records Kalshi prices every 5 minutes. Opening the app never fetches new prices. You see the newest recorded ones, with their age.</p>
+    <p>A scheduled job records prices from about ten sportsbooks at 11 am, 3 pm and 6 pm Eastern, and again just before each game. Player prop prices are recorded once per game, about 3 hours before the start. It records Kalshi prices every 5 minutes. Opening the app never fetches new prices. You see the newest recorded ones, with their age.</p>
 
     <h2>2. Find a fair chance</h2>
     <p>Every sportsbook builds a cut into its prices. For each book we remove that cut, then average the books. That average is the "fair chance". Pinnacle and the offshore books count here, because their prices are often the sharpest. Kalshi is never in the average.</p>
@@ -14,6 +14,7 @@ export function render(view) {
     <p>The price scout looks for one book whose price pays more than the fair chance says it should. This is the strongest idea in the research. A 10-year backtest of this rule found a small profit, and so did real bets, until the books limited the accounts (<a href="https://arxiv.org/pdf/1710.02824" target="_blank" rel="noopener">Kaunitz and others, 2017</a>).</p>
     <p>On Kalshi we add the exact trading fee to the price first. The fee is highest near 50¢. Research on Kalshi found that very cheap contracts lose most of the money put in, while contracts bought at 50¢ and up did slightly better than break-even (<a href="https://www.ucd.ie/economics/t4media/WP2025_19.pdf" target="_blank" rel="noopener">Bürgi, Deng and Whelan, 2025</a>).</p>
     <p>The market scout uses that. Kalshi lists a whole ladder of lines for each game, like "wins by over 1.5", "over 3.5" and so on. Sportsbooks only price the main line, so we estimate the rest with a simple model: the final margin is spread out around the books' main line in a bell curve. For the NFL we measured how wide that curve is from past games. For the NBA we use a typical value for now. The scout only buys the expensive side of a rung, never the cheap long shot.</p>
+    <p>The props scout does the same for players. Kalshi lists a ladder for each player, like "Jayson Tatum: 25+ points", "30+" and so on. The sportsbooks list an over/under for the same player, and one book lists a ladder of its own. From those lines we fit a bell curve for each player's stat and read off a fair chance for each Kalshi line. The curve only fills in between the lines the books offer. Far outside them a bell curve is a guess, because one long catch or a blowout can swing a stat. People often say props are priced less carefully than game lines. That's an untested claim, so the props scout is here to test it. Its picks are on Kalshi only, and Kalshi's own settlement grades them. Names are matched across Kalshi and the sportsbooks by code, and a name that doesn't match is skipped, never guessed.</p>
     <p>The logic scout looks for Kalshi prices that contradict each other. "Wins by over 5.5" can never be worth more than "wins by over 3.5", because the first can't happen without the second. If the prices say otherwise by more than the fees, buying both sides pays at least $1 for less than $1. A study found traders took about $40 million this way on Polymarket (<a href="https://arxiv.org/abs/2508.03474" target="_blank" rel="noopener">Saguillo and others, 2025</a>). Every 30 minutes it checks tens of thousands of linked pairs, including player props, NHL and college games. The first sweep, on Dec 4, found none after fees. The Scoreboard shows the running tally.</p>
     <p>The Forecaster is the one scout that asks a language model who wins. Code gives it a sheet of team stats, a web search adds injury news, and it never sees the odds. It writes down the home team's chance, the expected margin and total, and its reasons. Each forecast goes into the ledger before the game. Research found that the best models about tie the market at best, and lose close to the start, when markets react to news faster (<a href="https://arxiv.org/html/2510.17638v2" target="_blank" rel="noopener">Prophet Arena, 2025</a>). So we treat it as an experiment, ask it for a bigger edge than the other scouts, and grade every forecast against the market on the Scoreboard.</p>
 
@@ -25,7 +26,7 @@ export function render(view) {
       <li>The price is less than 30 minutes old, and the game is at least 30 minutes away.</li>
       <li>The bet isn't a long shot (fair chance at least 10%).</li>
       <li>It's at a US-regulated book or Kalshi, with enough Kalshi contracts on offer.</li>
-      <li>Only one line per Kalshi ladder, since the lines of one ladder rise and fall together.</li>
+      <li>Only one line per Kalshi ladder (one per game and bet type, or per player and stat), since the lines of one ladder rise and fall together.</li>
     </ul>
     <p>The suggested paper stake is a quarter of the Kelly stake, capped at 2% of a $1,000 paper bankroll.</p>
 
@@ -56,6 +57,7 @@ export function render(view) {
       <li>A week of picks is far too few to prove an edge. Expect wide error bars.</li>
       <li>Expected value assumes the fair chance is right. It's an estimate. For Kalshi's ladder lines it comes from a model, and for the NBA that model's width is a typical value, not yet measured on our own games.</li>
       <li>The Forecaster's web search may turn up an article that mentions the betting line, so it isn't strictly blind to the market.</li>
+      <li>Player prop fair chances come from a bell-curve model fitted to the sportsbooks' lines. Real stats have long tails, so the model is only used near the books' own lines.</li>
       <li>Books limit winning accounts. A paper edge may not be bettable in real life.</li>
     </ul>
 

@@ -14,9 +14,9 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from statistics import mean
 
-from advantagelab import config, kalshi_venue, ladder, oddsmath, snapshots
+from advantagelab import config, kalshi_venue, ladder, oddsmath, props, snapshots
 from advantagelab.candidates import bet_key as make_bet_key
-from advantagelab.candidates import describe_bet
+from advantagelab.candidates import describe_bet, is_prop
 from advantagelab.scouts.price import NOT_IN_CONSENSUS, group_lines
 from advantagelab.timeutil import minutes_between
 
@@ -28,13 +28,34 @@ def _days(now: datetime, back: int) -> list[str]:
     return [(now - timedelta(days=k)).strftime("%Y-%m-%d") for k in range(back + 1)]
 
 
-def latest_odds_rows(sport: str, now: datetime) -> list[dict]:
+def latest_odds_rows(sport: str, now: datetime, listing: dict[str, list[dict]] | None = None) -> list[dict]:
     """Rows of the newest Odds API pull (pick window or closing) for the sport, within 2 days."""
     for day in _days(now, 2):
-        files = snapshots.list_rows("odds_api", day, sport, "odds_")
+        files = [f for f in _listing(listing, day, sport) if f["label"].startswith("odds_")]
         if files:
             return snapshots.read_rows(files[-1]["rel"])
     return []
+
+
+def latest_prop_rows(sport: str, now: datetime, listing: dict[str, list[dict]] | None = None) -> list[dict]:
+    """Player prop rows: the newest prop pull of each game (one file per game and pull), within 2 days."""
+    newest: dict[str, dict] = {}
+    for day in reversed(_days(now, 2)):                 # oldest day first, so later files win
+        for f in _listing(listing, day, sport):
+            if f["label"].startswith("props_"):
+                newest[f["label"].rsplit("_", 1)[-1]] = f
+    rows = []
+    for f in newest.values():
+        rows += snapshots.read_rows(f["rel"])
+    return rows
+
+
+def _listing(listing: dict | None, day: str, sport: str) -> list[dict]:
+    if listing is None:
+        return snapshots.list_rows("odds_api", day, sport)
+    if (day, sport) not in listing:
+        listing[(day, sport)] = snapshots.list_rows("odds_api", day, sport)
+    return listing[(day, sport)]
 
 
 def latest_kalshi_rows(sport: str, now: datetime) -> list[dict]:
@@ -60,7 +81,7 @@ class QuoteBook:
         self.by_bet: dict[str, dict[str, dict]] = defaultdict(dict)
         self.fair: dict[str, float] = {}
         for r in rows:
-            self.by_bet[make_bet_key(r["event_id"], r["market"], r["side"], r.get("point"))][r["book"]] = r
+            self.by_bet[make_bet_key(r["event_id"], r["market"], r["side"], r.get("point"), r.get("player"))][r["book"]] = r
         for (_event, _market, _line), books in group_lines(rows).items():
             no_vig = {}
             for book, sides in books.items():
@@ -81,6 +102,11 @@ class QuoteBook:
             self.fair[key] = p
             self.fair_source[key] = "model"
             self.model_note[key] = ladder.describe(center)
+        # Player props: exact-line consensus where 3+ books offer the line, else the props model.
+        for key, info in props.fairs([r for r in rows if is_prop(r.get("market"))]).items():
+            self.fair[key] = info["fair"]
+            self.fair_source[key] = info["source"]
+            self.model_note[key] = info["note"]
 
     def quote(self, bet_key: str, venue: str, now: datetime | None = None) -> dict | None:
         r = self.by_bet.get(bet_key, {}).get(venue)
@@ -91,7 +117,10 @@ class QuoteBook:
             "bet_key": bet_key, "venue": venue, "venue_name": config.BOOK_NAMES.get(venue, venue),
             "sport": r["sport"], "event_id": r["event_id"], "commence_time": r["commence_time"],
             "home_team": r["home_team"], "away_team": r["away_team"], "market": r["market"],
-            "side": r["side"], "point": r.get("point"), "bet": describe_bet(r["market"], r["side"], r.get("point")),
+            "side": r["side"], "point": r.get("point"), "player": r.get("player"),
+            "bet": describe_bet(r["market"], r["side"], r.get("point"), r.get("player")),
+            "settle_ticker": (((self.by_bet[bet_key].get("kalshi") or {}).get("venue_ref") or {}).get("ticker")
+                              if is_prop(r["market"]) else None),
             "price_decimal": r["price_decimal"], "price_american": int(r["price_american"]),
             "priced_at": r["ts"], "age_minutes": round(minutes_between(r["ts"], now or self.now), 1),
             "fair_prob": fair, "ev_per_100": oddsmath.ev_per_100(fair, r["price_decimal"]) if fair else None,
@@ -110,9 +139,12 @@ class QuoteBook:
 def build(now: datetime) -> QuoteBook:
     rows = []
     for sport in config.SPORTS:
-        odds = latest_odds_rows(sport, now)
+        listing: dict = {}
+        odds = latest_odds_rows(sport, now, listing)
+        prop = latest_prop_rows(sport, now, listing)
         kalshi = latest_kalshi_rows(sport, now)
         rows += odds + kalshi_venue.venue_rows(odds, kalshi)
+        rows += prop + kalshi_venue.prop_rows(prop, kalshi)[0]
     return QuoteBook(rows, now)
 
 

@@ -20,11 +20,13 @@ log = logging.getLogger("advantagelab.pipeline")
 
 
 def process_pull(odds_rows: list[dict], now: datetime, sport: str, ledger: Ledger | None = None,
-                 limits: risk.Limits | None = None, save: bool = True, kalshi_rows: list[dict] | None = None) -> dict:
+                 limits: risk.Limits | None = None, save: bool = True, kalshi_rows: list[dict] | None = None,
+                 scouts: dict | None = None, label: str = "review") -> dict:
+    """`scouts`: which scouts to run (default: the game-line scouts; prop pulls pass PROP_SCOUTS)."""
     ledger = ledger or Ledger()
     kalshi_rows = [r for r in (kalshi_rows or []) if r.get("sport") == sport]
     candidates, scout_report = run_all(ScoutInput(now=now, odds_rows=odds_rows, kalshi_rows=kalshi_rows,
-                                                  ledger=ledger, allow_llm=save))
+                                                  ledger=ledger, allow_llm=save), scouts)
     if save and "logic" in scout_report and "error" not in scout_report["logic"]:
         try:
             scout_report["logic"]["recorded"] = logicwatch.record(scout_report["logic"], "pick pull", now, ledger)
@@ -42,7 +44,7 @@ def process_pull(odds_rows: list[dict], now: datetime, sport: str, ledger: Ledge
             continue
         try:
             entry = ledger.append_pick(pick, now)
-            logged.append({"seq": entry["seq"], "bet": pick["bet"], "venue": pick["venue"],
+            logged.append({"seq": entry["seq"], "bet": pick["bet"], "venue": pick["venue"], "event_id": pick["event_id"],
                            "price_american": pick["price_american"], "ev_per_100": pick["ev_per_100"],
                            "hash": entry["hash"][:12]})
         except LedgerError as exc:
@@ -63,7 +65,7 @@ def process_pull(odds_rows: list[dict], now: datetime, sport: str, ledger: Ledge
                         "sport": p["sport"], "event_id": p["event_id"], "bet": p["bet"], "venue": p["venue"],
                         "price_american": p["price_american"], "edge": p["edge"], "fair_prob": p["fair_prob"],
                         "rules_failed": [], "reasons": [], "outcome": "pick"} for p in reviewed.picks])
-            snapshots.save("pipeline", sport, "review", now, report, rows)
+            snapshots.save("pipeline", sport, label, now, report, rows)
         except Exception as exc:  # noqa: BLE001
             log.warning("Could not save the pipeline report: %s", exc)
     return report

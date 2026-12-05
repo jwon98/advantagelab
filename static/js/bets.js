@@ -18,11 +18,12 @@ function openHtml(b) {
 }
 
 function settledHtml(b) {
-  const score = b.home_score != null ? ` · final ${esc(b.away_team)} ${b.away_score}, ${esc(b.home_team)} ${b.home_score}` : "";
+  const score = b.home_score != null ? ` · final ${esc(b.away_team)} ${b.away_score}, ${esc(b.home_team)} ${b.home_score}`
+    : String(b.market || "").startsWith("player_") && b.status === "settled" ? " · settled by Kalshi" : "";
   return `<div class="item">
     <div class="top"><div class="title">${esc(b.bet)}</div><span class="pill ${b.result}">${RESULT[b.result] || esc(b.result)}</span></div>
     <div class="sub">${esc(b.away_team)} at ${esc(b.home_team)}${score}</div>
-    <div class="sub">${money(b.stake)} at ${american(b.price_american)}: <b class="${evClass(b.profit)}">${money(b.profit, { sign: true })}</b>${b.result === "void" ? ". No final score was found, so the bet was voided." : ""}</div>
+    <div class="sub">${money(b.stake)} at ${american(b.price_american)}: <b class="${evClass(b.profit)}">${money(b.profit, { sign: true })}</b>${b.result === "void" ? `. ${esc(b.note || "No final score was found, so the bet was voided.")}` : ""}</div>
   </div>`;
 }
 

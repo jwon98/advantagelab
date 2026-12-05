@@ -4,6 +4,8 @@ Costs, from the v4 docs (checked Dec 3, 2026):
 - /sports and /events are free.
 - /odds costs markets × regions credits. Up to 10 bookmakers count as one region.
   A call that returns no events costs nothing.
+- /events/{id}/odds (player props, one game per call) costs the number of markets that came back × regions.
+  Markets with no data cost nothing.
 Every call records the credit headers (x-requests-remaining / -used / -last) so the collector can
 log them and enforce its budget.
 
@@ -100,6 +102,12 @@ class OddsAPI:
             params["bookmakers"] = ",".join(bookmakers or config.ODDS_BOOKMAKERS)
         return self._get(f"/sports/{sport}/odds", params)
 
+    def event_odds(self, sport: str, event_id: str, markets: list[str], bookmakers: list[str] | None = None) -> dict:
+        """One game's odds for any markets (player props). Paid: markets returned × regions."""
+        return self._get(f"/sports/{sport}/events/{event_id}/odds", {
+            "markets": ",".join(markets), "oddsFormat": "decimal", "dateFormat": "iso",
+            "bookmakers": ",".join(bookmakers or config.ODDS_BOOKMAKERS)})
+
     def scores(self, sport: str, days_from: int = 1, event_ids: list[str] | None = None) -> list[dict]:
         """Live, upcoming and finished games (up to 3 days back) with scores.
 
@@ -134,7 +142,8 @@ def normalize_scores(payload: list[dict], collected_at: str) -> list[dict]:
 
 
 def normalize_odds(payload: list[dict], collected_at: str, pull: str) -> list[dict]:
-    """One row per (game, book, market, outcome). Prices are decimal odds as the API sent them."""
+    """One row per (game, book, market, outcome). Prices are decimal odds as the API sent them.
+    Player props carry the player's name (the API's "description"); other rows have player None."""
     from advantagelab.oddsmath import decimal_to_american
 
     rows = []
@@ -152,7 +161,7 @@ def normalize_odds(payload: list[dict], collected_at: str, pull: str) -> list[di
                         "home_team": ev.get("home_team"), "away_team": ev.get("away_team"),
                         "book": bk.get("key"), "book_last_update": bk.get("last_update"),
                         "market": mk.get("key"), "market_last_update": mk.get("last_update"),
-                        "side": oc.get("name"), "point": oc.get("point"),
+                        "side": oc.get("name"), "point": oc.get("point"), "player": oc.get("description"),
                         "price_decimal": float(price),
                         "price_american": round(decimal_to_american(float(price))),
                     })

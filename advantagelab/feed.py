@@ -20,13 +20,20 @@ from datetime import datetime, timedelta
 
 from advantagelab import config, oddsmath, snapshots
 from advantagelab.candidates import bet_key as make_bet_key
+from advantagelab.candidates import is_prop
 from advantagelab.ledger import Ledger
 from advantagelab.quotes import QuoteBook
 from advantagelab.scouts.price import NOT_IN_CONSENSUS, group_lines
 from advantagelab.timeutil import parse
 
 CACHE_SECONDS = 60
-SCOUT_TAGS = {"price": "Outlier price", "market": "Longshot bias", "logic": "Linked markets", "forecaster": "Model"}
+SCOUT_TAGS = {"price": "Outlier price", "market": "Longshot bias", "logic": "Linked markets", "forecaster": "Model",
+              "props": "Player prop"}
+
+
+def bet_type(market: str) -> str:
+    """The feed's bet-type filter: player props share one switch."""
+    return "props" if is_prop(market) else market
 
 
 def league(sport: str) -> str:
@@ -40,7 +47,8 @@ def _card_base(q: dict, user_books: list[str], book: QuoteBook, now: datetime) -
     return {
         "sport": q["sport"], "league": league(q["sport"]), "event_id": q["event_id"],
         "home_team": q["home_team"], "away_team": q["away_team"], "commence_time": q["commence_time"],
-        "market": q["market"], "side": q["side"], "point": q["point"], "bet": q["bet"], "bet_key": q["bet_key"],
+        "market": q["market"], "side": q["side"], "point": q["point"], "player": q.get("player"),
+        "settle_ticker": q.get("settle_ticker"), "bet": q["bet"], "bet_key": q["bet_key"],
         "venue": q["venue"], "venue_name": q["venue_name"], "venue_ref": q.get("venue_ref"),
         "price_decimal": d, "price_american": q["price_american"], "priced_at": q["priced_at"],
         "age_minutes": q["age_minutes"], "fair_prob": fair, "market_fair_prob": fair, "implied_prob": 1 / d,
@@ -55,7 +63,8 @@ def edge_cards(book: QuoteBook, picks: list[dict], settings: dict, now: datetime
     cards = []
     for e in picks:
         p = e["body"]
-        if parse(p["commence_time"]) <= now or p["sport"] not in settings["sports"] or p["market"] not in settings["markets"]:
+        if (parse(p["commence_time"]) <= now or p["sport"] not in settings["sports"]
+                or bet_type(p["market"]) not in settings["markets"]):
             continue
         q = book.best(p["bet_key"], settings["books"], now)
         logged = {"seq": e["seq"], "logged_at": e["logged_at"], "venue": p["venue"],
@@ -254,8 +263,10 @@ def ledger_picks() -> list[dict]:
 
 
 
-def saved_status(swipes: list[dict], book: QuoteBook, settings: dict, now: datetime, results: dict) -> list[dict]:
-    """Saved cards with live status: price now, started, or the result at the saved price."""
+def saved_status(swipes: list[dict], book: QuoteBook, settings: dict, now: datetime, results: dict,
+                 settlements: dict | None = None) -> list[dict]:
+    """Saved cards with live status: price now, started, or the result at the saved price.
+    `settlements`: Kalshi ticker → settled row, for player props."""
     from advantagelab import referee
 
     out = []
@@ -274,6 +285,13 @@ def saved_status(swipes: list[dict], book: QuoteBook, settings: dict, now: datet
                                 f"at {config.BOOK_NAMES.get(c['venue'], c['venue'])}")
             elif not same:
                 item["note"] = "No longer offered at that book"
+        elif is_prop(c.get("market")):
+            res = referee.settle_prop(c, (settlements or {}).get(referee.prop_ticker(c)))
+            if res:
+                item.update(state="final", result=res, profit_per_100=round(
+                    {"win": 100 * (c["price_decimal"] - 1), "loss": -100.0, "void": 0.0}[res], 2))
+            else:
+                item.update(state="started", note="The game has started. The result shows once Kalshi settles it.")
         else:
             r = results.get(c["event_id"])
             if r and referee.is_final(r):

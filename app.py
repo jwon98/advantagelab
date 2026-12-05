@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 
 from advantagelab import (ask, cardbuilder, config, feed, logicwatch, mockbets, quotes, referee, scoreboard, snapshots,
                           stats, tracing, users)
+from advantagelab.candidates import is_prop
 from advantagelab.timeutil import parse
 from advantagelab.timeutil import now_utc
 
@@ -164,9 +165,13 @@ def saved(request: Request):
     started = [s["card"] for s in sw if s["action"] == "save" and parse(s["card"]["commence_time"]) <= now]
     results = {}
     window = [now - timedelta(days=4), now - timedelta(days=1)]     # score files from 4 days ago to today
+    settlements = {}
     for sport in sorted({c["sport"] for c in started}):
         results.update(feed.cached(f"results-{sport}", lambda sport=sport: referee.load_results(sport, window, now)))
-    return {"items": feed.saved_status(sw, quotes.current(now), settings, now, results)}
+    for sport in sorted({c["sport"] for c in started if is_prop(c.get("market"))}):
+        settlements.update(feed.cached(f"settled-{sport}",
+                                       lambda sport=sport: referee.load_prop_settlements(sport, window, now)))
+    return {"items": feed.saved_status(sw, quotes.current(now), settings, now, results, settlements)}
 
 
 # --- scoreboard -------------------------------------------------------------------------------------------------

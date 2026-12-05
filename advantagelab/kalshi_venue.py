@@ -14,6 +14,10 @@ Each contract becomes a sportsbook-style row (book "kalshi") the Price Scout und
 Buying NO is the same trade as selling YES, so NO's size on offer is the YES bid size.
 The price is what a taker pays: the ask, with Kalshi's fee included (per 100 contracts, rounded up to
 the cent), turned into decimal odds. The row keeps the exact contract so a card can say what to buy.
+
+Player props (prop_rows): "Chase Brown: 10+ receiving yards" has strike_type greater and floor_strike 9.5,
+so YES = Over 9.5 and NO = Under 9.5. The player is matched by name to the sportsbooks' player for the same
+game (advantagelab/props.py), so both venues share one bet key.
 """
 
 from __future__ import annotations
@@ -24,7 +28,8 @@ from collections import defaultdict
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from advantagelab import oddsmath
+from advantagelab import config, oddsmath, props
+from advantagelab.candidates import is_prop
 from advantagelab.timeutil import parse
 
 log = logging.getLogger("advantagelab.kalshi_venue")
@@ -178,6 +183,75 @@ def venue_rows(odds_rows: list[dict], kalshi_rows: list[dict]) -> list[dict]:
                     row["sport"] = sport
                 out += pair
     return out
+
+
+# Kalshi prop series → the Odds API market for the same stat.
+PROP_SERIES = {
+    "KXNBAPTS": "player_points", "KXNBAREB": "player_rebounds", "KXNBAAST": "player_assists",
+    "KXNBA3PT": "player_threes", "KXNBAPRA": "player_points_rebounds_assists",
+    "KXNFLRSHYDS": "player_rush_yds", "KXNFLRECYDS": "player_reception_yds", "KXNFLPASSYDS": "player_pass_yds",
+    "KXNFLREC": "player_receptions",
+}
+SERIES_OF_PROP = {m: s for s, m in PROP_SERIES.items()}
+
+
+def prop_series(sport: str) -> list[str]:
+    """The Kalshi series for the prop markets we pull for this sport."""
+    return [SERIES_OF_PROP[m] for m in config.PROP_MARKETS.get(sport, []) if m in SERIES_OF_PROP]
+
+
+def kalshi_player(row: dict) -> str:
+    """'Chase Brown: 10+ receiving yards' → 'Chase Brown'."""
+    return (row.get("title") or row.get("yes_sub_title") or "").split(":")[0].strip()
+
+
+def prop_rows(odds_rows: list[dict], kalshi_rows: list[dict]) -> tuple[list[dict], dict]:
+    """Kalshi prop rungs for games and players the sportsbooks also priced, as sportsbook-style rows.
+    Returns (rows, matching report: Kalshi players seen, matched, and the unmatched names)."""
+    out: list[dict] = []
+    report = {"players": 0, "matched": 0, "unmatched": []}
+    for sport in TEAMS:
+        krows = [r for r in kalshi_rows if r.get("sport") == sport and r.get("series") in PROP_SERIES
+                 and r.get("status") == "active" and r.get("strike_type") == "greater"
+                 and r.get("floor_strike") is not None]
+        books = [r for r in odds_rows if r.get("sport") == sport and is_prop(r.get("market")) and r.get("player")]
+        if not krows or not books:
+            continue
+        games = match_games(books, krows, sport)
+        names: dict[tuple, set[str]] = defaultdict(set)
+        for r in books:
+            names[(r["event_id"], r["market"])].add(r["player"])
+        matched: dict[tuple, str | None] = {}
+        for r in krows:
+            game = games.get((r.get("event_ticker") or "").split("-", 1)[-1])
+            if not game:
+                continue
+            market = PROP_SERIES[r["series"]]
+            if not names.get((game["event_id"], market)):
+                continue          # no sportsbook prices this stat for this game
+            kname = kalshi_player(r)
+            mkey = (game["event_id"], market, kname)
+            if mkey not in matched:
+                matched[mkey] = props.match_name(kname, names[(game["event_id"], market)])
+                report["players"] += 1
+                if matched[mkey]:
+                    report["matched"] += 1
+                else:
+                    report["unmatched"].append(f"{kname} ({market})")
+            player = matched[mkey]
+            if not player:
+                continue
+            x = float(r["floor_strike"])
+            tk = r["market_ticker"]
+            pair = [_price_row(game, market, "Over", x, r.get("yes_ask"), r.get("yes_ask_size"), r["ts"], tk, "yes", r.get("yes_bid")),
+                    _price_row(game, market, "Under", x, r.get("no_ask"), r.get("yes_bid_size"), r["ts"], tk, "no", r.get("no_bid"))]
+            for row in pair:
+                if row:
+                    row["sport"] = sport
+                    row["player"] = player
+                    row["venue_ref"]["kalshi_name"] = kname
+                    out.append(row)
+    return out, report
 
 
 def latest_by_market(kalshi_rows: list[dict]) -> list[dict]:

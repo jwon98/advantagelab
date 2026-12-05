@@ -28,7 +28,8 @@ function itemHtml(it, i) {
     const pill = `<span class="pill ${it.result}">${RESULT[it.result] || esc(it.result)}</span>`;
     return `<div class="item">
       <div class="top"><div class="title">${esc(c.bet)}</div>${pill}</div>
-      <div class="sub">${esc(c.away_team)} ${it.away_score} at ${esc(c.home_team)} ${it.home_score} · final</div>
+      <div class="sub">${it.home_score != null ? `${esc(c.away_team)} ${it.away_score} at ${esc(c.home_team)} ${it.home_score} · final`
+        : `${esc(c.away_team)} at ${esc(c.home_team)} · settled by Kalshi`}</div>
       <div class="sub">At the saved price (${esc(venue)} ${american(c.price_american)}), $100 would have
         ${it.profit_per_100 > 0 ? "made" : it.profit_per_100 < 0 ? "lost" : "returned"}
         <b class="${evClass(it.profit_per_100)}">${money(Math.abs(it.profit_per_100))}</b>.</div>

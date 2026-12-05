@@ -44,7 +44,8 @@ STRATEGIES = {
     "random": "Random side",
 }
 SCOUT_NAMES = {"price": "Price scout (outlier prices)", "market": "Market scout (longshot bias)",
-               "logic": "Logic scout (linked markets)", "forecaster": "Forecaster (model)"}
+               "logic": "Logic scout (linked markets)", "forecaster": "Forecaster (model)",
+               "props": "Props scout (player props)"}
 
 
 # --- small statistics ------------------------------------------------------------------------------------
@@ -265,7 +266,7 @@ def agent_items(entries: list[dict]) -> list[dict]:
         out.append({
             "seq": e["seq"], "logged_at": e["logged_at"], "hash": e["hash"][:12], "status": status,
             "scout": p["scout"], "sport": p["sport"], "market": p["market"], "bet": p["bet"],
-            "venue": p["venue"], "venue_name": config.BOOK_NAMES.get(p["venue"], p["venue"]),
+            "player": p.get("player"), "venue": p["venue"], "venue_name": config.BOOK_NAMES.get(p["venue"], p["venue"]),
             "price_american": p["price_american"], "price_decimal": p["price_decimal"],
             "commence_time": p["commence_time"], "home_team": p["home_team"], "away_team": p["away_team"],
             "ev_per_100": p["ev_per_100"], "fair_prob": p["fair_prob"], "stake": p["stake"],

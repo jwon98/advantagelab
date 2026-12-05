@@ -19,6 +19,7 @@ from pydantic import ValidationError
 from advantagelab import forecaster, kalshi_venue, tracing
 from advantagelab.candidates import Candidate
 from advantagelab.scouts import logic, market, price
+from advantagelab.scouts import props as props_scout
 
 log = logging.getLogger("advantagelab.scouts")
 
@@ -58,8 +59,18 @@ def _forecaster(inp: ScoutInput) -> dict:
     return forecaster.scout(inp.odds_rows + _kalshi(inp), inp.now, ledger=inp.ledger, allow_new=inp.allow_llm)
 
 
+def _props(inp: ScoutInput) -> dict:
+    # Player props: Kalshi's ladders matched by player name to the sportsbooks' prop lines.
+    venue, matching = kalshi_venue.prop_rows(inp.odds_rows, kalshi_venue.latest_by_market(inp.kalshi_rows))
+    return {"candidates": props_scout.scout(inp.odds_rows + venue), "kalshi_rows": len(venue),
+            "players": matching["players"], "matched": matching["matched"],
+            "unmatched": matching["unmatched"][:20]}
+
+
 SCOUTS: dict[str, Callable[[ScoutInput], list | dict]] = {"price": _price, "market": _market, "logic": _logic,
                                                           "forecaster": _forecaster}
+# Prop pulls (one game at a time, prop markets only) get their own scout.
+PROP_SCOUTS: dict[str, Callable[[ScoutInput], list | dict]] = {"props": _props}
 
 
 def run_all(inp: ScoutInput, scouts: dict[str, Callable[[ScoutInput], list]] | None = None
@@ -100,5 +111,5 @@ def run_all(inp: ScoutInput, scouts: dict[str, Callable[[ScoutInput], list]] | N
                     log.warning("Scout %s returned a malformed candidate: %s", name, str(exc)[:300])
             candidates.extend(good)
             report[name] = {"candidates": len(good), "malformed": bad, "seconds": round(seconds, 3), **extra}
-    log.info("Scouts: %s", {n: {k: v for k, v in r.items() if k not in ("findings", "stats", "failed")} for n, r in report.items()})
+    log.info("Scouts: %s", {n: {k: v for k, v in r.items() if k not in ("findings", "stats", "failed", "unmatched")} for n, r in report.items()})
     return candidates, report

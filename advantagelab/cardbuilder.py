@@ -619,13 +619,15 @@ def build_card(card: dict, event_cards: list[dict], book, store, db_for, now: da
 
 
 def targets(now: datetime) -> tuple[list[dict], object]:
-    """The cards to write: every agent pick and every best-price side, at all US books (default settings)."""
+    """The cards to write: every agent pick and every best-price side, at all US books (default settings).
+    Player props get no words: we have no player stats for a fact sheet, so their cards show the model only."""
     from advantagelab import feed, quotes, users
+    from advantagelab.candidates import is_prop
 
     book = quotes.build(now)
     settings = {**users.DEFAULT_SETTINGS}
     history = feed.load_history(now)
-    cards = feed.build(book, feed.ledger_picks(), settings, now, set(), history)
+    cards = [c for c in feed.build(book, feed.ledger_picks(), settings, now, set(), history) if not is_prop(c["market"])]
     cards.sort(key=lambda c: (c["kind"] != "edge", c["commence_time"]))
     return cards, book
 

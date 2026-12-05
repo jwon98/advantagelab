@@ -13,7 +13,8 @@ import threading
 from advantagelab import config
 from advantagelab.timeutil import iso
 
-MARKETS = ["h2h", "spreads", "totals"]
+MARKETS = ["h2h", "spreads", "totals", "props"]       # "props": every player prop type
+FIRST_MARKETS = ["h2h", "spreads", "totals"]          # what settings saved before props existed knew about
 DEFAULT_SETTINGS = {
     "books": list(config.BETTABLE_BOOKS),
     "sports": list(config.SPORTS),
@@ -50,6 +51,7 @@ def clean_settings(raw: dict) -> dict:
         if not markets:
             raise SettingsError("Pick at least one bet type.")
         out["markets"] = markets
+        out["markets_known"] = list(MARKETS)          # bet types added later start switched on
     if "min_edge" in raw:
         try:
             v = float(raw["min_edge"])
@@ -156,6 +158,11 @@ def get_settings(user: str, backend=None) -> dict:
     # a book or sport removed from config since the user saved it is dropped, never shown
     merged["books"] = [b for b in merged["books"] if b in config.BETTABLE_BOOKS] or list(config.BETTABLE_BOOKS)
     merged["sports"] = [s for s in merged["sports"] if s in config.SPORTS] or list(config.SPORTS)
+    # a bet type added after the user saved their choice starts switched on
+    known = stored.get("markets_known") or FIRST_MARKETS
+    merged["markets"] = ([m for m in merged["markets"] if m in MARKETS]
+                         + [m for m in MARKETS if m not in known and m not in merged["markets"]]) or list(MARKETS)
+    merged.pop("markets_known", None)
     return merged
 
 
@@ -170,7 +177,7 @@ def record_swipe(user: str, card: dict, action: str, now, backend=None) -> dict:
         raise SettingsError("A swipe is either save or pass.")
     keep = ("id", "kind", "sport", "event_id", "bet_key", "bet", "venue", "price_american", "price_decimal",
             "ev_per_100", "fair_prob", "commence_time", "home_team", "away_team", "market", "side", "point",
-            "pick_seq", "venue_name", "league")
+            "pick_seq", "venue_name", "league", "player", "settle_ticker", "venue_ref")
     doc = {"id": swipe_id(user, card["id"]), "user": user, "card_id": card["id"], "action": action,
            "at": iso(now), "card": {k: card.get(k) for k in keep}}
     (backend or default_backend()).put_swipe(doc)

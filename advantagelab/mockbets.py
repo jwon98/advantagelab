@@ -23,6 +23,7 @@ import uuid
 from datetime import datetime, timedelta
 
 from advantagelab import config, oddsmath, referee
+from advantagelab.candidates import is_prop
 from advantagelab.timeutil import iso, parse
 
 
@@ -153,6 +154,7 @@ def place(user: str, quote: dict | None, stake, seen_price_decimal: float, now: 
         "bet_key": quote["bet_key"], "sport": quote["sport"], "event_id": quote["event_id"],
         "commence_time": quote["commence_time"], "home_team": quote["home_team"], "away_team": quote["away_team"],
         "market": quote["market"], "side": quote["side"], "point": quote["point"], "bet": quote["bet"],
+        "player": quote.get("player"), "settle_ticker": quote.get("settle_ticker"),
         "venue": quote["venue"], "venue_name": quote.get("venue_name", quote["venue"]),
         "venue_ref": quote.get("venue_ref"),
         "price_decimal": d, "price_american": quote["price_american"],
@@ -207,19 +209,50 @@ def summary(bets: list[dict]) -> dict:
 
 # --- grading --------------------------------------------------------------------------------------------------
 
-def grade_open(now: datetime, results: dict[str, dict] | None = None, backend=None) -> dict:
-    """Settle every open mock bet whose game has a final score (all users)."""
+def grade_open(now: datetime, results: dict[str, dict] | None = None, backend=None, which: str = "all",
+               settlements: dict[str, dict] | None = None) -> dict:
+    """Settle every open mock bet whose game has a final score (player props: whose Kalshi contract has
+    settled), for all users. `which`: "all", "games" or "props"."""
     backend = backend or default_backend()
-    open_bets = [b for b in backend.open_bets() if parse(b["commence_time"]) <= now]
+    open_bets = [b for b in backend.open_bets() if parse(b["commence_time"]) <= now
+                 and (which == "all" or (which == "props") == is_prop(b.get("market")))]
     report = {"settled": 0, "voided": 0, "waiting": 0, "errors": []}
     if not open_bets:
         return report
+    games = [b for b in open_bets if not is_prop(b.get("market"))]
+    prop_bets = [b for b in open_bets if is_prop(b.get("market"))]
     if results is None:
         results = {}
-        for sport in {b["sport"] for b in open_bets}:
-            starts = [parse(b["commence_time"]) for b in open_bets if b["sport"] == sport]
+        for sport in {b["sport"] for b in games}:
+            starts = [parse(b["commence_time"]) for b in games if b["sport"] == sport]
             results.update(referee.load_results(sport, starts, now))
+    if settlements is None:
+        settlements = {}
+        for sport in {b["sport"] for b in prop_bets}:
+            starts = [parse(b["commence_time"]) for b in prop_bets if b["sport"] == sport]
+            settlements.update(referee.load_prop_settlements(sport, starts, now))
     for b in open_bets:
+        if is_prop(b.get("market")):
+            try:
+                res = referee.settle_prop(b, settlements.get(referee.prop_ticker(b)))
+                if res:
+                    won = {"win": True, "loss": False}.get(res)
+                    update = {"status": "settled", "result": res, "settled_at": iso(now),
+                              "profit": 0.0 if res == "void" else round(oddsmath.profit(b["stake"], b["price_decimal"], won), 2)}
+                    if res == "void":
+                        update["note"] = "Kalshi settled this contract without a yes or no, so the bet was voided."
+                    backend.update(b["id"], update)
+                    report["voided" if res == "void" else "settled"] += 1
+                elif now - parse(b["commence_time"]) > timedelta(hours=referee.VOID_AFTER_HOURS):
+                    backend.update(b["id"], {"status": "settled", "result": "void", "profit": 0.0, "settled_at": iso(now),
+                                             "note": "Kalshi hadn't settled this contract 4 days after the start"})
+                    report["voided"] += 1
+                else:
+                    report["waiting"] += 1
+            except Exception as exc:  # noqa: BLE001
+                log.exception("Settling mock bet %s failed", b["id"])
+                report["errors"].append({"id": b["id"], "error": f"{exc.__class__.__name__}: {exc}"[:200]})
+            continue
         result = results.get(b["event_id"])
         try:
             if result and referee.is_final(result):
