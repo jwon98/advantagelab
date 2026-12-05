@@ -14,6 +14,7 @@ dist/
 
 # Local data: snapshots live in Cloud Storage, the local copy is only a backup
 data/
+!evals/data/
 *.log
 .DS_Store
 

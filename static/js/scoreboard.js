@@ -118,7 +118,7 @@ function calibrationTable(cal) {
 function ledgerLine(l) {
   if (!l.entries) return `<div class="ledger-line"><span class="pill">Empty</span> The ledger has no entries yet.</div>`;
   return l.ok
-    ? `<div class="ledger-line"><span class="pill win" aria-hidden="true">✓ Intact</span><span><b>Ledger check passed.</b> ${l.entries} entries, ${l.picks} pick${l.picks === 1 ? "" : "s"} (${l.open} waiting for a result). Every fingerprint matches. Latest: <span class="num">${esc(l.head)}</span>
+    ? `<div class="ledger-line"><span class="pill win" aria-hidden="true">✓ Intact</span><span><b>Ledger check passed.</b> ${l.entries} ${l.entries === 1 ? "entry" : "entries"}, ${l.picks} pick${l.picks === 1 ? "" : "s"} (${l.open} waiting for a result). Every fingerprint matches. Latest: <span class="num">${esc(l.head)}</span>
        <button class="q" type="button" data-explain="ledger" aria-label="What is the ledger check?">?</button></span></div>`
     : `<div class="ledger-line bad"><span class="pill loss" aria-hidden="true">✕ Broken</span><span><b>Ledger check failed:</b> ${esc(l.problem)}.</span></div>`;
 }
@@ -127,7 +127,7 @@ function activityLine(a, first) {
   if (!a) return "";
   const rules = Object.entries(a.rejected_by_rule || {}).slice(0, 3).map(([k, n]) => `${RULES[k] || k} (${n})`).join(", ");
   const since = first ? new Date(first + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
-  return `<p class="small muted">Since ${esc(since)}: ${a.pick_pulls} scheduled price checks covering ${a.prices_checked.toLocaleString("en-US")} prices.
+  return `<p class="small muted">Since ${esc(since)}: ${a.pick_pulls} scheduled price check${a.pick_pulls === 1 ? "" : "s"} covering ${a.prices_checked.toLocaleString("en-US")} prices.
     The scouts flagged ${a.candidates} possible edge${a.candidates === 1 ? "" : "s"}, and ${a.passed} passed the risk rules.${rules ? ` Most common reasons for turning one down: ${esc(rules)}.` : ""}</p>`;
 }
 

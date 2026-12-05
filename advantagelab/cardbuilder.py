@@ -35,7 +35,7 @@ from advantagelab.timeutil import iso, parse
 
 log = logging.getLogger("advantagelab.cardbuilder")
 ET = ZoneInfo("America/New_York")
-CARD_VERSION = 1
+CARD_VERSION = 2                    # 2: trends must state the threshold they compare against (evals/judge_trends.py)
 CARD_MIN_LEAD_MINUTES = 15          # no rewrites for games about to start
 TEAM_NAMES = sorted(set(NBA_TEAMS.values()) | set(NFL_TEAMS.values()), key=len, reverse=True)
 NUMBER = re.compile(r"(?<![\w.])[-+−]?\$?\d+(?:,\d{3})*(?:\.\d+)?%?")
@@ -51,7 +51,7 @@ MARKET_WORDS = {"h2h": "moneyline (who wins)", "spreads": "point spread", "total
 def strip_team_names(text: str) -> str:
     for name in TEAM_NAMES:                      # "San Francisco 49ers" must not count as the number 49
         text = text.replace(name, " ")
-    return text
+    return re.sub(r"\b(?:49|76)ers\b", " ", text)   # nor the short "49ers" / "76ers"
 
 
 def numbers_in(text: str) -> list[tuple[float, int]]:
@@ -206,7 +206,11 @@ Rules:
 - Prefer trends that relate to the bet types on offer: winning, covering the spread, and game totals.
 - Describe the past only. No predictions: don't use will, should, expect, likely or due.
 - Plain words, sentence case, at most 25 words, no semicolons.
-- Use sport and season filters. A trend needs at least {min_n} games."""
+- Use sport and season filters. A trend needs at least {min_n} games.
+- If the query compares points or margin with a number (for example today's total or spread), also return
+  that number as a column named line and say it with {line}: "Games have gone under {line} total points in
+  {hits} of the Grizzlies' {n} games this season." Never write "the line", "the projected line", "this
+  number" or "the spread margin" in its place: past games had their own lines, so name the number."""
 
 
 def _trend_prompt(event: dict, cards: list[dict], season: int) -> str:
@@ -235,6 +239,14 @@ def fill(template: str, row: dict) -> str:
             return f"{v:g}" if v.is_integer() else f"{v:.1f}"
         return str(v)
     return PLACEHOLDER.sub(one, template)
+
+
+THRESHOLD = re.compile(r"\b(total_points|margin|points_for|points_against)\s*(?:>=|<=|<>|!=|>|<|=)\s*(-?\d+(?:\.\d+)?)", re.I)
+
+
+def thresholds(sql: str) -> list[float]:
+    """Numbers a query compares points or margins against ("total_points < 224.5" → 224.5)."""
+    return [float(m.group(2)) for m in THRESHOLD.finditer(sql or "")]
 
 
 def verify_trend(cand: dict, db, min_n: int) -> tuple[dict | None, str | None]:
@@ -271,6 +283,10 @@ def verify_trend(cand: dict, db, min_n: int) -> tuple[dict | None, str | None]:
     if second["rows"] != first["rows"] or second["columns"] != first["columns"]:
         return None, "re-running the query gave a different result"
     sentence = fill(template, row)
+    said = [v for v, _d in numbers_in(sentence)]
+    for value in thresholds(cand["sql"]):
+        if not any(abs(abs(value) - abs(v)) < 0.05 for v in said):
+            return None, f"the sentence doesn't state the threshold {value:g} the query compares against"
     score = abs(hits / n - 0.5) * math.sqrt(n) if hits is not None and n else 0.5
     return {"market": cand.get("market", "any"), "team": cand.get("team", ""), "sql": cand["sql"].strip(),
             "template": template, "sentence": sentence, "columns": first["columns"], "row": first["rows"][0],

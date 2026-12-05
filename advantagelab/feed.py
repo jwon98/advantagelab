@@ -71,11 +71,12 @@ def edge_cards(book: QuoteBook, picks: list[dict], settings: dict, now: datetime
         card["edge_gone"] = ev is None or ev / 100 < settings["min_edge"]
         if card["edge_gone"]:
             same = book.quote(p["bet_key"], p["venue"], now)
+            what = "Edge gone" if ev is None or ev <= 0 else "Edge now under your minimum"
             if same and same["price_american"] != p["price_american"]:
-                card["edge_note"] = (f"Edge gone: the line moved from {p['price_american']:+d} to "
+                card["edge_note"] = (f"{what}: the line moved from {p['price_american']:+d} to "
                                      f"{same['price_american']:+d} at {logged['venue_name']}")
             else:
-                card["edge_note"] = "Edge gone at your books: the best price there no longer clears your minimum"
+                card["edge_note"] = f"{what} at your books: the best price there no longer clears your minimum"
             card["stake"] = None
         else:
             card["stake"] = oddsmath.paper_stake(card["fair_prob"], card["price_decimal"], config.PAPER_BANKROLL,

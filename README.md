@@ -1,14 +1,113 @@
 # Advantage Lab
 
-A team of agents that looks for sports bets where one price looks wrong compared with the rest of the
-market, at sportsbooks and on Kalshi. It shows each one as a card in a swipe feed, and it grades every
-pick after the game against prices recorded before it started. **Paper bets only. 21+.** Nothing here
-places a real bet.
+Every AI picks service claims a high win rate, and none of them can prove it. Advantage Lab is a team of
+agents that looks for sports bets where one price looks wrong compared with the rest of the market, at
+sportsbooks and on Kalshi. It shows each one as a card in a swipe feed, explains it with checked
+numbers, and grades every pick after the game against prices recorded before it started.
+**Paper and mock bets only. 21+.** Nothing here places a real bet or links to a betting site.
 
-> Work in progress (Dec 4, 2026). What works so far: the price collector, the betting math, and the app
-> shell. The feed, saved bets, scoreboard and ask tabs are next. The design is in [DESIGN.md](DESIGN.md).
+**Deployed app: https://advantagelab-git-1083514079301.us-east1.run.app** (sign in with a Columbia
+account). The design doc, with the eval results and costs, is [DESIGN.md](DESIGN.md).
 
-Deployed app: https://advantagelab-git-1083514079301.us-east1.run.app (sign in with a Columbia account)
+How it works in one breath: a collector job records odds every 5 minutes. Three scouts (plain code) run
+in parallel on each new pull. A Risk Manager keeps only bets with a positive expected value after fees,
+and logs them in a hash-chained ledger. Language-model agents write each card (a Trend agent with SQL,
+an Advocate, a Skeptic and an Editor), and code checks every number they write. After the game a
+referee (code, not a model) grades every pick and compares it with simple baselines on the same games.
+
+## Three tasks for the grader
+
+The app is built for a phone but works on a desktop. The first page load after a quiet period can take
+10 to 20 seconds while the server starts. Each task takes about 2 minutes.
+
+### 1. Pick your sportsbooks, swipe, save, and see the live status
+
+1. Open the app. You land on **Feed**.
+2. Tap the sliders button at the top right (**Feed settings**). Under **Sportsbooks**, turn on exactly
+   two books, for example **DraftKings** and **FanDuel**. Tap **Save**.
+   - You should see: the feed reloads. Every card now shows a price at one of those two books
+     ("Knicks win, at FanDuel, +120").
+3. Scroll down through five cards (scroll, swipe up, or press ↓). On each card, read the big number:
+   the estimated value per $100 at the best of your books, the fair chance vs the chance the price
+   implies, and the "chance this loses".
+   - "Edge found" cards are the agents' picks. "Best price" cards cover every other upcoming game and
+     usually show a small negative value, which is the books' cut. That is the honest normal case.
+4. Save two cards: swipe a card to the right, or tap **Save** (or press →). Pass one card: swipe left,
+   tap **Pass**, or press ←. Tap **Undo** in the message at the bottom to take back the last swipe.
+5. Tap **Details** on any card to see the pros and cons, each with the facts it cites, and the stat
+   trend. Tap **How we got this** under a trend to see its SQL and the result row.
+6. Optional: tap **Mock bet**, pick an amount, and tap **Place mock bet**. It appears under **My bets**.
+7. Open the **Saved** tab.
+   - You should see: your two saved cards, each with a countdown to the start, the price you saved,
+     and "Best at your books now" with today's price and value. If the price moved, a note says so.
+     After the game, the card shows the final score and what $100 would have made or lost.
+
+Close the tab and open the app again: your books, saves and swipes are still there (they're stored per
+signed-in account).
+
+### 2. Check the agents' record on the Scoreboard
+
+1. Open the **Scoreboard** tab.
+   - You should see, from the top:
+     - **Ledger check passed**: the number of entries and picks, and that every fingerprint (hash)
+       matches. This re-checks the whole hash chain each time the page loads.
+     - **Return per $100 bet**: a chart with one row per scout (blue) next to the baselines on the same
+       games (gray): **Random side**, **Always the favorite**, **Best price card side**. The dot is the
+       average and the line is the 95% range. Under it, a plain verdict per row and a table with
+       picks, wins and losses, closing line value and how often the pick beat the closing price.
+     - **Is the fair chance right?**: a calibration plot and Brier score.
+     - **Logic scout**: how many Kalshi price pairs were checked for contradictions, how many crossed
+       before and after fees, and the closest one.
+     - **You**: your saves vs your passes, graded as $100 bets, and your mock bets.
+2. Tap **NBA** or **NFL** at the top to filter. Tap any **?** for a plain explanation.
+
+The sample is small (the forward test runs Dec 4 to 9), so expect wide ranges that cross zero. The page
+says so rather than claiming a result.
+
+### 3. Ask a question about the record in plain English
+
+1. Open the **Ask** tab. Tap the example **Which scout has the best average closing line value so far?**
+   (or type it and press **Ask**).
+   - You should see, within about 5 to 30 seconds: the steps appear as they happen (loading the
+     data, writing the query, the read-only check, rows returned, writing the answer). Then a short
+     answer with "✓ Every number above was checked against the query result.", a table, and a bar
+     chart when there are two or more scouts to compare. Tap **How we got this** to see the exact SQL, the rows, the time and the tokens used.
+   - If no picks have been graded yet, the answer says so plainly instead of making something up.
+2. Ask **How are my mock bets doing so far?** This reads only your own rows. Each question gets a fresh
+   database that holds only the signed-in person's bets and swipes.
+3. Ask **Who wins the Knicks game tonight?**
+   - You should see: a polite refusal and no SQL. The agent describes the past and doesn't predict games.
+
+## Concepts used, and where they live
+
+| Group | Concept | Where to see it | File |
+|---|---|---|---|
+| Multi-agent | Parallel fan-out | The Price, Market and Logic scouts run in parallel on each pull. Each card shows which scout found it ("Outlier price", "Longshot bias"). The collector logs each scout's candidates. | [advantagelab/scouts/\_\_init\_\_.py](advantagelab/scouts/__init__.py) |
+| Multi-agent | Generator/critic | The Advocate writes pros, the Skeptic writes cons and critiques the pros, and the Editor writes the card. Shown in a card's **Details**. | [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py) |
+| Tools and harnesses | Human-in-the-loop approval | Nothing is bet without the user: swipe to save or pass (with undo), and a mock bet needs a confirm step. If the price changed since the user saw it, they must confirm the new price. | [static/js/feed.js](static/js/feed.js), [static/js/mockbet.js](static/js/mockbet.js), [advantagelab/mockbets.py](advantagelab/mockbets.py) |
+| Tools and harnesses | Guardrails | The Risk Manager's rules (rejections are logged with reasons). No number on a card unless code verified it against the cited facts or a re-run query. Read-only SQL with no file or network access. Banned words ("lock", "guaranteed"). Paper bets only. | [advantagelab/risk.py](advantagelab/risk.py), [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py), [advantagelab/stats.py](advantagelab/stats.py) |
+| Memory and context | Memory across sessions | Your books, filters, saves, swipes and mock bets are kept per signed-in account (Identity-Aware Proxy email → Firestore). | [advantagelab/users.py](advantagelab/users.py) |
+| Text2SQL | Text2SQL with permissions on data access, and charts | The Ask tab. A fresh in-memory database per question holds the shared tables plus only your own `my_mock_bets` and `my_swipes`. The SQL, the result and a chart are shown. | [advantagelab/ask.py](advantagelab/ask.py), [static/js/ask.js](static/js/ask.js) |
+| Reasoning | Dynamic reasoning effort | Ask writes SQL at "low" reasoning, and a refused or failed query is retried once at "medium" (shown in the steps). Card writers run at "low", the Trend agent and the judge at "medium". | [advantagelab/ask.py](advantagelab/ask.py), [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py) |
+| Evaluation | Offline eval suite with a gold dataset, pass@k and pass^k | 29 gold questions with hand-written SQL, each run 3 times: pass@1, pass@3, pass^3. Exact gold tests for all the betting math. | [evals/ask_eval.py](evals/ask_eval.py), [evals/ask_gold.json](evals/ask_gold.json), [tests/test_oddsmath.py](tests/test_oddsmath.py) |
+| Evaluation | Model-as-a-judge with a rubric and golden examples | Does each trend sentence say what its SQL computed? The judge is calibrated on 12 labeled examples first. | [evals/judge_trends.py](evals/judge_trends.py) |
+| Evaluation | Online evals and a hill-climbing write-up | Every pick is graded live against baselines on the Scoreboard. Three before-and-after rounds are written up in DESIGN.md section 3. | [advantagelab/referee.py](advantagelab/referee.py), [advantagelab/scoreboard.py](advantagelab/scoreboard.py), [DESIGN.md](DESIGN.md) |
+
+Structured output (every model call returns JSON checked against a schema) is used throughout but isn't
+counted as a headline concept.
+
+## Evals
+
+The evals call real Gemini and read real data, so they need Google Cloud credentials. The offline tests
+don't. How to run each eval and what it measures: [evals/README.md](evals/README.md). Results from Dec 4
+(details and caveats in DESIGN.md section 3):
+
+| Eval | Result |
+|---|---|
+| Ask, 29 gold questions × 3 runs | pass@1 1.00, pass^3 1.00. 0 of 78 written answers dropped by the number check. |
+| Card faithfulness, 23 live cards | 1 point dropped before it was shown. 0 problems when everything shown was re-checked. |
+| Trend judge | Calibration 12 of 12. Current prompt: 10 of 11 trends faithful (was 11 of 14 before the fix). |
+| Ladder calibration | Waiting for settled games. To be re-run on Dec 8. |
 
 ## Run it locally
 
@@ -17,7 +116,7 @@ Needs [uv](https://docs.astral.sh/uv/) and Python 3.13.
 ```powershell
 uv sync
 Copy-Item .env.example .env     # then fill in ODDS_API_KEY and the other values
-uv run pytest -q                 # offline tests, no keys needed
+uv run pytest -q                 # 259 offline tests, no keys or network needed
 uv run app.py                    # http://localhost:8080
 ```
 
@@ -100,8 +199,11 @@ advantagelab/stats.py       results data for trends: the team_games table, read-
 advantagelab/llm.py         Gemini calls on Vertex AI: JSON with a schema, retries, a cap on parallel calls
 advantagelab/feed.py        feed cards ("Edge found" picks re-priced at your books, "Best price" cards), Saved status
 advantagelab/users.py       per-user settings (books, sports, bet types), swipes, saved cards (Firestore)
+advantagelab/ask.py         Ask tab: per-user read-only database, SQL writer, answer writer, number and chart checks
 static/                the web page: plain HTML, CSS and JavaScript modules, no build step
 static/js/feed.js      the swipe feed (scroll-snap reel, drag to save or pass, keys, undo)
+static/js/ask.js       the Ask tab (streamed steps, answer, chart, "How we got this")
+evals/                 evals that use real Gemini and real data, their gold sets and saved results
 scripts/               collector loop for a laptop, collector job update
 tests/                 offline tests (recorded API responses, no network)
 tests/test_browser.py  phone-size browser tests with Playwright (uses an installed Edge or Chrome, skipped if none)

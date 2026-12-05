@@ -1,0 +1,46 @@
+{
+ "date": "2026-12-04",
+ "cards": 23,
+ "by_kind": {
+  "best": 22,
+  "edge": 1
+ },
+ "points_shown": {
+  "pros": 50,
+  "cons": 64,
+  "summaries": 23
+ },
+ "points_dropped": {
+  "advocate": {
+   "number not in the cited facts": 1
+  }
+ },
+ "points_dropped_total": 1,
+ "editor_fallbacks": 0,
+ "recheck_problems": [],
+ "trends": {
+  "events": 4,
+  "verified": 14,
+  "dropped": {
+   "sample too small": 2
+  },
+  "dropped_total": 2,
+  "rerun_matched": {
+   "true": 14
+  }
+ },
+ "tokens_per_card_debate": {
+  "input": 2739,
+  "output": 716,
+  "thinking": 0
+ },
+ "tokens_per_game_trends": {
+  "input": 961,
+  "output": 525,
+  "thinking": 2541
+ },
+ "seconds_per_card": {
+  "median": 27.3,
+  "max": 45.2
+ }
+}

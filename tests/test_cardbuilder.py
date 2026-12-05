@@ -81,6 +81,24 @@ def test_verify_trend_fills_numbers_from_the_query_and_reruns_it():
     assert "sample too small" in why_of(sql=good["sql"] + " AND game_no <= 3", sentence="{hits} of {n} home games.")
 
 
+def test_a_trend_against_a_threshold_must_state_it():
+    """Found by the trend judge (evals/judge_trends.py): "under the projected line" hid that the query used
+    today's 224.5 for every past game. The number has to be in the sentence."""
+    db = stats.StatsDB(nba_games())
+    base = f"FROM team_games WHERE team = '{HOME}' AND season = 2026"
+    vague = {"sentence": "Heat games stayed under the projected line in {hits} of {n} games this season.",
+             "sql": f"SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE total_points < 224.5) AS hits {base}"}
+    assert "doesn't state the threshold 224.5" in cb.verify_trend(vague, db, 6)[1]
+    named = {"sentence": "Heat games stayed under {line} total points in {hits} of {n} games this season.",
+             "sql": f"SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE total_points < 224.5) AS hits, 224.5 AS line {base}"}
+    t, why = cb.verify_trend(named, db, 6)
+    assert why is None and "224.5 total points" in t["sentence"]
+    margin = {"sentence": "The Heat lost by {line} or fewer points in {hits} of {n} games this season.",
+              "sql": f"SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE margin >= -4) AS hits, 4 AS line {base}"}
+    assert cb.verify_trend(margin, db, 6)[1] is None                    # -4 is stated as "4 or fewer"
+    assert cb.thresholds("SELECT 1 FROM t WHERE total_points > 230 AND margin <= -3.5 AND season = 2026") == [230, -3.5]
+
+
 # --- the whole team ----------------------------------------------------------------------------------------
 
 def test_build_due_writes_checked_cards_with_trends(setup):

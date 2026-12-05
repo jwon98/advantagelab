@@ -1,0 +1,244 @@
+{
+ "note": "Trend agent output before the {line} prompt change (prompt v1), saved Dec 4 2026",
+ "games": {
+  "9a5909940102f54ed4492ad19236373b": {
+   "game": "Atlanta Hawks +1.5",
+   "sport": "basketball_nba",
+   "built_at": "2026-12-04T21:40:20Z",
+   "verified": [
+    {
+     "score": 0.9487,
+     "template": "Philadelphia has won {hits} of its {n} road games this season.",
+     "team": "Philadelphia 76ers",
+     "sql": "SELECT count(*) AS n, sum(CASE WHEN won = 1 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Philadelphia 76ers' AND is_home = false",
+     "row": [
+      10,
+      8
+     ],
+     "n": 10,
+     "market": "h2h",
+     "rerun_matched": true,
+     "hits": 8,
+     "columns": [
+      "n",
+      "hits"
+     ],
+     "sentence": "Philadelphia has won 8 of its 10 road games this season."
+    },
+    {
+     "score": 0.5,
+     "template": "The total has gone over the current line in {hits} of Atlanta's {n} home games this season.",
+     "team": "Atlanta Hawks",
+     "sql": "SELECT count(*) AS n, sum(CASE WHEN total_points > 226.5 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Atlanta Hawks' AND is_home = true",
+     "row": [
+      9,
+      6
+     ],
+     "n": 9,
+     "market": "totals",
+     "rerun_matched": true,
+     "hits": 6,
+     "columns": [
+      "n",
+      "hits"
+     ],
+     "sentence": "The total has gone over the current line in 6 of Atlanta's 9 home games this season."
+    },
+    {
+     "score": 0.1667,
+     "template": "Atlanta has stayed within the current spread in {hits} of its {n} home games this season.",
+     "team": "Atlanta Hawks",
+     "sql": "SELECT count(*) AS n, sum(CASE WHEN margin >= -1 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Atlanta Hawks' AND is_home = true",
+     "row": [
+      9,
+      5
+     ],
+     "n": 9,
+     "market": "spreads",
+     "rerun_matched": true,
+     "hits": 5,
+     "columns": [
+      "n",
+      "hits"
+     ],
+     "sentence": "Atlanta has stayed within the current spread in 5 of its 9 home games this season."
+    }
+   ],
+   "dropped": [
+    {
+     "why": "sample too small (n = 4, need 6)",
+     "sentence": "Atlanta and Philadelphia have combined for more than the current total in {hits} of their past {n} matchups.",
+     "sql": "SELECT count(*) AS n, sum(CASE WHEN total_points > 226.5 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season >= 2024 AND team = 'Atlanta Hawks' AND opponent = 'Philadelphia 76ers'"
+    }
+   ]
+  },
+  "efc7c7c4a8de1f77ebb8ecd5d7282038": {
+   "game": "Dallas Mavericks +8.5",
+   "sport": "basketball_nba",
+   "built_at": "2026-12-04T21:40:20Z",
+   "verified": [
+    {
+     "score": 1.2247,
+     "template": "The Mavericks have won outright in {hits} of their last {n} meetings with the Spurs.",
+     "team": "Dallas Mavericks",
+     "sql": "SELECT COUNT(*) AS n, COUNT(CASE WHEN won = 1 THEN 1 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season >= 2024 AND team = 'Dallas Mavericks' AND opponent = 'San Antonio Spurs'",
+     "row": [
+      6,
+      0
+     ],
+     "n": 6,
+     "market": "h2h",
+     "rerun_matched": true,
+     "hits": 0,
+     "columns": [
+      "n",
+      "hits"
+     ],
+     "sentence": "The Mavericks have won outright in 0 of their last 6 meetings with the Spurs."
+    },
+    {
+     "score": 1.1094,
+     "template": "The Mavericks have stayed within the spread margin in {hits} of their {n} home games since last season.",
+     "team": "Dallas Mavericks",
+     "sql": "SELECT COUNT(*) AS n, COUNT(CASE WHEN margin >= -8 THEN 1 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season >= 2025 AND team = 'Dallas Mavericks' AND is_home = TRUE",
+     "row": [
+      52,
+      34
+     ],
+     "n": 52,
+     "market": "spreads",
+     "rerun_matched": true,
+     "hits": 34,
+     "columns": [
+      "n",
+      "hits"
+     ],
+     "sentence": "The Mavericks have stayed within the spread margin in 34 of their 52 home games since last season."
+    },
+    {
+     "score": 0.9487,
+     "template": "The Spurs have won in {hits} of their {n} road games this season.",
+     "team": "San Antonio Spurs",
+     "sql": "SELECT COUNT(*) AS n, COUNT(CASE WHEN won = 1 THEN 1 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'San Antonio Spurs' AND is_home = FALSE",
+     "row": [
+      10,
+      8
+     ],
+     "n": 10,
+     "market": "h2h",
+     "rerun_matched": true,
+     "hits": 8,
+     "columns": [
+      "n",
+      "hits"
+     ],
+     "sentence": "The Spurs have won in 8 of their 10 road games this season."
+    },
+    {
+     "score": 0.4082,
+     "template": "Meetings between the Mavericks and Spurs have stayed under the total line in {hits} of their last {n} games.",
+     "team": "both",
+     "sql": "SELECT COUNT(*) AS n, COUNT(CASE WHEN total_points < 225 THEN 1 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season >= 2024 AND team = 'Dallas Mavericks' AND opponent = 'San Antonio Spurs'",
+     "row": [
+      6,
+      2
+     ],
+     "n": 6,
+     "market": "totals",
+     "rerun_matched": true,
+     "hits": 2,
+     "columns": [
+      "n",
+      "hits"
+     ],
+     "sentence": "Meetings between the Mavericks and Spurs have stayed under the total line in 2 of their last 6 games."
+    }
+   ],
+   "dropped": []
+  },
+  "660e53501179ad96e6e960f9b259529e": {
+   "game": "Boston Celtics -2.5",
+   "sport": "basketball_nba",
+   "built_at": "2026-12-04T21:40:20Z",
+   "verified": [
+    {
+     "score": 0.5455,
+     "template": "The game total has cleared this mark in {hits} of Detroit's {n} games this season.",
+     "team": "Detroit Pistons",
+     "sql": "SELECT count(*) AS n, count(*) FILTER (WHERE total_points > 207.5) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Detroit Pistons' AND game_date < '2026-12-05'",
+     "row": [
+      21,
+      13
+     ],
+     "n": 21,
+     "market": "totals",
+     "rerun_matched": true,
+     "hits": 13,
+     "columns": [
+      "n",
+      "hits"
+     ],
+     "sentence": "The game total has cleared this mark in 13 of Detroit's 21 games this season."
+    },
+    {
+     "score": 0.3162,
+     "template": "The Pistons have won {hits} of their {n} home games this season.",
+     "team": "Detroit Pistons",
+     "sql": "SELECT count(*) AS n, count(*) FILTER (WHERE won = 1) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Detroit Pistons' AND is_home AND game_date < '2026-12-05'",
+     "row": [
+      10,
+      6
+     ],
+     "n": 10,
+     "market": "h2h",
+     "rerun_matched": true,
+     "hits": 6,
+     "columns": [
+      "n",
+      "hits"
+     ],
+     "sentence": "The Pistons have won 6 of their 10 home games this season."
+    },
+    {
+     "score": 0.1387,
+     "template": "The total has gone over this number in {hits} of Boston's {n} road games this season.",
+     "team": "Boston Celtics",
+     "sql": "SELECT count(*) AS n, count(*) FILTER (WHERE total_points > 207.5) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Boston Celtics' AND NOT is_home AND game_date < '2026-12-05'",
+     "row": [
+      13,
+      6
+     ],
+     "n": 13,
+     "market": "totals",
+     "rerun_matched": true,
+     "hits": 6,
+     "columns": [
+      "n",
+      "hits"
+     ],
+     "sentence": "The total has gone over this number in 6 of Boston's 13 road games this season."
+    },
+    {
+     "score": 0.1387,
+     "template": "Boston has won by enough to cover this spread in {hits} of its {n} road games this season.",
+     "team": "Boston Celtics",
+     "sql": "SELECT count(*) AS n, count(*) FILTER (WHERE margin > 2.5) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Boston Celtics' AND NOT is_home AND game_date < '2026-12-05'",
+     "row": [
+      13,
+      7
+     ],
+     "n": 13,
+     "market": "spreads",
+     "rerun_matched": true,
+     "hits": 7,
+     "columns": [
+      "n",
+      "hits"
+     ],
+     "sentence": "Boston has won by enough to cover this spread in 7 of its 13 road games this season."
+    }
+   ],
+   "dropped": []
+  }
+ }
+}

@@ -219,18 +219,27 @@ def check_sql(sql: str) -> str:
     return q
 
 
+def load_table(con, name: str, columns: list[tuple[str, str]], rows: list[dict]) -> int:
+    """Create `name` and fill it column by column (one statement: ~40x faster than a row-by-row executemany)."""
+    con.execute(f"CREATE TABLE {name} ({', '.join(f'{n} {t}' for n, t in columns)})")
+    if rows:
+        cols = ", ".join(f"UNNEST($p{i})::{t}" for i, (_n, t) in enumerate(columns))
+        con.execute(f"INSERT INTO {name} SELECT {cols}",
+                    {f"p{i}": [r.get(n) for r in rows] for i, (n, _t) in enumerate(columns)})
+    return len(rows)
+
+
+def connect():
+    """An in-memory DuckDB that can't read files or the network."""
+    return duckdb.connect(":memory:", config={"enable_external_access": False})
+
+
 class StatsDB:
     """An in-memory DuckDB with team_games, no file or network access, and a time limit per query."""
 
     def __init__(self, games: list[dict]):
-        self.con = duckdb.connect(":memory:", config={"enable_external_access": False})
-        cols = ", ".join(f"{n} {t}" for n, t in COLUMNS)
-        self.con.execute(f"CREATE TABLE team_games ({cols})")
-        rows = team_rows(games)
-        if rows:
-            self.con.executemany(f"INSERT INTO team_games VALUES ({', '.join('?' for _ in COLUMNS)})",
-                                 [[r.get(n) for n, _ in COLUMNS] for r in rows])
-        self.rows = len(rows)
+        self.con = connect()
+        self.rows = load_table(self.con, "team_games", COLUMNS, team_rows(games))
 
     @classmethod
     def from_saved(cls, sports: list[str] | str | None = None) -> "StatsDB":
@@ -243,22 +252,27 @@ class StatsDB:
 
     def query(self, sql: str, max_rows: int = MAX_ROWS) -> dict:
         """Run a checked query on its own cursor. {columns, rows (list of lists), truncated}."""
-        q = check_sql(sql)
-        cur = self.con.cursor()
-        timer = threading.Timer(QUERY_TIMEOUT_SECONDS, cur.interrupt)
-        timer.start()
-        try:
-            res = cur.execute(f"SELECT * FROM ({q}) AS q LIMIT {max_rows + 1}")
-            columns = [d[0] for d in res.description]
-            rows = [[_plain(v) for v in row] for row in res.fetchall()]
-        except duckdb.InterruptException:
-            raise SQLRefused(f"the query took longer than {QUERY_TIMEOUT_SECONDS} s") from None
-        except duckdb.Error as exc:
-            raise SQLRefused(f"the query failed: {str(exc).splitlines()[0][:200]}") from None
-        finally:
-            timer.cancel()
-            cur.close()
-        return {"columns": columns, "rows": rows[:max_rows], "truncated": len(rows) > max_rows}
+        return run_query(self.con, sql, max_rows)
+
+
+def run_query(con, sql: str, max_rows: int = MAX_ROWS) -> dict:
+    """A checked, read-only query with a time limit. {columns, rows (list of lists), truncated}."""
+    q = check_sql(sql)
+    cur = con.cursor()
+    timer = threading.Timer(QUERY_TIMEOUT_SECONDS, cur.interrupt)
+    timer.start()
+    try:
+        res = cur.execute(f"SELECT * FROM ({q}) AS q LIMIT {max_rows + 1}")
+        columns = [d[0] for d in res.description]
+        rows = [[_plain(v) for v in row] for row in res.fetchall()]
+    except duckdb.InterruptException:
+        raise SQLRefused(f"the query took longer than {QUERY_TIMEOUT_SECONDS} s") from None
+    except duckdb.Error as exc:
+        raise SQLRefused(f"the query failed: {str(exc).splitlines()[0][:200]}") from None
+    finally:
+        timer.cancel()
+        cur.close()
+    return {"columns": columns, "rows": rows[:max_rows], "truncated": len(rows) > max_rows}
 
 
 def _plain(v):

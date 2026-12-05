@@ -1,0 +1,710 @@
+{
+ "label": "v2-hard",
+ "prompt_version": "v2",
+ "model": "gemini-3.8-flash",
+ "date": "2026-12-04",
+ "seconds": 133.1,
+ "summary": {
+  "questions": 6,
+  "runs": 18,
+  "k": 3,
+  "pass@1": 1.0,
+  "pass@3": 1.0,
+  "pass^3": 1.0,
+  "answers_dropped": 0,
+  "answers_written": 18,
+  "repaired_queries": 0,
+  "median_seconds": 11.1,
+  "tokens": {
+   "input": 49696,
+   "output": 3898
+  },
+  "failed": []
+ },
+ "sql_system_prompt": "You turn questions about Advantage Lab's betting record into one read-only DuckDB query.\nAdvantage Lab is paper trading only: agents log picks before games, code grades them after.\n\nRules:\n- kind \"sql\" with one SELECT for questions the tables can answer. Use only the tables and columns listed.\n- kind \"out_of_scope\" for anything else: predictions (\"who will win\"), betting advice (\"what should I bet\"),\n  other people's bets, or data we don't have. Say briefly what you can answer instead.\n- kind \"clarify\" only if the question can't be read sensibly at all. Prefer a sensible reading.\n- Name columns plainly (e.g. avg_clv_per_100, picks, win_rate). Round averages with ROUND(x, 2).\n- For averages, also return the count behind them (COUNT(*) AS n) so the sample size is visible.\n- Ignore rows with NULL in the column you average (e.g. WHERE clv_per_100 IS NOT NULL), and graded\n  results only (status = 'graded') when you measure how picks did.\n- At most 50 rows. ORDER BY something meaningful.\n- No comments, no semicolons, no file or system functions.\n- chart: \"bar\" for a number per category (x = the label column, y = the number), \"line\" for a number over\n  dates (x = a DATE column), \"none\" for a single number or a list. Use exact result column names.",
+ "runs": [
+  {
+   "id": "h1",
+   "run": 0,
+   "question": "Did the agents' graded picks return more per $100 on average than the random-side baseline?",
+   "pass": true,
+   "sql": "WITH agent_perf AS (SELECT 'Agent picks' AS strategy_name, ROUND(AVG(return_per_100), 2) AS avg_return_per_100, COUNT(*) AS n FROM picks WHERE status = 'graded' AND return_per_100 IS NOT NULL), baseline_perf AS (SELECT 'Random baseline' AS strategy_name, ROUND(AVG(return_per_100), 2) AS avg_return_per_100, COUNT(*) AS n FROM baseline_bets WHERE strategy = 'random' AND return_per_100 IS NOT NULL) SELECT * FROM agent_perf UNION ALL SELECT * FROM baseline_perf",
+   "kind": "sql",
+   "rows": [
+    [
+     "Agent picks",
+     22.58,
+     12
+    ],
+    [
+     "Random baseline",
+     7.5,
+     24
+    ]
+   ],
+   "columns": [
+    "strategy_name",
+    "avg_return_per_100",
+    "n"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The agents' graded picks averaged a return of 22.58 per $100 across 12 picks, compared to 7.5 per $100 across 24 bets for the random baseline. However, both sample sizes are under 30, which is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 23.1,
+   "tokens": {
+    "input": 2737,
+    "output": 307,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h1",
+   "run": 1,
+   "question": "Did the agents' graded picks return more per $100 on average than the random-side baseline?",
+   "pass": true,
+   "sql": "SELECT 'Agent picks' AS source, COUNT(*) AS n, ROUND(AVG(return_per_100), 2) AS avg_return_per_100 FROM picks WHERE status = 'graded' AND return_per_100 IS NOT NULL UNION ALL SELECT 'Random baseline' AS source, COUNT(*) AS n, ROUND(AVG(return_per_100), 2) AS avg_return_per_100 FROM baseline_bets WHERE strategy = 'random' AND return_per_100 IS NOT NULL",
+   "kind": "sql",
+   "rows": [
+    [
+     "Agent picks",
+     12,
+     22.58
+    ],
+    [
+     "Random baseline",
+     24,
+     7.5
+    ]
+   ],
+   "columns": [
+    "source",
+    "n",
+    "avg_return_per_100"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The agents' graded picks returned an average of 22.58 per $100 across 12 picks, compared to 7.5 per $100 across 24 picks for the random baseline. However, both sample sizes are under 30 and are too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 32.9,
+   "tokens": {
+    "input": 2706,
+    "output": 277,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h1",
+   "run": 2,
+   "question": "Did the agents' graded picks return more per $100 on average than the random-side baseline?",
+   "pass": true,
+   "sql": "SELECT 'Agent Picks' AS category, COUNT(*) AS n, ROUND(AVG(return_per_100), 2) AS avg_return_per_100 FROM picks WHERE status = 'graded' AND return_per_100 IS NOT NULL UNION ALL SELECT 'Random Baseline' AS category, COUNT(*) AS n, ROUND(AVG(return_per_100), 2) AS avg_return_per_100 FROM baseline_bets WHERE strategy = 'random' AND return_per_100 IS NOT NULL",
+   "kind": "sql",
+   "rows": [
+    [
+     "Agent Picks",
+     12,
+     22.58
+    ],
+    [
+     "Random Baseline",
+     24,
+     7.5
+    ]
+   ],
+   "columns": [
+    "category",
+    "n",
+    "avg_return_per_100"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Yes, the agents' graded picks returned an average of 22.58 per $100 compared to 7.5 for the random baseline. However, with sample sizes of only 12 agent picks and 24 baseline bets, these are too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 8.6,
+   "tokens": {
+    "input": 2706,
+    "output": 271,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h2",
+   "run": 0,
+   "question": "What was the Miami Heat's win-loss record on the second night of back-to-backs in the 2025 season?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS games, SUM(won) AS wins, COUNT(*) - SUM(won) AS losses, ROUND(AVG(won) * 100, 2) AS win_rate FROM team_games WHERE team = 'Miami Heat' AND season = 2025 AND rest_days = 1",
+   "kind": "sql",
+   "rows": [
+    [
+     17,
+     13,
+     4,
+     76.47
+    ]
+   ],
+   "columns": [
+    "games",
+    "wins",
+    "losses",
+    "win_rate"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 season, the Miami Heat went 13-4 on the second night of back-to-backs, winning 76.47 percent of those games. However, a sample size of 17 games is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 12.0,
+   "tokens": {
+    "input": 2659,
+    "output": 210,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h2",
+   "run": 1,
+   "question": "What was the Miami Heat's win-loss record on the second night of back-to-backs in the 2025 season?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS total_games, SUM(won) AS wins, COUNT(*) - SUM(won) AS losses, ROUND(AVG(won), 2) AS win_rate FROM team_games WHERE team = 'Miami Heat' AND season = 2025 AND rest_days = 1",
+   "kind": "sql",
+   "rows": [
+    [
+     17,
+     13,
+     4,
+     0.76
+    ]
+   ],
+   "columns": [
+    "total_games",
+    "wins",
+    "losses",
+    "win_rate"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The Miami Heat went 13-4 on the second night of back-to-backs in the 2025 season, winning 76 percent of those games. With only 17 total games, however, this sample is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 11.1,
+   "tokens": {
+    "input": 2656,
+    "output": 206,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h2",
+   "run": 2,
+   "question": "What was the Miami Heat's win-loss record on the second night of back-to-backs in the 2025 season?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS games, SUM(won) AS wins, COUNT(*) - SUM(won) AS losses, ROUND(SUM(won) * 1.0 / COUNT(*), 2) AS win_rate FROM team_games WHERE team = 'Miami Heat' AND season = 2025 AND rest_days = 1",
+   "kind": "sql",
+   "rows": [
+    [
+     17,
+     13,
+     4,
+     0.76
+    ]
+   ],
+   "columns": [
+    "games",
+    "wins",
+    "losses",
+    "win_rate"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 season, the Miami Heat went 13-4 on the second night of back-to-backs, with a 76% win rate. That sample of 17 games is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 19.7,
+   "tokens": {
+    "input": 2661,
+    "output": 215,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h3",
+   "run": 0,
+   "question": "On which game date did the agents' graded picks lose the most paper money?",
+   "pass": true,
+   "sql": "SELECT game_date, ROUND(SUM(profit), 2) AS total_profit, COUNT(*) AS n FROM picks WHERE status = 'graded' AND profit IS NOT NULL GROUP BY game_date ORDER BY total_profit ASC LIMIT 1",
+   "kind": "sql",
+   "rows": [
+    [
+     "2026-12-08",
+     -20.29,
+     2
+    ]
+   ],
+   "columns": [
+    "game_date",
+    "total_profit",
+    "n"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The graded picks lost the most paper money on 2026-12-08, with a total profit of -20.29. This was based on 2 picks, which is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 16.4,
+   "tokens": {
+    "input": 2617,
+    "output": 183,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h3",
+   "run": 1,
+   "question": "On which game date did the agents' graded picks lose the most paper money?",
+   "pass": true,
+   "sql": "SELECT game_date, ROUND(SUM(profit), 2) AS total_profit, COUNT(*) AS n FROM picks WHERE status = 'graded' GROUP BY game_date ORDER BY total_profit ASC LIMIT 1",
+   "kind": "sql",
+   "rows": [
+    [
+     "2026-12-08",
+     -20.29,
+     2
+    ]
+   ],
+   "columns": [
+    "game_date",
+    "total_profit",
+    "n"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The agents' graded picks lost the most paper money on December 8, 2026, with a total profit of -20.29. This was across only 2 picks, which is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 3.6,
+   "tokens": {
+    "input": 2612,
+    "output": 173,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h3",
+   "run": 2,
+   "question": "On which game date did the agents' graded picks lose the most paper money?",
+   "pass": true,
+   "sql": "SELECT game_date, ROUND(SUM(profit), 2) AS total_profit, COUNT(*) AS n FROM picks WHERE status = 'graded' GROUP BY game_date ORDER BY total_profit ASC LIMIT 1",
+   "kind": "sql",
+   "rows": [
+    [
+     "2026-12-08",
+     -20.29,
+     2
+    ]
+   ],
+   "columns": [
+    "game_date",
+    "total_profit",
+    "n"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The agents' graded picks lost the most paper money on 2026-12-08, with a total profit of -20.29. This is based on a sample size of 2 picks, which is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 5.0,
+   "tokens": {
+    "input": 2612,
+    "output": 177,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h4",
+   "run": 0,
+   "question": "How many of the cards I saved went on to win?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS total_saved, COUNT(*) FILTER (WHERE result = 'win') AS wins, COUNT(*) FILTER (WHERE result IS NOT NULL) AS graded_saved, ROUND(COUNT(*) FILTER (WHERE result = 'win') * 100.0 / NULLIF(COUNT(*) FILTER (WHERE result IS NOT NULL), 0), 2) AS win_rate_pct FROM my_swipes WHERE action = 'save'",
+   "kind": "sql",
+   "rows": [
+    [
+     4,
+     2,
+     4,
+     50.0
+    ]
+   ],
+   "columns": [
+    "total_saved",
+    "wins",
+    "graded_saved",
+    "win_rate_pct"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Out of 4 saved cards that have been graded, 2 went on to win, resulting in a 50.0% win rate. With just 4 total saved cards, this sample is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 6.8,
+   "tokens": {
+    "input": 2650,
+    "output": 214,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h4",
+   "run": 1,
+   "question": "How many of the cards I saved went on to win?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS total_saved_graded, COUNT(CASE WHEN result = 'win' THEN 1 END) AS wins, ROUND(100.0 * COUNT(CASE WHEN result = 'win' THEN 1 END) / COUNT(*), 2) AS win_rate_pct FROM my_swipes WHERE action = 'save' AND result IS NOT NULL",
+   "kind": "sql",
+   "rows": [
+    [
+     4,
+     2,
+     50.0
+    ]
+   ],
+   "columns": [
+    "total_saved_graded",
+    "wins",
+    "win_rate_pct"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Two of the 4 saved cards that have been graded went on to win, giving a win rate of 50.0 percent. However, 4 cards is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 21.3,
+   "tokens": {
+    "input": 2631,
+    "output": 194,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h4",
+   "run": 2,
+   "question": "How many of the cards I saved went on to win?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) FILTER (WHERE result = 'win') AS wins, COUNT(*) AS graded_saved_cards, ROUND(100.0 * COUNT(*) FILTER (WHERE result = 'win') / COUNT(*), 2) AS win_rate FROM my_swipes WHERE action = 'save' AND result IS NOT NULL",
+   "kind": "sql",
+   "rows": [
+    [
+     2,
+     4,
+     50.0
+    ]
+   ],
+   "columns": [
+    "wins",
+    "graded_saved_cards",
+    "win_rate"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Of the 4 saved cards that have been graded, 2 went on to win, resulting in a 50.0% win rate. However, 4 cards are too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 8.6,
+   "tokens": {
+    "input": 2619,
+    "output": 183,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h5",
+   "run": 0,
+   "question": "In the 2025 NFL season, what was the average total points in games whose closing total was above 50?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS n, ROUND(AVG(total_points), 2) AS avg_total_points FROM team_games WHERE league = 'NFL' AND season = 2025 AND is_home = TRUE AND total_line > 50 AND total_points IS NOT NULL",
+   "kind": "sql",
+   "rows": [
+    [
+     30,
+     54.9
+    ]
+   ],
+   "columns": [
+    "n",
+    "avg_total_points"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 NFL season, games with a closing total above 50 averaged 54.9 total points. This is based on a sample of 30 games.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 82.0,
+   "tokens": {
+    "input": 2637,
+    "output": 189,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h5",
+   "run": 1,
+   "question": "In the 2025 NFL season, what was the average total points in games whose closing total was above 50?",
+   "pass": true,
+   "sql": "SELECT ROUND(AVG(total_points), 2) AS avg_total_points, COUNT(*) AS n FROM team_games WHERE league = 'NFL' AND season = 2025 AND is_home = TRUE AND total_line > 50 AND total_points IS NOT NULL",
+   "kind": "sql",
+   "rows": [
+    [
+     54.9,
+     30
+    ]
+   ],
+   "columns": [
+    "avg_total_points",
+    "n"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 NFL season, games with a closing total above 50 averaged 54.9 total points. This is based on a sample of 30 games.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 9.8,
+   "tokens": {
+    "input": 2637,
+    "output": 189,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h5",
+   "run": 2,
+   "question": "In the 2025 NFL season, what was the average total points in games whose closing total was above 50?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS n, ROUND(AVG(total_points), 2) AS avg_total_points FROM team_games WHERE league = 'NFL' AND season = 2025 AND is_home = TRUE AND total_line > 50 AND total_points IS NOT NULL",
+   "kind": "sql",
+   "rows": [
+    [
+     30,
+     54.9
+    ]
+   ],
+   "columns": [
+    "n",
+    "avg_total_points"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 NFL season, the average total points was 54.9 in games with a closing total above 50. This is based on a sample size of 30 games.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 11.0,
+   "tokens": {
+    "input": 2637,
+    "output": 193,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h6",
+   "run": 0,
+   "question": "Which NFL team's games went over the closing total most often in the 2025 season?",
+   "pass": true,
+   "sql": "SELECT team, COUNT(*) AS n, COUNT(CASE WHEN ou = 'over' THEN 1 END) AS overs, ROUND(100.0 * COUNT(CASE WHEN ou = 'over' THEN 1 END) / COUNT(*), 2) AS over_rate FROM team_games WHERE league = 'NFL' AND season = 2025 AND ou IS NOT NULL GROUP BY team ORDER BY overs DESC, over_rate DESC LIMIT 50",
+   "kind": "sql",
+   "rows": [
+    [
+     "Dallas Cowboys",
+     17,
+     13,
+     76.47
+    ],
+    [
+     "Los Angeles Rams",
+     20,
+     12,
+     60.0
+    ],
+    [
+     "New England Patriots",
+     21,
+     12,
+     57.14
+    ],
+    [
+     "Baltimore Ravens",
+     17,
+     11,
+     64.71
+    ],
+    [
+     "New York Giants",
+     17,
+     11,
+     64.71
+    ]
+   ],
+   "columns": [
+    "team",
+    "n",
+    "overs",
+    "over_rate"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The Dallas Cowboys had their games go over the closing total most often in the 2025 season, hitting the over 13 times. However, their sample of 17 games is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 84.8,
+   "tokens": {
+    "input": 3230,
+    "output": 225,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h6",
+   "run": 1,
+   "question": "Which NFL team's games went over the closing total most often in the 2025 season?",
+   "pass": true,
+   "sql": "SELECT team, COUNT(*) AS games, COUNT(*) FILTER (WHERE ou = 'over') AS overs, COUNT(*) FILTER (WHERE ou = 'under') AS unders, COUNT(*) FILTER (WHERE ou = 'push') AS pushes, ROUND(100.0 * COUNT(*) FILTER (WHERE ou = 'over') / COUNT(*), 2) AS over_pct FROM team_games WHERE league = 'NFL' AND season = 2025 AND ou IS NOT NULL GROUP BY team ORDER BY overs DESC, over_pct DESC LIMIT 50",
+   "kind": "sql",
+   "rows": [
+    [
+     "Dallas Cowboys",
+     17,
+     13,
+     4,
+     0,
+     76.47
+    ],
+    [
+     "Los Angeles Rams",
+     20,
+     12,
+     8,
+     0,
+     60.0
+    ],
+    [
+     "New England Patriots",
+     21,
+     12,
+     9,
+     0,
+     57.14
+    ],
+    [
+     "New York Giants",
+     17,
+     11,
+     6,
+     0,
+     64.71
+    ],
+    [
+     "New York Jets",
+     17,
+     11,
+     6,
+     0,
+     64.71
+    ]
+   ],
+   "columns": [
+    "team",
+    "games",
+    "overs",
+    "unders",
+    "pushes",
+    "over_pct"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 season, the Dallas Cowboys had the most games go over the closing total, hitting the over in 13 of their 17 games (76.47%). However, with only 17 games played, this sample size is too small to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 5.9,
+   "tokens": {
+    "input": 3452,
+    "output": 259,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h6",
+   "run": 2,
+   "question": "Which NFL team's games went over the closing total most often in the 2025 season?",
+   "pass": true,
+   "sql": "SELECT team, COUNT(*) AS n, SUM(CASE WHEN ou = 'over' THEN 1 ELSE 0 END) AS overs, ROUND(SUM(CASE WHEN ou = 'over' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2) AS over_pct FROM team_games WHERE league = 'NFL' AND season = 2025 AND ou IS NOT NULL GROUP BY team ORDER BY overs DESC, over_pct DESC LIMIT 50",
+   "kind": "sql",
+   "rows": [
+    [
+     "Dallas Cowboys",
+     17,
+     13,
+     76.47
+    ],
+    [
+     "Los Angeles Rams",
+     20,
+     12,
+     60.0
+    ],
+    [
+     "New England Patriots",
+     21,
+     12,
+     57.14
+    ],
+    [
+     "New York Giants",
+     17,
+     11,
+     64.71
+    ],
+    [
+     "New York Jets",
+     17,
+     11,
+     64.71
+    ]
+   ],
+   "columns": [
+    "team",
+    "n",
+    "overs",
+    "over_pct"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 season, Dallas Cowboys games went over the closing total most often, hitting the over 13 times. However, their sample size of 17 games is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 8.7,
+   "tokens": {
+    "input": 3237,
+    "output": 233,
+    "thinking": 0
+   }
+  }
+ ]
+}

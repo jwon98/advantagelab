@@ -1,0 +1,27 @@
+{
+ "date": "2026-12-04",
+ "sd": {
+  "americanfootball_nfl": {
+   "spreads": 12.6,
+   "totals": 13.1
+  },
+  "basketball_nba": {
+   "spreads": 12.0,
+   "totals": 18.0
+  }
+ },
+ "rungs": 0,
+ "games": 0,
+ "by_sport": {},
+ "brier_model": null,
+ "brier_kalshi_mid": null,
+ "calibration": [],
+ "market_scout_rule": {
+  "contracts": 0,
+  "games": 0,
+  "won": 0,
+  "avg_return_per_dollar": null,
+  "note": "Every qualifying rung, not one per ladder as the Risk Manager picks, so rungs of one game move together. Read the game count, not the contract count, as the sample size."
+ },
+ "samples": []
+}

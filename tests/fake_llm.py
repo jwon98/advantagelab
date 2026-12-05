@@ -30,7 +30,7 @@ class FakeLLM:
         monkeypatch.setattr(llm, "generate_json", self)
         return self
 
-    def __call__(self, prompt, schema, system=None, thinking=None):
+    def __call__(self, prompt, schema, system=None, thinking=None, timeout_ms=None):
         usage = {**USAGE, "thinking_level": thinking}
         if schema is cardbuilder.TREND_SCHEMA:
             self.calls.append("trend")

@@ -63,6 +63,12 @@ def test_edge_is_gone_when_the_users_books_dont_clear_the_minimum():
     moved = market_rows(fanduel_away=2.20)                                # FanDuel cut its price
     (edge2,) = [c for c in feed.build(quotes.QuoteBook(moved, NOW), led.picks(), SETTINGS, NOW, set()) if c["kind"] == "edge"]
     assert edge2["edge_gone"] and "moved from +140 to +120" in edge2["edge_note"]
+    # still worth something, just under the user's minimum: say that, not "gone"
+    want = "Edge gone" if edge2["ev_per_100"] <= 0 else "Edge now under your minimum"
+    assert edge2["edge_note"].startswith(want)
+    strict = {**SETTINGS, "min_edge": 0.5}
+    (edge3,) = [c for c in feed.build(quotes.QuoteBook(rows, NOW), led.picks(), strict, NOW, set()) if c["kind"] == "edge"]
+    assert edge3["ev_per_100"] > 0 and edge3["edge_note"].startswith("Edge now under your minimum")
 
 
 def test_filters_started_games_and_swiped_cards():

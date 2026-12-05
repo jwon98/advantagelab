@@ -67,10 +67,11 @@ h3 { font-size: 17px; }
 .topbar-actions { display: flex; gap: 6px; align-items: center; }
 main { padding-top: var(--topbar); padding-bottom: calc(var(--tabbar) + var(--safe-b)); min-height: 100%; outline: none; }
 .tabbar { position: fixed; inset: auto 0 0 0; z-index: 20; height: calc(var(--tabbar) + var(--safe-b));
-  padding-bottom: var(--safe-b); display: grid; grid-template-columns: repeat(5, 1fr); background: var(--card);
+  padding-bottom: var(--safe-b); display: grid; grid-template-columns: repeat(6, 1fr); background: var(--card);
   border-top: 1px solid var(--rule); }
-.tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  color: var(--ink-3); text-decoration: none; font-size: 11.5px; font-weight: 600; }
+.tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0;
+  color: var(--ink-3); text-decoration: none; font-size: 11.5px; font-weight: 600; text-align: center; line-height: 1.15; }
+@media (max-width: 380px) { .tabbar a { font-size: 10.5px; letter-spacing: -0.01em; } }
 .tabbar svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .tabbar a[aria-current="page"] { color: var(--ink); }
 .tabbar a[aria-current="page"] svg { stroke: var(--ink); }
@@ -293,3 +294,45 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
   .card.settle, .card.fly, .sheet { transition: none !important; animation: none !important; }
   .reel { scroll-behavior: auto; }
 }
+
+/* Ask */
+.ask-form { display: flex; gap: 8px; margin: 4px 0 10px; }
+.ask-form input { flex: 1; min-width: 0; min-height: 46px; padding: 0 14px; border: 2px solid var(--rule); border-radius: 999px;
+  background: var(--card); font-size: 16px; }
+.ask-form input:focus { outline: none; border-color: var(--pen); }
+.ask-form .btn[disabled] { opacity: .55; cursor: progress; }
+.ask-examples { margin-bottom: 6px; }
+.ask-examples .chip { min-height: 34px; font-size: 13.5px; text-align: left; line-height: 1.25; padding: 6px 12px; }
+.ask-run { background: var(--card); border: 1px solid var(--rule); border-radius: 14px; padding: 14px; margin-top: 14px;
+  scroll-margin-top: calc(var(--topbar) + 8px); }
+.ask-q { font-size: 17px; margin-bottom: 8px; }
+.ask-steps { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 3px; color: var(--ink-2); }
+.ask-steps li { display: flex; gap: 8px; align-items: center; }
+.ask-steps .mark { flex: none; width: 16px; height: 16px; border-radius: 999px; display: inline-grid; place-items: center;
+  font-size: 11px; font-weight: 800; color: #fff; background: var(--up); }
+.ask-steps li.now .mark { background: none; border: 2px solid var(--rule); border-top-color: var(--pen); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ask-steps li.now .mark { animation: none; border-color: var(--pen); } }
+.ask-answer { font: 600 17px/1.45 var(--body); margin: 4px 0 2px; }
+.ok { color: var(--up); font-weight: 600; margin: 0 0 8px; }
+.ask-title { font-size: 15px; color: var(--ink-2); margin: 12px 0 6px; }
+.ask-table td, .ask-table th { white-space: nowrap; }
+.ask-tables { padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.ab { border: 1px solid var(--rule); border-radius: 12px; padding: 6px 10px; }
+.ab-head { display: flex; justify-content: space-between; padding: 2px 0 4px; }
+.ab-row { display: grid; grid-template-columns: minmax(80px, 38%) 1fr 64px; gap: 8px; align-items: center; padding: 4px 0;
+  border-radius: 6px; font-size: 13.5px; }
+.ab-row:hover, .ab-row:focus { background: var(--paper); outline: none; }
+.ab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ab-plot { position: relative; height: 16px; }
+.ab-zero { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--ink-3); }
+.ab-bar { position: absolute; top: 2px; bottom: 2px; background: var(--pen); border-radius: 0 4px 4px 0; }
+.ab-bar.neg { background: var(--ink-3); border-radius: 4px 0 0 4px; }
+.ab-value { text-align: right; }
+.al { width: 100%; max-width: 420px; height: auto; display: block; border: 1px solid var(--rule); border-radius: 12px; }
+.al text { font-size: 10.5px; fill: var(--ink-2); }
+.al-axis, .al-zero { stroke: var(--rule); stroke-width: 1; }
+.al-zero { stroke: var(--ink-3); stroke-dasharray: 3 3; }
+.al-line { fill: none; stroke: var(--pen); stroke-width: 2; stroke-linejoin: round; }
+.al-dot { fill: var(--pen); stroke: var(--card); stroke-width: 2; }
+.al-dot:focus { outline: none; stroke: var(--ink); }

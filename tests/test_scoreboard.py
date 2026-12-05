@@ -183,7 +183,7 @@ def test_rebuild_reads_saved_snapshots_and_load_returns_it():
     assert doc["activity"]["prices_checked"] == len(pick_pull()) and doc["results"]["evt-1"]["home_score"] == 110
 
 
-def test_collector_rebuilds_only_after_new_finals_or_a_new_format(monkeypatch):
+def test_collector_rebuilds_after_new_finals_new_prices_or_a_new_format(monkeypatch):
     calls = []
     monkeypatch.setattr(scoreboard, "rebuild_safely", lambda now: calls.append(now) or {"games": 0})
     state = {}
@@ -192,6 +192,9 @@ def test_collector_rebuilds_only_after_new_finals_or_a_new_format(monkeypatch):
     assert collector.refresh_baselines(state, {"basketball_nba": {"final": 0}}, NOW) is None   # nothing new
     collector.refresh_baselines(state, {"basketball_nba": {"final": 2}}, NOW)              # new finals
     assert len(calls) == 2
+    assert collector.refresh_baselines(state, {}, NOW, [{"done": False}]) is None           # a skipped pull
+    collector.refresh_baselines(state, {}, NOW, [{"done": True, "kind": "pick"}])          # new prices: activity line
+    assert len(calls) == 3
 
 
 def test_api_scoreboard(monkeypatch):

@@ -26,4 +26,38 @@ export const api = {
   mockBets: () => call("GET", "/api/mock-bets"),
   scoreboard: () => call("GET", "/api/scoreboard"),
   cancelMockBet: (id) => call("POST", `/api/mock-bets/${encodeURIComponent(id)}/cancel`),
+  askInfo: () => call("GET", "/api/ask"),
 };
+
+// Ask streams one JSON object per line as each step finishes.
+export async function askStream(question, onEvent) {
+  let res;
+  try {
+    res = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) });
+  } catch { throw new ApiError("Can't reach the server. Check your connection and try again.", 0, null); }
+  if (!res.ok || !res.body) {
+    let data = null;
+    try { data = await res.json(); } catch { /* empty body */ }
+    throw new ApiError((data && typeof data.error === "string" && data.error) || `Something went wrong (${res.status}).`, res.status, data);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  const flush = (final) => {
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (line) onEvent(JSON.parse(line));
+    }
+    if (final && buf.trim()) { onEvent(JSON.parse(buf)); buf = ""; }
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    flush(false);
+  }
+  buf += decoder.decode();
+  flush(true);
+}

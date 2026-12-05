@@ -90,13 +90,16 @@ def _strip_fences(text: str) -> str:
     return re.sub(r"\s*```$", "", text)
 
 
-def generate_json(prompt: str, schema: dict, system: str | None = None, thinking: str | None = None) -> tuple[dict, dict]:
-    """(parsed JSON, usage). `thinking` is the reasoning level for this step (low, medium, ...)."""
+def generate_json(prompt: str, schema: dict, system: str | None = None, thinking: str | None = None,
+                  timeout_ms: int | None = None) -> tuple[dict, dict]:
+    """(parsed JSON, usage). `thinking` is the reasoning level for this step (low, medium, ...).
+    `timeout_ms` caps one request for steps a person is waiting on: a stuck call is retried instead."""
     from google.genai import types
 
     t0 = time.time()
     base = types.GenerateContentConfig(system_instruction=system, response_mime_type="application/json",
-                                       response_json_schema=schema)
+                                       response_json_schema=schema,
+                                       http_options=types.HttpOptions(timeout=timeout_ms) if timeout_ms else None)
     level = thinking or config.GEMINI_THINKING
     resp = None
     try:

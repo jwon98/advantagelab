@@ -1,7 +1,7 @@
 # Advantage Lab: design doc
 
-Version 1, Dec 4, 2026. Written before the build and updated as the design changes. Anything marked
-"to be measured" doesn't have a number yet.
+Version 2, Dec 5, 2026 (version 1: Dec 4). Written before the build and updated as the design changes. Results and
+outcomes are as of Dec 5.
 
 Advantage Lab is a team of agents that looks for sports bets where one price looks wrong compared with
 the rest of the market. It covers sportsbooks and Kalshi. It shows each candidate as a card in a swipe
@@ -43,7 +43,7 @@ Strategies are ranked by strength of evidence. Advantage Lab leans on the struct
    6.5+". https://arxiv.org/abs/2508.03474 → **Logic Scout**.
 4. **Out-forecasting the market is the weakest route.** On Prophet Arena, frontier LLMs about tie the
    market on Brier score, and they lose close to resolution. https://arxiv.org/html/2510.17638v2 →
-   **Forecaster** (stretch goal, may be cut).
+   **Forecaster** (stretch goal, not built yet).
 5. **How to measure.** Closing line value (CLV) is the standard signal, but positive-CLV groups of bets
    can still lose money. So we report CLV, ROI with a confidence interval, and Brier score against the
    market, and compare against random betting. https://www.karlwhelan.com/?p=2595
@@ -59,13 +59,13 @@ treats them as unverified.
  Scouts, in parallel (fan-out) ── each returns candidate edges as schema-checked JSON
    Price Scout   (code)  no-vig consensus across books, outlier-price rule. Each book is compared
                          with the average of the OTHER books (leave-one-out), on the same line only.
-                         Kalshi is one more venue, with its exact fee taken out (next step).
+                         Kalshi is one more venue, with its exact fee taken out.
    Market Scout  (code)  Kalshi ladder rungs no sportsbook prices, priced with a model of the books'
                          main line, favorite side (50¢+) only. One pick per ladder.
    Logic Scout   (code)  linked Kalshi markets that contradict each other by more than the fees
                          (a line vs a harder line, "wins" vs "wins by more", the two teams). Also
                          swept every 30 min over 27 series: player props, NHL, college (free data).
-   Forecaster    (LLM)   stretch goal only
+   Forecaster    (LLM)   stretch goal, not built yet
         ▼
  Risk Manager (code) ── keeps positive expected value after fees and vig, stale-price and
         │               min-book checks, capped fractional Kelly stake. Logs every rejection and why.
@@ -102,7 +102,8 @@ treats them as unverified.
    Scoreboard  the referee's grades by scout and sport, next to baselines on the same games, a
                calibration check of the fair chance, the user's saves vs passes and mock bets, and a
                live check of the ledger's hash chain
-   Ask         plain-English questions about the ledger, answered with read-only SQL (stretch)
+   Ask         plain-English questions about the ledger, baselines, results and your own bets,
+               answered with one read-only SQL query that's shown, a chart, and a checked answer
    How it works
    READ/WRITE: Firestore (user settings, saves, swipes, mock bets). READ: snapshots, ledger, cards.
 ```
@@ -249,6 +250,39 @@ different best price for the same bet, so the feed shows the agents' pros and co
 book and price match what the agents saw. Otherwise it shows only the game's trend, which doesn't depend on
 the price, and Details says why. "How we got this" shows the trend's SQL and the row it returned.
 
+### Ask: questions about the record (Text2SQL with permissions)
+
+The Ask tab answers plain-English questions about the agents' record, the baselines, game results and
+the user's own bets (`advantagelab/ask.py`, page `static/js/ask.js`).
+
+```
+ question ─► SQL writer (LLM, thinking "low") ─► checks (code) ─► DuckDB ─► answer writer (LLM) ─► number check (code)
+                 ▲                                   │ refused or failed
+                 └── one retry, thinking "medium" ◄──┘
+```
+
+- **A database per question, holding only what this person may see.** Each question gets a fresh
+  in-memory DuckDB with the shared tables (`picks`, `baseline_bets`, `logic_checks`, `team_games`) and
+  the signed-in person's own `my_mock_bets` and `my_swipes`, picked by the Identity-Aware Proxy email.
+  Nobody else's rows are ever loaded, so no query can reach them. File and network access are off.
+  The same keyword check as the Trend agent allows one `SELECT`, with a 5 s limit and at most 50 rows.
+- **Dynamic instructions.** The prompt carries notes computed from the data at that moment: how many
+  picks are open or graded, which scouts have picks, the date range of the baselines, the seasons in
+  `team_games`. With those notes the model can say "nothing has finished yet" instead of guessing.
+- **Dynamic reasoning effort.** The SQL writer runs at "low". If the query is refused or fails, it gets
+  the error back and one more try at "medium". The page shows the reasoning level for each step.
+- **Guardrails on the answer.** Predictions, betting advice and other people's data are out of scope:
+  the model declines without writing SQL. Every number in the written answer must be in the result
+  (or the notes or the question), or the sentence is dropped and the table is shown on its own.
+- **What the user sees.** The steps stream in as they really happen (newline-delimited JSON): loading,
+  writing the query, the read-only check, rows returned, the answer, the number check. Then a chart
+  (a bar or line chart, kept only if it fits the result), the table, and "How we got this" with the SQL,
+  any refused first attempt, the time and the tokens. The same question on the same data is answered
+  from a 10-minute cache, per person.
+- Latency, measured on a laptop against the real data: about 6 s warm, and up to 28 s cold (first data
+  load plus the first model call). Each model call has a 20 s timeout and is retried, after one cold
+  call took 55 s.
+
 **The credit budget.** The free Odds API plan has 500 credits a month. One pull of 3 markets from up to
 10 books costs 3 credits per sport, and costs nothing if no games are returned. So the collector:
 - pulls Kalshi every 5 minutes (free)
@@ -268,51 +302,104 @@ fast.
 
 ## 3. Evaluation
 
+The evals live in `evals/` (how to run each one: `evals/README.md`). Results are saved as JSON in
+`evals/results/`. The offline tests (`tests/`, 259 of them) need no keys and no network: they use a
+scripted fake model and recorded API responses.
+
 | What | How | Kind |
 |---|---|---|
 | Odds math | Hand-computed gold cases: odds conversion, no-vig probability, EV, Kelly, Kalshi fee, CLV, Brier. Exact checks. | Offline, gold, deterministic |
 | Collector | Recorded API responses → normalized rows. The scheduler logic tested with a fake clock, including the credit guard. | Offline, deterministic |
-| Card faithfulness | Every number in every point is checked against the cited facts when the card is written. Failing points are dropped and logged with the reason, so the drop rate per agent is measurable on every live card. The checks themselves are tested offline with a scripted fake model that makes each kind of mistake (an invented number, a banned word, an unknown fact, a trend with a literal number, SQL that reads a file, a sample that's too small). | Every live card + offline |
-| Trend faithfulness | Code can check that the numbers come from the query, but not that the sentence describes the query (for example "home games" without a home filter). Planned: an LLM judge with a rubric on a sample of trends. | Model as judge |
-| Pros and cons quality | LLM judge with a written rubric on a sample of cards, plus a golden example. | Model as judge |
-| Consistency | Same inputs run k times: does the card keep the same claims? Report pass^k. | pass^k |
+| Ask tab (Text2SQL) | `evals/ask_eval.py`: 29 gold questions with hand-written SQL over a seeded synthetic record (`evals/fixture.py`, real game results plus made-up picks and bets). Each question runs k = 3 times with real Gemini. The agent's result must match the gold result (as a set, the top row, a single value, or containing the gold values). 3 questions must be declined (a prediction, betting advice, another person's bets). | Offline, gold, pass@1 / pass@k / pass^k |
+| Card faithfulness | Every number in every point is checked against the cited facts when the card is written. Failing points are dropped and logged with the reason. `evals/card_faithfulness.py` reads every stored card, counts drops per agent, and re-checks every point that was shown, independently. The checks themselves are tested offline with a fake model that makes each kind of mistake. | Every live card + offline |
+| Trend faithfulness | Code proves the numbers come from the query but can't tell whether the sentence describes the query ("home games" with no home filter). `evals/judge_trends.py`: a judge model with a written rubric, calibrated first on 12 hand-labeled golden examples (6 faithful, 6 with a planted mistake). | Model as judge |
 | Logic Scout | Hand-built ladders, wins-vs-spread and team pairs with exact fee math: a consistent ladder, a 1¢ crossing the fees eat, a real arbitrage (cost $0.9315, profit $0.0685), player ladders kept apart, no team-pair check where ties happen. Linked markets come from Kalshi's tickers, so linking needs no labels. | Offline, gold, deterministic |
 | Logic Scout, live | Every sweep's tally (markets, pairs, crossings before and after fees, closest gap) on the Scoreboard. | Online |
 | Event matching across venues | Kalshi tickers matched to Odds API games by ET date and team pair, checked on real snapshots. | Offline, real data |
 | Live forward test, Dec 4–9 | Every agent pick is graded after the game: result, CLV, ROI with a 95% CI, Brier of the fair chance vs the picked price. Baselines on the same games: random side, always the favorite, best price card side. Calibration of the fair chance. All shown on the Scoreboard. | Online eval |
-| Ladder model calibration | Every settled Kalshi ladder rung (we record settlements) gives an outcome for a model fair chance. Brier score and calibration of the model vs Kalshi's own prices, and the NBA width fitted on our games instead of assumed. | Offline, historical |
+| Ladder model calibration | `evals/ladder_calibration.py`: every settled Kalshi ladder rung gives an outcome for the model's fair chance at the last pull before the start. Brier score of the model vs Kalshi's own mid price, calibration bins, and the Market Scout rule replayed. | Offline, historical |
+
+### Results (Dec 4, real Gemini `gemini-3.8-flash`)
+
+| Eval | Result |
+|---|---|
+| Ask, 23 standard questions × 3 runs | pass@1 1.00, pass@3 1.00, pass^3 1.00. Median 9.0 s per question. 0 of 60 written answers dropped by the number check. |
+| Ask, 6 harder questions × 3 runs | pass@1 1.00, pass^3 1.00 (joins, date filters, a per-user table, "nothing yet" cases). Median 11.1 s. |
+| Card faithfulness, 23 live cards (22 best price, 1 edge) | 50 pros, 64 cons and 23 summaries shown. 1 point dropped before it was shown (an Advocate number not in its facts). Independent re-check of everything shown: 0 problems. 0 Editor fallbacks. |
+| Trends on those 4 games | 14 shown, all 14 matched when re-run. 2 dropped for a sample under 6 games. |
+| Judge calibration | 12 of 12 golden examples right (6 of 6 mistakes caught, 0 of 6 false alarms). |
+| Judge on trends, previous prompt (live) | 11 of 14 faithful. The 3 flagged ones all said "the spread margin" or "the projected line" without the number the query used. |
+| Judge on trends, current prompt (card v2) | 10 of 11 faithful. The 1 flag is borderline: "won 0 of their last 6 games against the Spurs", where the query has no season filter and the sentence doesn't say one. |
+| Ladder calibration | No settled rungs with a matching pull yet (the first games settled the night of Dec 4). To be re-run on Dec 8. |
+| Live forward test | Running. Pick #1 (Spurs +3.5 at Kalshi, estimated +$2.98 per $100) was logged at 00:00 UTC Dec 5. The Scoreboard shows the live state. |
+
+How far to trust these: the Ask gold set is 29 questions on one synthetic record, so 100% means the
+agent handles these kinds of questions, not every question. The judge is itself a model: across repeat
+runs its verdict on the same trends moved by 1 (live 10 → 11 of 14, prompt v1 4 → 6 → 5 of 11). The card
+sample is one day of cards.
+
+### Hill-climbing (three rounds, measured before and after)
+
+**1. The Ask answer check (v1 → v2).** The first full run passed every SQL check, but the code check
+dropped 16 of 60 written answers. I read all 16. None was a wrong number. They were false alarms: a
+percent written as 62.5% when the result held 0.625, "under 30 picks" (the small-sample threshold from
+the instructions), and totals the model added up from the rows. Changes: the check now accepts a value
+as a percent, column totals, the row count and the two constants the instructions use, and the prompt
+says to copy numbers as they are (rounded, or a fraction as a percent). Result: 0 of 60 dropped, SQL
+still 100%. The median time was 14.4 s in v1 and 9.0 s in v2, but model latency varies from run to run,
+so I don't credit that to the change. Files: `evals/results/ask_v1_2026-12-04.json`, `ask_v2_2026-12-04.json`. A scoring bug
+in the eval itself was found on the way (0.625 was rounded to 0.62 before the percent comparison) and the
+v1 run was re-scored.
+
+**2. The Trend agent (prompt v1 → v2 + a new code check).** The judge flagged 5 of 11 prompt-v1 trends
+and 3 of 14 live ones. Most said "the line", "the projected line" or "this spread" while the SQL compared
+against a specific number, so a reader can't tell what was measured. Changes: the prompt makes the agent
+return the number as a `line` column and say it with a blank, and bans those phrases. New code check
+(`cardbuilder.verify_trend`): if the query compares a score column against a number, the sentence must
+state that number, or the trend is dropped. Result on fresh trends with the new prompt: 10 of 11 faithful,
+and none of the old "projected line" mistakes. CARD_VERSION went to 2, so live cards are rewritten.
+
+**3. The judge rubric (v1 → v2).** On its first run the judge called "won 6 of 10 home games this
+season" unfaithful because the query had `game_date < today`. That filter only limits the sample to games
+already played. The rubric now says so, and a golden example covers it. Calibration stayed at 100% (now
+12 examples), and that false alarm is gone.
 
 **What to expect, honestly.** Six days is far too few bets to prove a profit. CLV and calibration are
 the early signals, and ROI will have a wide confidence interval. Either result is fine if it's measured
 and reported.
-
-Hill-climbing: one round, written up here (for example, tightening the outlier margin or the Skeptic
-prompt, then re-running the evals). *To be done Dec 8.*
-
-Results: *to be measured.*
 
 ---
 
 ## 4. Token cost
 
 Code does all the scouting, risk and grading, so those steps cost no tokens. Tokens are spent only on
-cards and on the Ask tab.
+cards, on the Ask tab, and on running the evals.
 
-Measured on Dec 4 with `gemini-3.8-flash` on Vertex AI, on 4 real NBA cards and 2 real NFL games (a small
-smoke test, run on a laptop):
+Price used: `gemini-3.8-flash` on Vertex AI (global endpoint), $0.75 per 1M input tokens and $3.75 per
+1M output tokens, with thinking tokens billed as output. This is a promotional rate through Dec 31,
+2026 ([Vertex AI pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing)).
 
-| Step | Runs | Input tokens | Output tokens | Thinking tokens | Seconds |
+Measured on Dec 4 from the token counts each card stores (`usage`) and the Ask eval logs:
+
+| Step | Runs | Input tokens | Output tokens | Thinking tokens | Cost |
 |---|---|---|---|---|---|
-| Advocate (thinking low) | per card | ~620 | ~125 | 0 | ~6 |
-| Skeptic (thinking low) | per card | ~860 | ~290 | 0 | ~3 |
-| Editor (thinking low) | per card | ~1,080 | ~300 | 0 | ~3 |
-| **Per card** | | **~2,560** | **~715** | **0** | **~13** |
-| Trend agent (thinking medium) | per game, reused by its cards | ~920 | ~500 | ~2,000 | ~17–23 |
+| Advocate + Skeptic + Editor (thinking low) | per card | ~2,740 | ~715 | 0 | ~$0.0047 |
+| Trend agent (thinking medium) | per game, reused by its cards | ~960 | ~525 | ~2,540 | ~$0.012 |
+| Ask question (SQL + answer, thinking low) | per question | ~2,540 | ~155 | 0 | ~$0.0025 |
+| Judge (thinking medium) | per trend judged | ~890 | ~50 | ~305 | ~$0.002 |
 
-Every card stores its own token counts (`usage`), and each collector run logs the batch total, so the
-real daily cost can be read from the logs. A day's volume is about one write per card per sportsbook pull
-(3 pick windows, plus closing pulls for cards whose facts changed). *Dollar cost per card and per day: to
-be filled in with the current Vertex AI price for the model.*
+**A real batch:** the collector run at 00:00 UTC on Dec 5 wrote 11 cards for 4 games: 34,464 input,
+10,100 output and 10,701 thinking tokens, about **$0.10**.
+
+**Per day:** cards are rewritten only after a newer sportsbook pull changes their facts (3 pick windows a
+day), and trends once per game. A full NBA night (about 8 games, 3 cards each, up to 3 rewrites) is
+about 72 card writes ($0.34) plus 8 trend runs ($0.10), so roughly **$0.45 a day**, and about double on
+a Sunday with NFL. Ask adds $0.0025 per question, and repeated questions are cached for 10 minutes.
+
+**Evals:** one full Ask eval (69 runs) costs about $0.17. The judge eval with fresh trends (about 48 judge calls
+plus 6 trend runs) costs about $0.17.
+
+The odds data is the scarcer budget: the free Odds API plan has 500 credits a month (section 2).
 
 ---
 
@@ -333,22 +420,24 @@ be filled in with the current Vertex AI price for the model.*
 
 ## 6. Risks
 
-What I was least sure would work, and how it turned out (outcomes filled in as the build goes):
+What I was least sure would work, and how it turned out (as of Dec 5):
 
 | Risk | Plan | Outcome |
 |---|---|---|
-| Does any edge survive fees and vig in a 6-day window? | Measure, don't assume. Report CLV first. | *To be measured* |
-| The free plan's 500 credits | Pick windows + closing pulls + budget guard | *To be measured* |
-| Matching the same game across venues | Team-code tables + start time, tested on labeled pairs | *To be measured* |
-| Stale Pinnacle prices creating fake edges | Skip quotes older than a cutoff. Require 2+ books on the consensus. | *To be measured* |
-| Tiny sample sizes | Lead with CLV and calibration, show wide intervals | *To be measured* |
+| Does any edge survive fees and vig in a 6-day window? | Measure, don't assume. Report CLV first. | Mostly no, so far. The first paid pull (NBA, 10 books) gave 0 candidates: the closest edge was −0.09%, and the books' cut was 3.1% (Pinnacle) to 4.5%. The Price Scout has found nothing on main lines yet. The Market Scout found 1 pick on Kalshi ladder rungs on Dec 4. That's why the feed also shows "best price" cards with their honest, usually negative EV. Graded results are on the Scoreboard. |
+| The free plan's 500 credits | Pick windows + closing pulls + budget guard | Working. About 484 credits were left on the evening of Dec 4, after the first pick windows and score pulls. The daily cap was raised to 60 for the Sunday NFL + NBA slate. Estimated use through Dec 10: about 200–250. |
+| Matching the same game across venues | Team-code tables + start time, tested on labeled pairs | Working. Kalshi tickers carry the ET date and both team codes, so matching is exact. Both NBA games in the first real snapshot matched their Odds API games (242 Kalshi rows). Kalshi's occurrence time is not the start time, so the Odds API's start time is used. |
+| Stale Pinnacle prices creating fake edges | Skip quotes older than a cutoff. Require 2+ books on the consensus. | Built as Risk Manager rules (fresh price within 30 min, at least 4 books). In the first pulls every price was under 2 minutes old, so this hasn't been tested by a real stale price yet. |
+| Tiny sample sizes | Lead with CLV and calibration, show wide intervals | As expected, the sample is tiny. The Scoreboard shows the 95% interval on ROI and says "too few to tell" under 30 picks, and Ask answers do the same. |
 | LLM leakage in backtests | Only code-based strategies are backtested. The Forecaster is a stretch goal and would be tested on new games only. | — |
-| Swipe feel on phones | Playwright tests at phone width, reduced-motion support | *To be measured* |
-| Cloud Run only runs CPU during a request | Collector as a Cloud Run Job on Cloud Scheduler | *To be measured* |
-| Can a language model write card text without inventing numbers? | It never writes numbers on its own. It cites facts, and code checks every number against them, or fills blanks from re-run SQL. | Working. In the first real-model test (4 cards, 2 NFL games) no point was dropped, and all 8 trend candidates passed. The checks are proven on deliberate mistakes in offline tests. Larger sample on Dec 8. |
-| A trend sentence that misdescribes its SQL | Code can't see this. Planned judge eval on a sample. | *To be measured* |
+| Swipe feel on phones | Playwright tests at phone width, reduced-motion support | Tested in Playwright at 390×844 and 360×640 (swipe, undo, keys, sheets, no sideways overflow), with reduced motion. Not yet tried on a real phone by other people. |
+| Cloud Run only runs CPU during a request | Collector as a Cloud Run Job on Cloud Scheduler | Working since 10:05 am ET Dec 4. The job runs every 5 minutes, takes about 5 s, and up to about 75 s when it writes cards. Catch: the job doesn't update itself on a push, so `scripts/update_collector_job.ps1` must be run after each collector change. I forgot once. |
+| Can a language model write card text without inventing numbers? | It never writes numbers on its own. It cites facts, and code checks every number against them, or fills blanks from re-run SQL. | Working. On 23 live cards, 1 point was dropped for a number not in its facts, and an independent re-check of all 137 points shown found 0 problems. The checks are proven on deliberate mistakes in offline tests. |
+| A trend sentence that misdescribes its SQL | Code can't see this. Planned judge eval on a sample. | It happened. The judge flagged 5 of 11 trends from the first prompt and 3 of 14 live ones, mostly "the projected line" without the number. A new prompt plus a code check (the sentence must state the query's threshold) brought it to 10 of 11 (section 3, hill-climbing round 2). |
 | NBA results data from a cloud server | stats.nba.com was the plan | stats.nba.com, nba.com and the NBA CDN return 403 even from a laptop. Switched to the balldontlie API (free key, 5 requests a minute, incremental daily refresh). |
-| The ladder model's tails | Normal tails may be wrong far from the main line. Buy only the 50¢+ side, cap edges at 12%, check calibration on settled rungs. NBA width assumed until measured. | *To be measured* |
+| The ladder model's tails | Normal tails may be wrong far from the main line. Buy only the 50¢+ side, cap edges at 12%, check calibration on settled rungs. NBA width assumed until measured. | Not measured yet. The calibration eval is built but had no settled rungs on Dec 4. To be re-run on Dec 8. |
+| Ask answers that invent a number | The SQL result is the only source. Code checks every number in the answer. | Working, after one fix. The first check dropped 16 of 60 good answers (false alarms on percents and totals). After the fix: 0 of 60, with SQL right on all 29 gold questions, 3 runs each (section 3, round 1). |
+| Ask being slow or hanging | Stream each step as it happens, cache repeats | One real model call took 55 s. Each call now has a 20 s timeout and is retried. About 6 s warm, up to about 28 s cold. |
 | Rewriting cards every 5 minutes as Kalshi prices move | Rewrite only after a newer sportsbook pull. The feed hides words written for another price. | Built and tested offline |
 | Does logical arbitrage exist on Kalshi sports? | Check every linked pair after fees, on every pull and every 30 min | Not so far. The first sweep checked 46,131 pairs: 4 crossed before fees, 0 after. Closest: 0.42¢ short per $1. The scout is a monitor, not a source of picks. |
 | Kalshi fee details | Taker 0.07 × C × P × (1−P). Maker rate looks like 0.25× taker for sports (`quadratic_with_maker_fees`). Rounding to be confirmed against Kalshi's fee schedule. | *To be confirmed* |

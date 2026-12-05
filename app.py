@@ -10,18 +10,19 @@ Identity-Aware Proxy header. No endpoint here ever makes a paid odds call.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from datetime import timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from pydantic import BaseModel, Field
 
-from advantagelab import cardbuilder, config, feed, logicwatch, mockbets, quotes, referee, scoreboard, snapshots, users
+from advantagelab import ask, cardbuilder, config, feed, logicwatch, mockbets, quotes, referee, scoreboard, snapshots, stats, users
 from advantagelab.timeutil import parse
 from advantagelab.timeutil import now_utc
 
@@ -174,6 +175,46 @@ def get_scoreboard(request: Request):
     bench = feed.cached("baselines", scoreboard.load)
     logic = feed.cached("logic", logicwatch.load)
     return scoreboard.view(feed.ledger_entries(), bench, users.swipes(user), mockbets.list_for(user), now_utc(), logic)
+
+
+# --- ask ------------------------------------------------------------------------------------------------------
+
+def ask_data(user: str) -> dict:
+    """The shared tables, plus this user's own bets and swipes (and nobody else's)."""
+    games = []
+    for sport in config.SPORTS:
+        games += (stats.load_doc(sport) or {}).get("games", [])
+    return {"entries": feed.ledger_entries(), "bench": feed.cached("baselines", scoreboard.load),
+            "logic": feed.cached("logic", logicwatch.load), "games": games,
+            "bets": mockbets.list_for(user), "swipes": users.swipes(user)}
+
+
+@app.get("/api/ask")
+def ask_info(request: Request):
+    """Example questions and how many rows each table has for this user."""
+    return ask.table_summary(ask_data(current_user(request)))
+
+
+class AskRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+
+
+@app.post("/api/ask")
+def ask_question(body: AskRequest, request: Request):
+    """Streams newline-delimited JSON events (step, sql, result, answer, done) as each step really happens."""
+    user = current_user(request)
+    data = ask_data(user)
+    now = now_utc()
+
+    def events():
+        try:
+            for e in ask.run(body.question, user, data, now):
+                yield json.dumps(e) + "\n"
+        except Exception:  # noqa: BLE001
+            log.exception("Ask failed")
+            yield json.dumps({"type": "error", "message": "Something went wrong on our side. Try again."}) + "\n"
+
+    return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
 
 
 # --- quotes and mock bets ------------------------------------------------------------------------------------

@@ -180,8 +180,8 @@ def test_settings_change_the_feed(page, market):
 
 
 def test_other_pages_render(page, market, server):
-    for tab, text in (("saved", "Nothing saved yet"), ("bets", "No mock bets yet"), ("how", "Lock the pick"),
-                      ("scoreboard", "Scoreboard")):
+    for tab, text in (("saved", "Nothing saved yet"), ("bets", "No mock bets yet"), ("how", "Log the pick"),
+                      ("scoreboard", "Scoreboard"), ("ask", "What you can ask about")):
         page.goto(f"{server}/#/{tab}")
         page.wait_for_function(f"document.getElementById('view').innerText.includes({text!r})")
         assert page.locator(f'.tabbar a[data-tab="{tab}"]').get_attribute("aria-current") == "page"
@@ -277,3 +277,44 @@ def test_card_words_trend_sheet_and_details(written, page, browser, server):
     box = c.locator(".card-foot").bounding_box()
     assert box["y"] + box["height"] <= 640 - 62
     ctx.close()
+
+
+def test_ask_streams_steps_answer_chart_and_query(page, graded, server, monkeypatch):
+    from tests.test_ask import FakeAsk, plan
+
+    by_strategy = ("SELECT strategy, ROUND(AVG(return_per_100), 2) AS avg_return_per_100, COUNT(*) AS n "
+                   "FROM baseline_bets GROUP BY strategy ORDER BY strategy")
+    q1, q2 = "How did each baseline strategy do, by sport?", "How many picks are there?"
+    FakeAsk({q1: [plan(by_strategy, ("bar", "strategy", "avg_return_per_100"), title="Return by strategy")],
+             q2: [plan("SELECT * FROM read_csv_auto('x.csv')"), plan("SELECT COUNT(*) AS picks FROM picks")]},
+            {q1: "Every strategy has too few finished games to tell much yet.", q2: "There is 1 pick."}).install(monkeypatch)
+    page.set_viewport_size({"width": 360, "height": 640})
+    page.goto(server + "/#/ask")
+    page.wait_for_selector(".ask-examples .chip")
+    assert page.locator('.tabbar a[data-tab="ask"]').get_attribute("aria-current") == "page"
+    page.get_by_role("button", name=q1).click()
+    page.wait_for_selector(".ask-run .ask-answer")
+    run = page.locator(".ask-run").first
+    assert "Every number above was checked" in run.inner_text()
+    assert run.locator(".ask-steps li.done").count() >= 5 and "reasoning: low" in run.inner_text()
+    assert run.locator(".ab-row").count() == 3
+    run.locator(".ab-row").first.focus()
+    assert run.locator("summary", has_text="How we got this").is_visible()
+    run.locator("summary", has_text="How we got this").click()
+    assert "FROM baseline_bets" in run.locator(".sql").first.inner_text()
+
+    page.fill("#ask-input", q2)
+    page.keyboard.press("Enter")
+    page.wait_for_function("document.querySelectorAll('.ask-run').length === 2 && "
+                           "document.querySelector('.ask-run').getAttribute('aria-busy') === 'false'")
+    newest = page.locator(".ask-run").first
+    text = newest.inner_text()
+    assert "Query refused" in text and "reasoning: medium" in text and "There is 1 pick." in text
+    assert page.evaluate("document.documentElement.scrollWidth") <= 360
+    for a in page.locator(".tabbar a").all():                # six tabs fit a small phone without clipping
+        assert a.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+
+    page.goto(server + "/#/feed")                            # the answers stay while the app is open
+    page.goto(server + "/#/ask")
+    page.wait_for_selector(".ask-run")
+    assert page.locator(".ask-run").count() == 2

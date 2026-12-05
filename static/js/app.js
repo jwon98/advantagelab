@@ -6,6 +6,7 @@ const PAGES = {
   saved: () => import("./saved.js"),
   bets: () => import("./bets.js"),
   scoreboard: () => import("./scoreboard.js"),
+  ask: () => import("./ask.js"),
   how: () => import("./how.js"),
 };
 

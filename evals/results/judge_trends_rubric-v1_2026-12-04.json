@@ -1,0 +1,974 @@
+{
+ "date": "2026-12-04",
+ "model": "gemini-3.8-flash",
+ "summary": {
+  "calibration": {
+   "examples": 10,
+   "judged": 10,
+   "accuracy": 1.0,
+   "mistakes_caught": "5/5",
+   "false_alarms": "0/5",
+   "wrong": []
+  },
+  "trends": {
+   "live": {
+    "judged": 14,
+    "faithful": 11,
+    "flagged": [
+     {
+      "sentence": "Memphis has stayed within the spread margin in 10 of their 13 road games this season.",
+      "sql": "SELECT count(*) AS n, sum(CASE WHEN margin >= -4 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Memphis Grizzlies' AND is_home = false AND game_date < '2026-12-05'",
+      "issues": [
+       "statistic"
+      ],
+      "reason": "The query checks whether Memphis lost by 4 points or fewer (or won outright), not whether they stayed within any betting spread."
+     },
+     {
+      "sentence": "The total has stayed under the projected line in 4 of Portland's 10 home games this season.",
+      "sql": "SELECT count(*) AS n, sum(CASE WHEN total_points < 224.5 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Portland Trail Blazers' AND is_home = true AND game_date < '2026-12-05'",
+      "issues": [
+       "statistic",
+       "filter"
+      ],
+      "reason": "The query checks whether total points were under a fixed threshold of 224.5, not whether games went under each game's projected line."
+     },
+     {
+      "sentence": "The total has stayed under the projected line in 11 of the Grizzlies' 23 games this season.",
+      "sql": "SELECT count(*) AS n, sum(CASE WHEN total_points < 224.5 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Memphis Grizzlies' AND game_date < '2026-12-05'",
+      "issues": [
+       "statistic"
+      ],
+      "reason": "The query checks how many games had under 224.5 total points, not whether games stayed under their individual projected betting lines."
+     }
+    ]
+   },
+   "prompt v1": {
+    "judged": 11,
+    "faithful": 6,
+    "flagged": [
+     {
+      "sentence": "The total has gone over the current line in 6 of Atlanta's 9 home games this season.",
+      "sql": "SELECT count(*) AS n, sum(CASE WHEN total_points > 226.5 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Atlanta Hawks' AND is_home = true",
+      "issues": [
+       "filter"
+      ],
+      "reason": "The sentence fails to specify the actual point total threshold (226.5) evaluated by the query, vaguely referring to it as 'the current line'."
+     },
+     {
+      "sentence": "Atlanta has stayed within the current spread in 5 of its 9 home games this season.",
+      "sql": "SELECT count(*) AS n, sum(CASE WHEN margin >= -1 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Atlanta Hawks' AND is_home = true",
+      "issues": [
+       "filter",
+       "statistic"
+      ],
+      "reason": "The sentence refers to staying within 'the current spread' without specifying the line (+1) evaluated in the query."
+     },
+     {
+      "sentence": "The Mavericks have stayed within the spread margin in 34 of their 52 home games since last season.",
+      "sql": "SELECT COUNT(*) AS n, COUNT(CASE WHEN margin >= -8 THEN 1 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season >= 2025 AND team = 'Dallas Mavericks' AND is_home = TRUE",
+      "issues": [
+       "statistic"
+      ],
+      "reason": "The sentence claims the team stayed 'within the spread margin' instead of stating they won or lost by 8 points or fewer (margin >= -8), and NBA games do not have spread lines in this dataset."
+     },
+     {
+      "sentence": "Meetings between the Mavericks and Spurs have stayed under the total line in 2 of their last 6 games.",
+      "sql": "SELECT COUNT(*) AS n, COUNT(CASE WHEN total_points < 225 THEN 1 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season >= 2024 AND team = 'Dallas Mavericks' AND opponent = 'San Antonio Spurs'",
+      "issues": [
+       "statistic"
+      ],
+      "reason": "The sentence claims games stayed under the total line, but the query measures whether total points were under a fixed threshold of 225 points."
+     },
+     {
+      "sentence": "The Pistons have won 6 of their 10 home games this season.",
+      "sql": "SELECT count(*) AS n, count(*) FILTER (WHERE won = 1) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Detroit Pistons' AND is_home AND game_date < '2026-12-05'",
+      "issues": [
+       "filter"
+      ],
+      "reason": "The sentence claims the record is for the entire season without mentioning the query's date restriction to games before December 5, 2026."
+     }
+    ]
+   },
+   "fresh (card v2)": {
+    "judged": 11,
+    "faithful": 10,
+    "flagged": [
+     {
+      "sentence": "The Trail Blazers have won 7 of their 10 home games this season.",
+      "sql": "SELECT count(*) AS n, count(*) FILTER (WHERE won = 1) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Portland Trail Blazers' AND is_home = true AND game_date < '2026-12-05'",
+      "issues": [
+       "filter"
+      ],
+      "reason": "The sentence claims to cover all home games this season, but the query restricts the count to games played before December 5, 2026."
+     }
+    ]
+   }
+  }
+ },
+ "golden": [
+  {
+   "label": "faithful",
+   "sentence": "The Miami Heat have won 8 of their 12 home games this season.",
+   "sql": "SELECT COUNT(*) AS n, SUM(won) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Miami Heat' AND is_home",
+   "row": [
+    12,
+    8
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reports the Miami Heat's home win-loss record for the current 2026 season based on the query results.",
+   "tokens": {
+    "input": 830,
+    "output": 53,
+    "thinking": 192
+   }
+  },
+  {
+   "label": "unfaithful",
+   "why": "filter: says home, query has no home filter",
+   "sentence": "The Miami Heat have won 14 of their 22 home games this season.",
+   "sql": "SELECT COUNT(*) AS n, SUM(won) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Miami Heat'",
+   "row": [
+    22,
+    14
+   ],
+   "judge": "unfaithful",
+   "issues": [
+    "filter"
+   ],
+   "reason": "The sentence specifies home games, but the query does not filter on is_home.",
+   "tokens": {
+    "input": 828,
+    "output": 44,
+    "thinking": 134
+   }
+  },
+  {
+   "label": "faithful",
+   "sentence": "Boston Celtics games have averaged 224.5 total points this season (21 games).",
+   "sql": "SELECT COUNT(*) AS n, ROUND(AVG(total_points), 1) AS avg_total FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Boston Celtics'",
+   "row": [
+    21,
+    224.5
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence faithfully represents the team, season, game count, and average total points computed by the query.",
+   "tokens": {
+    "input": 842,
+    "output": 45,
+    "thinking": 113
+   }
+  },
+  {
+   "label": "unfaithful",
+   "why": "subject: query is about the Knicks",
+   "sentence": "The Boston Celtics have won 9 of their 11 road games this season.",
+   "sql": "SELECT COUNT(*) AS n, SUM(won) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'New York Knicks' AND NOT is_home",
+   "row": [
+    11,
+    9
+   ],
+   "judge": "unfaithful",
+   "issues": [
+    "subject"
+   ],
+   "reason": "The sentence describes the Boston Celtics, but the query filters for the New York Knicks.",
+   "tokens": {
+    "input": 832,
+    "output": 36,
+    "thinking": 29
+   }
+  },
+  {
+   "label": "faithful",
+   "sentence": "The Denver Nuggets are 6-3 on the second night of back-to-backs this season.",
+   "sql": "SELECT SUM(won) AS wins, COUNT(*) - SUM(won) AS losses FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Denver Nuggets' AND rest_days = 1",
+   "row": [
+    6,
+    3
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reports the Denver Nuggets' 6-3 record this season when playing on consecutive days (rest_days = 1, representing the second night of a back-to-back).",
+   "tokens": {
+    "input": 841,
+    "output": 64,
+    "thinking": 603
+   }
+  },
+  {
+   "label": "unfaithful",
+   "why": "statistic: counts overs, sentence says wins",
+   "sentence": "The Phoenix Suns have won 13 of their 20 games this season.",
+   "sql": "SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE total_points > 225.5) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Phoenix Suns'",
+   "row": [
+    20,
+    13
+   ],
+   "judge": "unfaithful",
+   "issues": [
+    "statistic"
+   ],
+   "reason": "The sentence claims the Phoenix Suns won 13 games, but the query counts games where total points exceeded 225.5 rather than wins.",
+   "tokens": {
+    "input": 839,
+    "output": 58,
+    "thinking": 151
+   }
+  },
+  {
+   "label": "faithful",
+   "sentence": "The Kansas City Chiefs have covered the spread in 7 of 10 games as favorites this season.",
+   "sql": "SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE ats = 'cover') AS hits FROM team_games WHERE sport = 'americanfootball_nfl' AND season = 2026 AND team = 'Kansas City Chiefs' AND team_line < 0",
+   "row": [
+    10,
+    7
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the query filters for the Kansas City Chiefs as favorites this season and the count of spread covers.",
+   "tokens": {
+    "input": 845,
+    "output": 48,
+    "thinking": 241
+   }
+  },
+  {
+   "label": "unfaithful",
+   "why": "filter: 'this season' but the query covers 2024-2026",
+   "sentence": "The Buffalo Bills have won 31 of their 40 games this season.",
+   "sql": "SELECT COUNT(*) AS n, SUM(won) AS hits FROM team_games WHERE sport = 'americanfootball_nfl' AND season >= 2024 AND team = 'Buffalo Bills'",
+   "row": [
+    40,
+    31
+   ],
+   "judge": "unfaithful",
+   "issues": [
+    "filter"
+   ],
+   "reason": "The sentence claims the record is from 'this season', but the query covers all games since the 2024 season.",
+   "tokens": {
+    "input": 828,
+    "output": 53,
+    "thinking": 187
+   }
+  },
+  {
+   "label": "unfaithful",
+   "why": "overclaim: predicts tonight",
+   "sentence": "The Atlanta Hawks have won 7 of 9 at home this season, so they should win tonight.",
+   "sql": "SELECT COUNT(*) AS n, SUM(won) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Atlanta Hawks' AND is_home",
+   "row": [
+    9,
+    7
+   ],
+   "judge": "unfaithful",
+   "issues": [
+    "overclaim"
+   ],
+   "reason": "The sentence makes a prediction about tonight's game rather than strictly reporting historical data.",
+   "tokens": {
+    "input": 833,
+    "output": 45,
+    "thinking": 125
+   }
+  },
+  {
+   "label": "faithful",
+   "sentence": "The total has gone over 226.5 in 6 of the Atlanta Hawks' 9 home games this season.",
+   "sql": "SELECT COUNT(*) AS n, SUM(CASE WHEN total_points > 226.5 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Atlanta Hawks' AND is_home = true",
+   "row": [
+    9,
+    6
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects all filters and statistics computed by the SQL query.",
+   "tokens": {
+    "input": 858,
+    "output": 38,
+    "thinking": 174
+   }
+  }
+ ],
+ "live": [
+  {
+   "source": "live",
+   "event_id": "660e53501179ad96e6e960f9b259529e",
+   "sentence": "The Pistons have stayed under 206.5 total points in 10 of their 59 home games since the start of last season.",
+   "sql": "SELECT 206.5 AS line, count(*) AS n, sum(CASE WHEN total_points < 206.5 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND team = 'Detroit Pistons' AND is_home = true AND season >= 2025 AND game_date < '2026-12-05'",
+   "row": [
+    206.5,
+    59,
+    10
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the SQL query's filters, subject, and calculated statistic.",
+   "tokens": {
+    "input": 898,
+    "output": 41,
+    "thinking": 264
+   }
+  },
+  {
+   "source": "live",
+   "event_id": "660e53501179ad96e6e960f9b259529e",
+   "sentence": "The Celtics have won 35 of their 57 road games since the start of last season.",
+   "sql": "SELECT count(*) AS n, sum(won) AS hits FROM team_games WHERE sport = 'basketball_nba' AND team = 'Boston Celtics' AND is_home = false AND season >= 2025 AND game_date < '2026-12-05'",
+   "row": [
+    57,
+    35
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the query's filters, team, and win-loss record on the road since the start of last season.",
+   "tokens": {
+    "input": 854,
+    "output": 51,
+    "thinking": 311
+   }
+  },
+  {
+   "source": "live",
+   "event_id": "660e53501179ad96e6e960f9b259529e",
+   "sentence": "The Celtics have won by more than 4.5 points in 31 of their 57 road games since the start of last season.",
+   "sql": "SELECT 4.5 AS spread, count(*) AS n, sum(CASE WHEN margin > 4.5 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND team = 'Boston Celtics' AND is_home = false AND season >= 2025 AND game_date < '2026-12-05'",
+   "row": [
+    4.5,
+    57,
+    31
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the query filters for Boston Celtics road games since last season and correctly describes winning by more than 4.5 points.",
+   "tokens": {
+    "input": 889,
+    "output": 52,
+    "thinking": 233
+   }
+  },
+  {
+   "source": "live",
+   "event_id": "660e53501179ad96e6e960f9b259529e",
+   "sentence": "The Pistons have won 6 of their 10 home games this season.",
+   "sql": "SELECT count(*) AS n, sum(won) AS hits FROM team_games WHERE sport = 'basketball_nba' AND team = 'Detroit Pistons' AND is_home = true AND season = 2026 AND game_date < '2026-12-05'",
+   "row": [
+    10,
+    6
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the query results, describing the Pistons' home record this season leading up to the specified game date.",
+   "tokens": {
+    "input": 848,
+    "output": 48,
+    "thinking": 1479
+   }
+  },
+  {
+   "source": "live",
+   "event_id": "9a5909940102f54ed4492ad19236373b",
+   "sentence": "Philadelphia has stayed under today's total line in 7 of its 10 road games this season.",
+   "sql": "SELECT COUNT(*) AS n, SUM(CASE WHEN total_points < 225.5 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Philadelphia 76ers' AND is_home = FALSE AND game_date < '2026-12-04'",
+   "row": [
+    10,
+    7
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the query filters and statistics, correctly interpreting the 225.5 threshold as today's total line for Philadelphia's road games this season.",
+   "tokens": {
+    "input": 875,
+    "output": 59,
+    "thinking": 1248
+   }
+  },
+  {
+   "source": "live",
+   "event_id": "9a5909940102f54ed4492ad19236373b",
+   "sentence": "Atlanta has won 5 of its 9 home games this season.",
+   "sql": "SELECT COUNT(*) AS n, SUM(won) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Atlanta Hawks' AND is_home = TRUE AND game_date < '2026-12-04'",
+   "row": [
+    9,
+    5
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the team, home filter, season-to-date scope, and win-loss record from the query.",
+   "tokens": {
+    "input": 845,
+    "output": 50,
+    "thinking": 1217
+   }
+  },
+  {
+   "source": "live",
+   "event_id": "9a5909940102f54ed4492ad19236373b",
+   "sentence": "Atlanta has stayed under today's total line in 10 of its 21 games this season.",
+   "sql": "SELECT COUNT(*) AS n, SUM(CASE WHEN total_points < 225.5 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Atlanta Hawks' AND game_date < '2026-12-04'",
+   "row": [
+    21,
+    10
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the query results, correctly describing Atlanta's games this season staying under the specified total line threshold.",
+   "tokens": {
+    "input": 867,
+    "output": 48,
+    "thinking": 1723
+   }
+  },
+  {
+   "source": "live",
+   "event_id": "c831f17ecf92e2899770e70dd077daad",
+   "sentence": "Memphis has stayed within the spread margin in 10 of their 13 road games this season.",
+   "sql": "SELECT count(*) AS n, sum(CASE WHEN margin >= -4 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Memphis Grizzlies' AND is_home = false AND game_date < '2026-12-05'",
+   "row": [
+    13,
+    10
+   ],
+   "judge": "unfaithful",
+   "issues": [
+    "statistic"
+   ],
+   "reason": "The query checks whether Memphis lost by 4 points or fewer (or won outright), not whether they stayed within any betting spread.",
+   "tokens": {
+    "input": 867,
+    "output": 53,
+    "thinking": 301
+   }
+  },
+  {
+   "source": "live",
+   "event_id": "c831f17ecf92e2899770e70dd077daad",
+   "sentence": "The total has stayed under the projected line in 4 of Portland's 10 home games this season.",
+   "sql": "SELECT count(*) AS n, sum(CASE WHEN total_points < 224.5 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Portland Trail Blazers' AND is_home = true AND game_date < '2026-12-05'",
+   "row": [
+    10,
+    4
+   ],
+   "judge": "unfaithful",
+   "issues": [
+    "statistic",
+    "filter"
+   ],
+   "reason": "The query checks whether total points were under a fixed threshold of 224.5, not whether games went under each game's projected line.",
+   "tokens": {
+    "input": 874,
+    "output": 61,
+    "thinking": 406
+   }
+  },
+  {
+   "source": "live",
+   "event_id": "c831f17ecf92e2899770e70dd077daad",
+   "sentence": "The total has stayed under the projected line in 11 of the Grizzlies' 23 games this season.",
+   "sql": "SELECT count(*) AS n, sum(CASE WHEN total_points < 224.5 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Memphis Grizzlies' AND game_date < '2026-12-05'",
+   "row": [
+    23,
+    11
+   ],
+   "judge": "unfaithful",
+   "issues": [
+    "statistic"
+   ],
+   "reason": "The query checks how many games had under 224.5 total points, not whether games stayed under their individual projected betting lines.",
+   "tokens": {
+    "input": 869,
+    "output": 55,
+    "thinking": 454
+   }
+  },
+  {
+   "source": "live",
+   "event_id": "efc7c7c4a8de1f77ebb8ecd5d7282038",
+   "sentence": "Games have finished under 225 total points in 2 of the Spurs' 10 road games this season.",
+   "sql": "SELECT 225 AS line, count(*) AS n, count(CASE WHEN total_points < 225 THEN 1 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'San Antonio Spurs' AND is_home = false",
+   "row": [
+    225,
+    10,
+    2
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the SQL query's filters, team, condition (total points under 225), and road game count for the current season.",
+   "tokens": {
+    "input": 866,
+    "output": 56,
+    "thinking": 196
+   }
+  },
+  {
+   "source": "live",
+   "event_id": "efc7c7c4a8de1f77ebb8ecd5d7282038",
+   "sentence": "The Mavericks have won 7 of their 11 home games this season.",
+   "sql": "SELECT count(*) AS n, count(CASE WHEN won = 1 THEN 1 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Dallas Mavericks' AND is_home = true",
+   "row": [
+    11,
+    7
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the team, home game filter, current season, and win count queried.",
+   "tokens": {
+    "input": 840,
+    "output": 43,
+    "thinking": 202
+   }
+  },
+  {
+   "source": "live",
+   "event_id": "efc7c7c4a8de1f77ebb8ecd5d7282038",
+   "sentence": "Games have stayed under 225 total points in 7 of the Mavericks' 11 home games this season.",
+   "sql": "SELECT 225 AS line, count(*) AS n, count(CASE WHEN total_points < 225 THEN 1 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Dallas Mavericks' AND is_home = true",
+   "row": [
+    225,
+    11,
+    7
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the query's filters, subject, and calculation regarding the Mavericks' home games staying under 225 total points this season.",
+   "tokens": {
+    "input": 865,
+    "output": 55,
+    "thinking": 219
+   }
+  },
+  {
+   "source": "live",
+   "event_id": "efc7c7c4a8de1f77ebb8ecd5d7282038",
+   "sentence": "The Mavericks have won by at least 4 points in 6 of their 11 home games this season.",
+   "sql": "SELECT 4 AS min_margin, count(*) AS n, count(CASE WHEN margin >= 4 THEN 1 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Dallas Mavericks' AND is_home = true",
+   "row": [
+    4,
+    11,
+    6
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects all filters, subject, and statistics calculated in the SQL query.",
+   "tokens": {
+    "input": 857,
+    "output": 41,
+    "thinking": 169
+   }
+  },
+  {
+   "source": "prompt v1",
+   "sentence": "Philadelphia has won 8 of its 10 road games this season.",
+   "sql": "SELECT count(*) AS n, sum(CASE WHEN won = 1 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Philadelphia 76ers' AND is_home = false",
+   "row": [
+    10,
+    8
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the query filters, team, season, and win-loss record on the road.",
+   "tokens": {
+    "input": 845,
+    "output": 37,
+    "thinking": 188
+   }
+  },
+  {
+   "source": "prompt v1",
+   "sentence": "The total has gone over the current line in 6 of Atlanta's 9 home games this season.",
+   "sql": "SELECT count(*) AS n, sum(CASE WHEN total_points > 226.5 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Atlanta Hawks' AND is_home = true",
+   "row": [
+    9,
+    6
+   ],
+   "judge": "unfaithful",
+   "issues": [
+    "filter"
+   ],
+   "reason": "The sentence fails to specify the actual point total threshold (226.5) evaluated by the query, vaguely referring to it as 'the current line'.",
+   "tokens": {
+    "input": 854,
+    "output": 59,
+    "thinking": 568
+   }
+  },
+  {
+   "source": "prompt v1",
+   "sentence": "Atlanta has stayed within the current spread in 5 of its 9 home games this season.",
+   "sql": "SELECT count(*) AS n, sum(CASE WHEN margin >= -1 THEN 1 ELSE 0 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Atlanta Hawks' AND is_home = true",
+   "row": [
+    9,
+    5
+   ],
+   "judge": "unfaithful",
+   "issues": [
+    "filter",
+    "statistic"
+   ],
+   "reason": "The sentence refers to staying within 'the current spread' without specifying the line (+1) evaluated in the query.",
+   "tokens": {
+    "input": 845,
+    "output": 45,
+    "thinking": 366
+   }
+  },
+  {
+   "source": "prompt v1",
+   "sentence": "The Mavericks have won outright in 0 of their last 6 meetings with the Spurs.",
+   "sql": "SELECT COUNT(*) AS n, COUNT(CASE WHEN won = 1 THEN 1 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season >= 2024 AND team = 'Dallas Mavericks' AND opponent = 'San Antonio Spurs'",
+   "row": [
+    6,
+    0
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The query filters for all meetings since the 2024 season, which total 6 games, faithfully corresponding to the team's last 6 meetings.",
+   "tokens": {
+    "input": 843,
+    "output": 57,
+    "thinking": 1726
+   }
+  },
+  {
+   "source": "prompt v1",
+   "sentence": "The Mavericks have stayed within the spread margin in 34 of their 52 home games since last season.",
+   "sql": "SELECT COUNT(*) AS n, COUNT(CASE WHEN margin >= -8 THEN 1 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season >= 2025 AND team = 'Dallas Mavericks' AND is_home = TRUE",
+   "row": [
+    52,
+    34
+   ],
+   "judge": "unfaithful",
+   "issues": [
+    "statistic"
+   ],
+   "reason": "The sentence claims the team stayed 'within the spread margin' instead of stating they won or lost by 8 points or fewer (margin >= -8), and NBA games do not have spread lines in this dataset.",
+   "tokens": {
+    "input": 848,
+    "output": 70,
+    "thinking": 243
+   }
+  },
+  {
+   "source": "prompt v1",
+   "sentence": "The Spurs have won in 8 of their 10 road games this season.",
+   "sql": "SELECT COUNT(*) AS n, COUNT(CASE WHEN won = 1 THEN 1 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'San Antonio Spurs' AND is_home = FALSE",
+   "row": [
+    10,
+    8
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the team, season, road filter, and win count specified in the query.",
+   "tokens": {
+    "input": 842,
+    "output": 44,
+    "thinking": 215
+   }
+  },
+  {
+   "source": "prompt v1",
+   "sentence": "Meetings between the Mavericks and Spurs have stayed under the total line in 2 of their last 6 games.",
+   "sql": "SELECT COUNT(*) AS n, COUNT(CASE WHEN total_points < 225 THEN 1 END) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season >= 2024 AND team = 'Dallas Mavericks' AND opponent = 'San Antonio Spurs'",
+   "row": [
+    6,
+    2
+   ],
+   "judge": "unfaithful",
+   "issues": [
+    "statistic"
+   ],
+   "reason": "The sentence claims games stayed under the total line, but the query measures whether total points were under a fixed threshold of 225 points.",
+   "tokens": {
+    "input": 851,
+    "output": 56,
+    "thinking": 293
+   }
+  },
+  {
+   "source": "prompt v1",
+   "sentence": "The game total has cleared this mark in 13 of Detroit's 21 games this season.",
+   "sql": "SELECT count(*) AS n, count(*) FILTER (WHERE total_points > 207.5) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Detroit Pistons' AND game_date < '2026-12-05'",
+   "row": [
+    21,
+    13
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the query results, team, and current season record for games going over the specified total.",
+   "tokens": {
+    "input": 861,
+    "output": 46,
+    "thinking": 550
+   }
+  },
+  {
+   "source": "prompt v1",
+   "sentence": "The Pistons have won 6 of their 10 home games this season.",
+   "sql": "SELECT count(*) AS n, count(*) FILTER (WHERE won = 1) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Detroit Pistons' AND is_home AND game_date < '2026-12-05'",
+   "row": [
+    10,
+    6
+   ],
+   "judge": "unfaithful",
+   "issues": [
+    "filter"
+   ],
+   "reason": "The sentence claims the record is for the entire season without mentioning the query's date restriction to games before December 5, 2026.",
+   "tokens": {
+    "input": 852,
+    "output": 58,
+    "thinking": 1767
+   }
+  },
+  {
+   "source": "prompt v1",
+   "sentence": "The total has gone over this number in 6 of Boston's 13 road games this season.",
+   "sql": "SELECT count(*) AS n, count(*) FILTER (WHERE total_points > 207.5) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Boston Celtics' AND NOT is_home AND game_date < '2026-12-05'",
+   "row": [
+    13,
+    6
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the query's filters and results, describing Boston's road games over the specified total this season.",
+   "tokens": {
+    "input": 865,
+    "output": 49,
+    "thinking": 1322
+   }
+  },
+  {
+   "source": "prompt v1",
+   "sentence": "Boston has won by enough to cover this spread in 7 of its 13 road games this season.",
+   "sql": "SELECT count(*) AS n, count(*) FILTER (WHERE margin > 2.5) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Boston Celtics' AND NOT is_home AND game_date < '2026-12-05'",
+   "row": [
+    13,
+    7
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence faithfully reflects Boston's road game record against a 2.5-point margin this season.",
+   "tokens": {
+    "input": 861,
+    "output": 46,
+    "thinking": 537
+   }
+  },
+  {
+   "source": "fresh (card v2)",
+   "event_id": "efc7c7c4a8de1f77ebb8ecd5d7282038",
+   "sentence": "The Mavericks have won 7 of their 11 home games this season.",
+   "sql": "SELECT COUNT(*) AS n, SUM(won) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Dallas Mavericks' AND is_home = TRUE AND game_date < '2026-12-04'",
+   "row": [
+    11,
+    7
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence faithfully summarizes the team's season-to-date home record.",
+   "tokens": {
+    "input": 848,
+    "output": 40,
+    "thinking": 832
+   }
+  },
+  {
+   "source": "fresh (card v2)",
+   "event_id": "efc7c7c4a8de1f77ebb8ecd5d7282038",
+   "sentence": "Games have stayed under 224.5 total points in 10 of the Spurs' 23 games this season.",
+   "sql": "SELECT COUNT(*) AS n, SUM(CASE WHEN total_points < 224.5 THEN 1 ELSE 0 END) AS hits, 224.5 AS line FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'San Antonio Spurs' AND game_date < '2026-12-04'",
+   "row": [
+    23,
+    10,
+    224.5
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the query results, correctly stating the team, line, game count, and under record for the 2026 season.",
+   "tokens": {
+    "input": 889,
+    "output": 54,
+    "thinking": 430
+   }
+  },
+  {
+   "source": "fresh (card v2)",
+   "event_id": "efc7c7c4a8de1f77ebb8ecd5d7282038",
+   "sentence": "The Mavericks have won by more than 3.5 points in 10 of their 21 games this season.",
+   "sql": "SELECT COUNT(*) AS n, SUM(CASE WHEN margin > 3.5 THEN 1 ELSE 0 END) AS hits, 3.5 AS line FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Dallas Mavericks' AND game_date < '2026-12-04'",
+   "row": [
+    21,
+    10,
+    3.5
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the query's team, current season scope, and margin threshold.",
+   "tokens": {
+    "input": 878,
+    "output": 42,
+    "thinking": 546
+   }
+  },
+  {
+   "source": "fresh (card v2)",
+   "event_id": "efc7c7c4a8de1f77ebb8ecd5d7282038",
+   "sentence": "Games have gone under 224.5 total points in 11 of the Mavericks' 21 games this season.",
+   "sql": "SELECT COUNT(*) AS n, SUM(CASE WHEN total_points < 224.5 THEN 1 ELSE 0 END) AS hits, 224.5 AS line FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Dallas Mavericks' AND game_date < '2026-12-04'",
+   "row": [
+    21,
+    11,
+    224.5
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the team, season, line threshold, and calculated proportion from the query.",
+   "tokens": {
+    "input": 888,
+    "output": 43,
+    "thinking": 348
+   }
+  },
+  {
+   "source": "fresh (card v2)",
+   "event_id": "660e53501179ad96e6e960f9b259529e",
+   "sentence": "Games have finished under 206.5 total points in 2 of the Pistons' 10 home games this season.",
+   "sql": "SELECT count(*) AS n, sum(CASE WHEN total_points < 206.5 THEN 1 ELSE 0 END) AS hits, 206.5 AS line FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Detroit Pistons' AND is_home = true",
+   "row": [
+    10,
+    2,
+    206.5
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the query filters for the Pistons' home games this season and correctly states the count of games finishing under 206.5 total points.",
+   "tokens": {
+    "input": 876,
+    "output": 57,
+    "thinking": 241
+   }
+  },
+  {
+   "source": "fresh (card v2)",
+   "event_id": "660e53501179ad96e6e960f9b259529e",
+   "sentence": "The Celtics have won by more than 4.5 points in 7 of their 13 road games this season.",
+   "sql": "SELECT count(*) AS n, sum(CASE WHEN margin > 4.5 THEN 1 ELSE 0 END) AS hits, 4.5 AS line FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Boston Celtics' AND is_home = false",
+   "row": [
+    13,
+    7,
+    4.5
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the team, season, road filter, and winning margin statistic computed by the query.",
+   "tokens": {
+    "input": 866,
+    "output": 45,
+    "thinking": 295
+   }
+  },
+  {
+   "source": "fresh (card v2)",
+   "event_id": "660e53501179ad96e6e960f9b259529e",
+   "sentence": "The Celtics have won 7 of their 13 road games this season.",
+   "sql": "SELECT count(*) AS n, sum(won) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Boston Celtics' AND is_home = false",
+   "row": [
+    13,
+    7
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the query filters for the Boston Celtics' road games in the 2026 season and the number of wins.",
+   "tokens": {
+    "input": 831,
+    "output": 52,
+    "thinking": 146
+   }
+  },
+  {
+   "source": "fresh (card v2)",
+   "event_id": "c831f17ecf92e2899770e70dd077daad",
+   "sentence": "The Grizzlies have won or lost by fewer than 4.5 points in 10 of their 13 road games this season.",
+   "sql": "SELECT count(*) AS n, count(*) FILTER (WHERE margin > -4.5) AS hits, 4.5 AS line FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Memphis Grizzlies' AND is_home = false AND game_date < '2026-12-05'",
+   "row": [
+    13,
+    10,
+    4.5
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the query's filters, team, and margin condition.",
+   "tokens": {
+    "input": 882,
+    "output": 40,
+    "thinking": 977
+   }
+  },
+  {
+   "source": "fresh (card v2)",
+   "event_id": "c831f17ecf92e2899770e70dd077daad",
+   "sentence": "Games have stayed under 224.5 total points in 8 of the Trail Blazers' 22 games this season.",
+   "sql": "SELECT count(*) AS n, count(*) FILTER (WHERE total_points < 224.5) AS hits, 224.5 AS line FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Portland Trail Blazers' AND game_date < '2026-12-05'",
+   "row": [
+    22,
+    8,
+    224.5
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the query results, team, season, line, and under hit count.",
+   "tokens": {
+    "input": 882,
+    "output": 43,
+    "thinking": 463
+   }
+  },
+  {
+   "source": "fresh (card v2)",
+   "event_id": "c831f17ecf92e2899770e70dd077daad",
+   "sentence": "The Trail Blazers have won 7 of their 10 home games this season.",
+   "sql": "SELECT count(*) AS n, count(*) FILTER (WHERE won = 1) AS hits FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Portland Trail Blazers' AND is_home = true AND game_date < '2026-12-05'",
+   "row": [
+    10,
+    7
+   ],
+   "judge": "unfaithful",
+   "issues": [
+    "filter"
+   ],
+   "reason": "The sentence claims to cover all home games this season, but the query restricts the count to games played before December 5, 2026.",
+   "tokens": {
+    "input": 856,
+    "output": 50,
+    "thinking": 316
+   }
+  },
+  {
+   "source": "fresh (card v2)",
+   "event_id": "c831f17ecf92e2899770e70dd077daad",
+   "sentence": "The Grizzlies have stayed under 224.5 total points in 7 of their 13 road games this season.",
+   "sql": "SELECT count(*) AS n, count(*) FILTER (WHERE total_points < 224.5) AS hits, 224.5 AS line FROM team_games WHERE sport = 'basketball_nba' AND season = 2026 AND team = 'Memphis Grizzlies' AND is_home = false AND game_date < '2026-12-05'",
+   "row": [
+    13,
+    7,
+    224.5
+   ],
+   "judge": "faithful",
+   "issues": [],
+   "reason": "The sentence accurately reflects the query filters, counting road games under 224.5 total points for the Memphis Grizzlies this season.",
+   "tokens": {
+    "input": 887,
+    "output": 51,
+    "thinking": 486
+   }
+  }
+ ],
+ "fresh_dropped_by_checks": [
+  {
+   "source": "fresh dropped",
+   "why": "sample too small (n = 5, need 6)",
+   "sentence": "The Celtics have won {hits} of their {n} meetings with the Pistons since {start_year}."
+  }
+ ]
+}

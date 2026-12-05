@@ -302,12 +302,14 @@ def grade_safely(now: datetime, results: dict[str, dict]) -> dict:
     return out
 
 
-def refresh_baselines(state: dict, scores: dict, now: datetime) -> dict | None:
-    """Rebuild the scoreboard's baselines after new final scores (or when their format changed)."""
+def refresh_baselines(state: dict, scores: dict, now: datetime, pulls: list[dict] | None = None) -> dict | None:
+    """Rebuild the scoreboard's baselines and activity line after new final scores or a new sportsbook pull
+    (or when their format changed)."""
     from advantagelab import scoreboard
 
     finals = sum(v.get("final", 0) for v in scores.values() if isinstance(v, dict))
-    if not finals and (state.get("baselines") or {}).get("version") == scoreboard.BENCH_VERSION:
+    new_prices = any(p.get("done") for p in pulls or [])
+    if not finals and not new_prices and (state.get("baselines") or {}).get("version") == scoreboard.BENCH_VERSION:
         return None
     rep = scoreboard.rebuild_safely(now)
     if "error" not in rep:
@@ -409,7 +411,7 @@ def run(dry_run: bool = False, now: datetime | None = None, api: odds_api.OddsAP
         report["pulls"].append(done)
     if not dry_run:
         report["scores"] = collect_scores(api, state, now)
-        report["baselines"] = refresh_baselines(state, report["scores"], now)
+        report["baselines"] = refresh_baselines(state, report["scores"], now, report.get("pulls"))
         report["stats"] = refresh_stats(state, now)
         report["cards"] = write_cards(state, now, cards_may_change(report["pulls"], report["stats"]))
         report["logic"] = logic_sweep(state, now)

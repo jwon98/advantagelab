@@ -28,7 +28,7 @@ export function render(view) {
     </ul>
     <p>The suggested paper stake is a quarter of the Kelly stake, capped at 2% of a $1,000 paper bankroll.</p>
 
-    <h2>5. Lock the pick in the ledger</h2>
+    <h2>5. Log the pick in the ledger</h2>
     <p>Every pick that passes goes into an append-only ledger before the game starts, whether or not anyone bets it. Each entry carries a fingerprint (a SHA-256 hash) of the one before it. Changing or deleting an old pick would break the chain, so it would show.</p>
 
     <h2>6. Grade it</h2>
@@ -41,6 +41,9 @@ export function render(view) {
       <li>An advocate argues for the bet, a skeptic argues against it, and an editor trims both. Each point has to cite facts that code computed.</li>
       <li>Code drops any point with a number that isn't in the facts it cites, and any point that calls a bet a sure thing.</li>
     </ul>
+
+    <h2>8. Ask about the record</h2>
+    <p>The Ask tab turns a plain-English question into one database query over the ledger, the baselines, past game results and your own bets. Code checks that the query only reads, runs it on a database that holds your bets and nobody else's, and shows you the query. A short answer is written from the result, and code checks every number in it against the result.</p>
 
     <h2>Mock bets</h2>
     <p>Any card can be mock-bet with play money. We record the newest price at the book you choose. If it changed since you looked, we show the new price and ask again. The same referee grades your bets after the game.</p>
