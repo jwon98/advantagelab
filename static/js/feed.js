@@ -22,9 +22,12 @@ function wordsHtml(c) {
   const w = c.writeup;
   if (!w) return "";
   const t = w.trend;
-  const trend = t ? `<p class="trend"><span class="wlabel">Trend</span> ${esc(t.sentence)}
-      <button class="link" type="button" data-trend>How we got this</button></p>` : "";
-  const pro = w.pros && w.pros[0], con = w.cons && w.cons[0];
+  // The link sits outside the clamped sentence, so a short screen never cuts it off.
+  const trend = t ? `<div class="trend"><p class="tq"><span class="wlabel">Trend</span> ${esc(t.sentence)}</p>
+      <button class="link" type="button" data-trend>How we got this</button></div>` : "";
+  // On the card, skip a point that only restates the trend shown just above it (Details shows every point).
+  const repeats = (p) => t && p.facts.length && p.facts.every((f) => (f.text || "").startsWith(t.sentence));
+  const pro = (w.pros || []).find((p) => !repeats(p)), con = (w.cons || []).find((p) => !repeats(p));
   const pc = (p, kind) => p ? `<p class="pc ${kind}"><span class="mark" aria-hidden="true">${kind === "pro" ? "+" : "−"}</span>
       <span class="sr">${kind === "pro" ? "For:" : "Against:"}</span> ${esc(p.text)}</p>` : "";
   if (!trend && !pro && !con) return "";
@@ -64,10 +67,12 @@ function wordsDetailsHtml(c) {
     <p class="tiny muted">An Advocate agent argues for the bet, a Skeptic argues against it, and an Editor trims both. Each point must cite the facts under it, and code drops any point with a number those facts don't contain.${when ? ` Written from prices at ${esc(when)}.` : ""}</p>`;
 }
 
-function sparkline(history) {
+function sparkline(history, c) {
   const pts = (history || []).filter((h) => h.best_american != null);
   if (pts.length < 2) {
-    return `<p class="tiny muted" style="margin:0">${pts.length ? "One price check so far. The line chart fills in as we record more." : ""}</p>`;
+    const why = pts.length ? "One sportsbook price check so far. The line chart fills in as we record more."
+      : c.venue === "kalshi" ? "No sportsbook offers this line, so there's no price history to chart." : "";
+    return `<p class="tiny muted" style="margin:0">${why}</p>`;
   }
   // american odds are not continuous across ±100, so chart the decimal price
   const dec = pts.map((p) => (p.best_american > 0 ? 1 + p.best_american / 100 : 1 + 100 / -p.best_american));
@@ -77,8 +82,10 @@ function sparkline(history) {
   const path = xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
   const first = pts[0].best_american, last = pts[pts.length - 1].best_american;
   const moved = first === last ? `steady at ${american(last)}` : `${american(first)} to ${american(last)}`;
-  return `<div class="spark-wrap"><div class="label">Best price at your books: ${moved}</div>
-    <svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Best price over ${pts.length} checks, ${moved}">
+  // Sportsbook pulls only: Kalshi prices aren't charted, so a Kalshi card says so rather than seem to disagree.
+  const label = c.venue === "kalshi" ? "Best sportsbook price at your books (Kalshi not charted)" : "Best price at your books";
+  return `<div class="spark-wrap"><div class="label">${label}: ${moved}</div>
+    <svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${label} over ${pts.length} checks, ${moved}">
     <path d="${path}" vector-effect="non-scaling-stroke"/></svg></div>`;
 }
 
@@ -117,7 +124,7 @@ function cardHtml(c) {
     </div>
     ${explainLine ? `<p class="explain">${explainLine}</p>` : ""}
     ${wordsHtml(c)}
-    <div class="grow">${sparkline(c.history)}</div>
+    <div class="grow">${sparkline(c.history, c)}</div>
     <div class="facts">
       <span>Chance this loses: <b>${pct(c.prob_lose)}</b></span>
       ${c.stake ? `<span>Paper stake: <b>${money(c.stake)}</b></span>` : `<span>${esc(bestAmong)}</span>`}

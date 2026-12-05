@@ -222,6 +222,12 @@ def test_collector_writes_cards_only_when_something_changed(monkeypatch):
     assert state["cards"]["pending"] is True                             # leftovers: the next run continues
     collector.write_cards(state, NOW, changed=False)
     assert len(calls) == 3
+    # a new card builder version rewrites once, even with nothing new (the feed hides older words)
+    monkeypatch.setattr(cb, "build_safely", lambda now: calls.append(now) or {"built": 1, "left": 0, "failed": []})
+    state["cards"] = {"pending": False, "version": cb.CARD_VERSION - 1}
+    collector.write_cards(state, NOW, changed=False)
+    assert len(calls) == 4 and state["cards"]["version"] == cb.CARD_VERSION
+    assert collector.write_cards(state, NOW, changed=False) is None
 
 
 def test_build_safely_respects_the_switch(monkeypatch):
@@ -233,3 +239,70 @@ def test_only_new_prices_or_results_count_as_changes():
     assert collector.cards_may_change([], {"americanfootball_nfl": {"games": 10, "finals": 8}})
     assert not collector.cards_may_change([{"done": False}], {"basketball_nba": {"skipped": "no key"}})
     assert not collector.cards_may_change([], {"americanfootball_nfl": {"error": "HTTPError"}})
+
+
+# --- trend direction and bet type --------------------------------------------------------------------------------
+
+def _trend(sentence, hits, n, market="totals"):
+    return {"market": market, "sentence": sentence, "hits": hits, "n": n, "sql": "SELECT 1", "score": 1}
+
+
+def test_a_card_only_gets_trends_for_its_own_bet_type():
+    trends = [_trend("Totals.", 7, 21), _trend("Wins.", 6, 10, "h2h"), _trend("General.", 5, 9, "any")]
+    assert [t["sentence"] for t in cb.trends_for_card(trends, "spreads")] == ["General."]
+    assert [t["sentence"] for t in cb.trends_for_card(trends, "totals")] == ["Totals.", "General."]
+
+
+def test_code_works_out_which_side_of_a_total_a_trend_favors():
+    under_33 = _trend("Games involving the Pistons have stayed under 206.5 total points in 7 of their 21 contests.", 7, 21)
+    assert cb.trend_favors(under_33, "totals") == "Over"               # mostly went over
+    assert cb.trend_favors(_trend("Games went under 220.5 in 9 of 12.", 9, 12), "totals") == "Under"
+    assert cb.trend_favors(_trend("Games went over 220.5 in 4 of 12.", 4, 12), "totals") == "Under"
+    assert cb.trend_favors(_trend("Games went over 220.5 in 6 of 12.", 6, 12), "totals") is None      # even split
+    assert cb.trend_favors(_trend("Games averaged 221 points.", None, 12), "totals") is None          # no rate
+    assert cb.trend_favors(_trend("Under in 3, over in 9 of 12.", 3, 12), "totals") is None          # both words
+    assert cb.trend_favors(under_33, "spreads") is None                                              # not a totals card
+    f = cb.trend_fact("T1", under_33, {"market": "totals"})
+    assert f["text"].endswith("That is 33% of the games.") and f["favors"] == "Over" and 33 in f["values"]
+
+
+def _scripted(pros, cons, ed_pros, ed_cons):
+    def gen(prompt, schema, system=None, thinking=None, timeout_ms=None):
+        if schema is cb.POINTS_SCHEMA:
+            return {"points": pros}, {}
+        if schema is cb.SKEPTIC_SCHEMA:
+            return {"points": cons, "critiques": []}, {}
+        return {"summary": "Balanced.", "pros": ed_pros, "cons": ed_cons}, {}
+    return gen
+
+
+def test_a_pro_resting_on_a_trend_for_the_other_side_is_dropped():
+    card = {"bet": "Under 206.5", "venue_name": "DraftKings", "price_american": -110, "market": "totals", "side": "Under"}
+    facts = [cb.fact("F3", "Fair chance: 50.5%"),
+             cb.trend_fact("T1", _trend("Pistons games stayed under 206.5 in 7 of their 21 games.", 7, 21), card),
+             cb.trend_fact("T2", _trend("Celtics games went under 206.5 in 15 of their 22 games.", 15, 22), card)]
+    wrong_pro = {"text": "Pistons games stayed under 206.5 in 7 of their 21 games.", "facts": ["T1"]}
+    right_pro = {"text": "Celtics games went under 206.5 in 15 of their 22 games.", "facts": ["T2"]}
+    wrong_con = {"text": "Celtics games went under 206.5 in 15 of their 22 games.", "facts": ["T2"]}
+    right_con = {"text": "Pistons games went over 206.5 in most games: 33% stayed under.", "facts": ["T1"]}
+    fair = {"text": "The fair chance is 50.5%.", "facts": ["F3"]}
+    out = cb.debate(card, facts, gen=_scripted([wrong_pro, right_pro], [wrong_con, right_con, fair],
+                                               [wrong_pro, right_pro], [wrong_con, right_con, fair]))
+    assert [p["facts"] for p in out["pros"]] == [["T2"]]
+    assert [p["facts"] for p in out["cons"]] == [["T1"], ["F3"]]
+    whys = [d["why"] for d in out["dropped"]]
+    assert "T1 is a trend that favors the Over, not this bet" in whys
+    assert "T2 is a trend that favors this bet, so it isn't a con" in whys
+    # spreads and moneylines aren't direction-checked by code (the prompt asks the agents to check)
+    spread = {**card, "market": "spreads", "side": "Detroit Pistons"}
+    out = cb.debate(spread, facts, gen=_scripted([wrong_pro], [wrong_con], [wrong_pro], [wrong_con]))
+    assert out["pros"] and out["cons"]
+
+
+def test_words_from_an_older_card_builder_are_not_shown(setup):
+    run(setup)
+    store = setup["store"]
+    key = next(iter(store.cards))
+    store.cards[key] = {**store.cards[key], "card_version": cb.CARD_VERSION - 1}
+    words = cb.load_upcoming(NOW, store)
+    assert key not in words and len(words) == len(store.cards) - 1

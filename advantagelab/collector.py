@@ -338,14 +338,17 @@ def logic_sweep(state: dict, now: datetime) -> dict | None:
 
 
 def write_cards(state: dict, now: datetime, changed: bool) -> dict | None:
-    """Let the card builder write cards whose facts changed. Runs after new prices or results, and keeps
-    going on later runs while cards are left over (each run has a time budget)."""
+    """Let the card builder write cards whose facts changed. Runs after new prices or results, once right after
+    a new card builder version (the feed hides words from older versions), and keeps going on later runs while
+    cards are left over (each run has a time budget)."""
     from advantagelab import cardbuilder
 
     cards_state = state.setdefault("cards", {})
-    if not (changed or cards_state.get("pending", True)):
+    new_version = cards_state.get("version") != cardbuilder.CARD_VERSION
+    if not (changed or new_version or cards_state.get("pending", True)):
         return None
     rep = cardbuilder.build_safely(now)
+    cards_state["version"] = cardbuilder.CARD_VERSION
     cards_state["pending"] = bool(rep.get("left") or rep.get("failed") or rep.get("error"))
     cards_state["last"] = _iso(now)
     return rep

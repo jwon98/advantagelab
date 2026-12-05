@@ -218,3 +218,19 @@ def test_api_turns_a_crash_into_an_error_event(monkeypatch):
     monkeypatch.setattr(app_module.ask, "run", boom)
     r = TestClient(app_module.app).post("/api/ask", json={"question": "anything"})
     assert json.loads(r.text.splitlines()[-1]) == {"type": "error", "message": "Something went wrong on our side. Try again."}
+
+
+def test_logic_checks_name_the_closest_pair_and_when():
+    from evals import fixture
+
+    d = fixture.build()
+    d["logic"]["tightest"]["pair"] = {"margin": 0.0042, "legs": ["Chiefs win", "Chiefs win by over 3.5"],
+                                     "at": "2026-12-06T18:00:00Z", "sport": "americanfootball_nfl",
+                                     "event_ticker": "KXNFLGAME-26DEC06KCDEN"}
+    r = ask.AskDB(d).query("SELECT closest_cents, closest_at, closest_league, closest_event, closest_pair "
+                           "FROM logic_checks WHERE check_name = 'pair'")
+    cents, at, league, event, pair = r["rows"][0]
+    assert cents == 0.42 and str(at).replace("T", " ").startswith("2026-12-06 18:00") and league == "NFL"
+    assert event == "KXNFLGAME-26DEC06KCDEN" and pair == "Chiefs win vs Chiefs win by over 3.5"
+    empty = ask.AskDB(d).query("SELECT closest_pair FROM logic_checks WHERE check_name = 'ladder'")
+    assert empty["rows"][0][0] == "a vs b"

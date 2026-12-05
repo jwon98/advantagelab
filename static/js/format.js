@@ -18,8 +18,13 @@ export function startTime(iso) {
   const now = new Date();
   const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase();
   const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
-  if (d.toDateString() === now.toDateString()) return `${d.getHours() >= 17 ? "Tonight" : "Today"} ${time}`;
+  const yesterday = new Date(now); yesterday.setDate(now.getDate() - 1);
+  if (d.toDateString() === now.toDateString()) {
+    if (d <= now) return `Started ${time}`;
+    return `${d.getHours() >= 17 ? "Tonight" : "Today"} ${time}`;
+  }
   if (d.toDateString() === tomorrow.toDateString()) return `Tomorrow ${time}`;
+  if (d.toDateString() === yesterday.toDateString()) return `Yesterday ${time}`;
   return `${d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })} ${time}`;
 }
 

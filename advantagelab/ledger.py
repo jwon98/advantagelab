@@ -99,7 +99,7 @@ class FirestoreBackend:
         from google.cloud import firestore
 
         self._fs = firestore
-        self.db = client or firestore.Client(project=config.project_id())
+        self.db = client or config.firestore_client()
         self.head_ref = self.db.collection(root).document("ledger")
         self.entries_ref = self.head_ref.collection("entries")
 

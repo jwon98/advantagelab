@@ -139,7 +139,9 @@ main { padding-top: var(--topbar); padding-bottom: calc(var(--tabbar) + var(--sa
 .words { display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; line-height: 1.35; color: var(--ink); }
 .words p { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .trend { background: var(--paper); border-radius: var(--r-s); padding: 6px 9px; }
-.words .trend { -webkit-line-clamp: 3; }
+.words .trend { display: block; }
+.words .trend .tq { -webkit-line-clamp: 3; }
+.words .trend .link { font-size: 12.5px; }
 .wlabel { font-weight: 700; color: var(--ink-2); margin-right: 2px; }
 .pc { position: relative; padding-left: 18px; }
 .pc .mark { position: absolute; left: 2px; top: 0; font-weight: 800; }
@@ -285,7 +287,8 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
   .prob b { font-size: 16px; }
   .explain { display: none; }
   .words { font-size: 12.5px; gap: 4px; }
-  .words .trend { -webkit-line-clamp: 2; padding: 5px 8px; }
+  .words .trend { padding: 5px 8px; }
+  .words .trend .tq { -webkit-line-clamp: 2; }
   .words .pc { display: none; }
   .card-actions .btn { min-height: 44px; }
   .slide { padding: 8px 10px; }
@@ -345,3 +348,4 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
 .pre { white-space: pre-line; }
 .search-chip { width: 100%; height: 76px; border: 0; margin-top: 6px; }
 .fc-list .item .sub b { font-variant-numeric: tabular-nums; }
+.nowrap { white-space: nowrap; }

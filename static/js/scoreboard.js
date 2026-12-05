@@ -17,7 +17,10 @@ const per100 = (v) => (v == null ? "n/a" : money(v, { sign: true }));
 function record(r) {
   if (r.kind === "baseline" && r.key === "random") return `${r.n} bet${r.n === 1 ? "" : "s"}, both sides averaged`;
   const wl = `${r.wins}–${r.losses}${r.pushes ? `–${r.pushes}` : ""}`;
-  return `${r.n} bet${r.n === 1 ? "" : "s"}, ${wl}`;
+  const unit = r.kind === "agent" ? "pick" : "bet";
+  const open = r.open ? `, ${r.open} waiting` : "";
+  if (!r.n && r.open) return `${r.open} ${unit}${r.open === 1 ? "" : "s"} waiting for a result`;
+  return `${r.n} graded ${unit}${r.n === 1 ? "" : "s"}, ${wl}${open}`;
 }
 
 function verdict(r) {
@@ -47,11 +50,13 @@ function rangeChart(rows) {
       : `${r.roi.low != null ? `<span class="whisker" style="left:${x(r.roi.low)}%;width:${x(r.roi.high) - x(r.roi.low)}%"></span>` : ""}
          <span class="dot" style="left:${x(m)}%"></span>`;
     const range = r.roi.low != null ? `${per100(r.roi.low)} to ${per100(r.roi.high)}` : "";
+    const nw = (v) => `<span class="nowrap">${esc(per100(v))}</span>`;      // never break after a minus sign
+    const rangeHtml = r.roi.low != null ? `${nw(r.roi.low)} to ${nw(r.roi.high)}` : "";
     const label = `${r.label}: ${m == null ? "no data yet" : `${per100(m)} per $100`}${range ? `, 95% range ${range}` : ""}, ${record(r)}`;
     return `<div class="rc-row ${r.kind}" tabindex="0" data-i="${i}" aria-label="${esc(label)}">
       <div class="rc-label"><b>${esc(r.label)}</b><span>${esc(record(r))}</span></div>
       <div class="rc-plot">${grid}${mark}</div>
-      <div class="rc-value"><b>${per100(m)}</b><span>${esc(range)}</span></div>
+      <div class="rc-value"><b>${per100(m)}</b><span>${rangeHtml}</span></div>
     </div>`;
   }).join("");
   return `<div class="rc" role="group" aria-label="Average return per $100 bet, with 95% range">
@@ -125,14 +130,16 @@ function ledgerLine(l) {
 
 function activityLine(a, first) {
   if (!a) return "";
-  const rules = Object.entries(a.rejected_by_rule || {}).slice(0, 3).map(([k, n]) => `${RULES[k] || k} (${n})`).join(", ");
+  // Most common first (the saved file keeps its keys in alphabetical order). A candidate can fail several rules.
+  const rules = Object.entries(a.rejected_by_rule || {}).sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k, n]) => `${RULES[k] || k} (${n})`).join(", ");
   const since = first ? new Date(first + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
   return `<p class="small muted">Since ${esc(since)}: ${a.pick_pulls} scheduled price check${a.pick_pulls === 1 ? "" : "s"} covering ${a.prices_checked.toLocaleString("en-US")} prices.
     The scouts flagged ${a.candidates} possible edge${a.candidates === 1 ? "" : "s"}, and ${a.passed} passed the risk rules.${rules ? ` Most common reasons for turning one down: ${esc(rules)}.` : ""}</p>`;
 }
 
 function pickItem(p) {
-  const pill = p.status === "open" ? `<span class="pill">Waiting</span>` : `<span class="pill ${p.result}">${RESULT[p.result] || esc(p.result)}</span>`;
+  const started = new Date(p.commence_time) <= Date.now();
+  const pill = p.status === "open" ? `<span class="pill">${started ? "Waiting for the result" : esc(countdown(p.commence_time))}</span>` : `<span class="pill ${p.result}">${RESULT[p.result] || esc(p.result)}</span>`;
   const graded = p.status === "graded"
     ? `<div class="sub">Return ${per100(p.return_per_100)} per $100. Closing line value ${p.clv_prob == null ? `n/a${p.close_note ? ` (${esc(p.close_note.toLowerCase())})` : ""}` : per100(100 * p.clv_prob)}.</div>` : "";
   return `<div class="item"><div class="top"><div class="title">${esc(p.bet)}</div>${pill}</div>

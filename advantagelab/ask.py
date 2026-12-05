@@ -72,7 +72,9 @@ SWIPES = [("swiped_at", "TIMESTAMP"), ("action", "VARCHAR"), ("card_kind", "VARC
           ("market", "VARCHAR"), ("bet", "VARCHAR"), ("venue", "VARCHAR"), ("price_american", "INTEGER"),
           ("fair_prob", "DOUBLE"), ("ev_per_100", "DOUBLE"), ("result", "VARCHAR"), ("return_per_100", "DOUBLE")]
 LOGIC = [("check_name", "VARCHAR"), ("description", "VARCHAR"), ("pairs", "INTEGER"),
-         ("crossed_before_fees", "INTEGER"), ("free_after_fees", "INTEGER"), ("closest_cents", "DOUBLE")]
+         ("crossed_before_fees", "INTEGER"), ("free_after_fees", "INTEGER"), ("closest_cents", "DOUBLE"),
+         ("closest_at", "TIMESTAMP"), ("closest_league", "VARCHAR"), ("closest_event", "VARCHAR"),
+         ("closest_pair", "VARCHAR")]
 FORECASTS = [("forecast_at", "TIMESTAMP"), ("league", "VARCHAR"), ("sport", "VARCHAR"), ("game_date", "DATE"),
              ("commence_time", "TIMESTAMP"), ("home_team", "VARCHAR"), ("away_team", "VARCHAR"),
              ("home_win_prob", "DOUBLE"), ("market_home_win_prob", "DOUBLE"), ("home_margin", "DOUBLE"),
@@ -102,7 +104,9 @@ Table baseline_bets: simple strategies on every finished game we priced (the com
 Table logic_checks: the Logic Scout's latest sweep of linked Kalshi markets.
   check_name ('ladder', 'game_spread', 'pair'), description, pairs (pairs compared), crossed_before_fees,
   free_after_fees (pairs that paid at least $1 for less, fees included), closest_cents (how far the closest
-  pair was from a free dollar, in cents; negative means it was free).
+  pair was from a free dollar, in cents; negative means it was free), and for that closest pair since Dec 4:
+  closest_at (when it was seen), closest_league, closest_event (the Kalshi event ticker), closest_pair (the
+  two markets, "A vs B").
 Table forecasts: the Forecaster's view of each game (a language model reading team stats and injury news,
   without the odds), logged in the ledger before the start, next to the market's view at the same moment.
   forecast_at, league, sport, game_date, commence_time, home_team, away_team, home_win_prob (0-1),
@@ -202,8 +206,16 @@ def logic_rows(doc: dict | None) -> list[dict]:
         return []
     return [{"check_name": c["check"], "description": c["label"], "pairs": c["pairs"],
              "crossed_before_fees": c["crossed"], "free_after_fees": c["arbs"],
-             "closest_cents": None if not c["tightest"] else round(100 * c["tightest"]["margin"], 2)}
+             "closest_cents": None if not c["tightest"] else round(100 * c["tightest"]["margin"], 2),
+             **_closest(c["tightest"])}
             for c in v["checks"]]
+
+
+def _closest(t: dict | None) -> dict:
+    if not t:
+        return {"closest_at": None, "closest_league": None, "closest_event": None, "closest_pair": None}
+    return {"closest_at": t.get("at"), "closest_league": config.SPORTS.get(t.get("sport"), {}).get("label", t.get("sport")),
+            "closest_event": t.get("event_ticker"), "closest_pair": " vs ".join(t.get("legs") or []) or None}
 
 
 def forecast_rows(entries: list[dict], bench: dict | None) -> list[dict]:
@@ -333,7 +345,9 @@ ANSWER_SYSTEM = f"""You write the answer to a question from the result of a SQL 
 - One to three short, plain sentences. Sentence case. No semicolons.
 - Use only numbers that appear in the result or the notes. Copy them as they are (you may round them, or
   write a 0-1 fraction as a percent). Never compute new numbers, never add numbers from memory.
-- Mention the sample size when the result has one. Small samples (under {SMALL_SAMPLE}) are "too few to tell much".
+- When the result measures how bets did (returns, profit, closing line value, win rate, Brier score), mention
+  the sample size, and call a sample under {SMALL_SAMPLE} bets "too few to tell much". Don't add that caveat to
+  counts, standings, prices or other plain facts.
 - If the result is empty, say plainly that there is nothing to show yet and why, using the notes.
 - Describe the past only. No predictions, no betting advice, never "lock", "guaranteed" or "sure thing"."""
 

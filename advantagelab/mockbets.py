@@ -81,9 +81,7 @@ class FirestoreBackend:
     name = "firestore"
 
     def __init__(self, collection: str = COLLECTION, client=None) -> None:
-        from google.cloud import firestore
-
-        self.db = client or firestore.Client(project=config.project_id())
+        self.db = client or config.firestore_client()
         self.col = self.db.collection(collection)
 
     def add(self, doc: dict) -> None:

@@ -153,6 +153,15 @@ def project_id() -> str | None:
         return None
 
 
+@lru_cache(maxsize=1)
+def firestore_client():
+    """One Firestore client per process, shared by every store. Making one sets up credentials and a
+    connection, which can take seconds, so a page that reads users, the ledger and cards pays it once."""
+    from google.cloud import firestore
+
+    return firestore.Client(project=project_id())
+
+
 def env_problem() -> str:
     """Why settings aren't being read, or "" if nothing looks wrong."""
     if (ROOT / ".env.txt").exists() and not (ROOT / ".env").exists():

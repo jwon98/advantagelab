@@ -400,6 +400,7 @@ scripted fake model and recorded API responses.
 |---|---|
 | Ask, 23 standard questions × 3 runs | pass@1 1.00, pass@3 1.00, pass^3 1.00. Median 9.0 s per question. 0 of 60 written answers dropped by the number check. |
 | Ask, 6 harder questions × 3 runs | pass@1 1.00, pass^3 1.00 (joins, date filters, a per-user table, "nothing yet" cases). Median 11.1 s. |
+| Ask re-run after the Dec 5 prompt changes (all 29 × 3, `ask_v3`) | pass@1, pass@3 and pass^3 still 1.00. 0 of 78 written answers dropped. Median 5.4 s. |
 | Card faithfulness, 23 live cards (22 best price, 1 edge) | 50 pros, 64 cons and 23 summaries shown. 1 point dropped before it was shown (an Advocate number not in its facts). Independent re-check of everything shown: 0 problems. 0 Editor fallbacks. |
 | Trends on those 4 games | 14 shown, all 14 matched when re-run. 2 dropped for a sample under 6 games. |
 | Judge calibration | 12 of 12 golden examples right (6 of 6 mistakes caught, 0 of 6 false alarms). |
@@ -414,7 +415,7 @@ agent handles these kinds of questions, not every question. The judge is itself 
 runs its verdict on the same trends moved by 1 (live 10 → 11 of 14, prompt v1 4 → 6 → 5 of 11). The card
 sample is one day of cards.
 
-### Hill-climbing (three rounds, measured before and after)
+### Hill-climbing (four rounds, measured before and after)
 
 **1. The Ask answer check (v1 → v2).** The first full run passed every SQL check, but the code check
 dropped 16 of 60 written answers. I read all 16. None was a wrong number. They were false alarms: a
@@ -439,6 +440,21 @@ and none of the old "projected line" mistakes. CARD_VERSION went to 2, so live c
 season" unfaithful because the query had `game_date < today`. That filter only limits the sample to games
 already played. The rubric now says so, and a golden example covers it. Calibration stayed at 100% (now
 12 examples), and that false alarm is gone.
+
+**4. Which trend a card uses, and which way it points (card v2 → v3, Dec 5).** Found by reading every live
+card on Dec 5. Of the 15 stored cards for the next two games, 4 showed a trend about another bet type (a
+totals trend on a spread or moneyline card), because a card fell back to any trend for the game. Two pros
+pointed the wrong way: "Celtics games finished under 206.5 in 9 of 22" was offered as a reason to bet the
+Under, but 9 of 22 is 41%, so it favors the Over. 8 of the 15 cards were also left over from card v1: the
+collector only rewrites the bets it currently targets, so a line that moved away kept its old words and
+an old trend ("within the spread margin"). Changes: a card only uses trends for its own bet type (or
+general ones) and shows none otherwise. Each trend fact now states its rate ("That is 33% of the games").
+The prompts say a pro must support this exact bet. For game totals, code works out which side a trend
+favors and drops a pro that rests on a trend for the other side, or a con that rests on one for this bet
+(`cardbuilder.trend_favors`, `wrong_way`). The feed ignores words from an older card version. The collector
+rewrites all cards once after a version change. Result, real Gemini on the 7 cards due at the time: 7 of 7
+trends match their bet type, both Under cards use the "went under in only 33% / 36%" trends as cons, and
+no point was dropped. That's one small batch, not a full re-run of the card faithfulness eval.
 
 **What to expect, honestly.** Six days is far too few bets to prove a profit. CLV and calibration are
 the early signals, and ROI will have a wide confidence interval. Either result is fine if it's measured

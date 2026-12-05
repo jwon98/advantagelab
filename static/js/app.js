@@ -26,7 +26,8 @@ async function route() {
   for (const a of document.querySelectorAll(".tabbar a")) {
     if (a.dataset.tab === page) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
-  view.innerHTML = `<div class="page"><p class="muted">Loading…</p></div>`;
+  view.innerHTML = `<div class="page"><p class="muted">Loading…</p><p class="small muted" data-slow hidden>Still loading. The first visit after a quiet spell takes up to half a minute while the server starts.</p></div>`;
+  const slow = setTimeout(() => { const el = view.querySelector("[data-slow]"); if (el) el.hidden = false; }, 4000);
   try {
     const mod = await PAGES[page]();
     if (mine !== token) return;
@@ -38,6 +39,8 @@ async function route() {
     view.innerHTML = `<div class="empty"><h2>Something went wrong</h2><p>${String(err.message || err)
       .replace(/[<>&]/g, "")}</p><button class="btn" type="button" id="retry">Try again</button></div>`;
     view.querySelector("#retry").addEventListener("click", route);
+  } finally {
+    clearTimeout(slow);
   }
 }
 

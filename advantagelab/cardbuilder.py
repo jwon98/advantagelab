@@ -35,7 +35,8 @@ from advantagelab.timeutil import iso, parse
 
 log = logging.getLogger("advantagelab.cardbuilder")
 ET = ZoneInfo("America/New_York")
-CARD_VERSION = 2                    # 2: trends must state the threshold they compare against (evals/judge_trends.py)
+CARD_VERSION = 3                    # 2: trends must state the threshold they compare against (evals/judge_trends.py)
+                                    # 3: only this bet type's trends, rates on trend facts, trend direction checked
 CARD_MIN_LEAD_MINUTES = 15          # no rewrites for games about to start
 TEAM_NAMES = sorted(set(NBA_TEAMS.values()) | set(NFL_TEAMS.values()), key=len, reverse=True)
 NUMBER = re.compile(r"(?<![\w.])[-+−]?\$?\d+(?:,\d{3})*(?:\.\d+)?%?")
@@ -318,9 +319,40 @@ def build_trends(event: dict, cards: list[dict], db, season: int, gen=None) -> d
 
 
 def trends_for_card(trends: list[dict], market: str) -> list[dict]:
-    """This bet type's trends first (most notable first), then general ones."""
-    return ([t for t in trends if t["market"] == market] + [t for t in trends if t["market"] == "any"]
-            + [t for t in trends if t["market"] not in (market, "any")])
+    """This bet type's trends first (most notable first), then general ones. Never another bet type's: a totals
+    trend on a spread card reads as if it were about the spread."""
+    return [t for t in trends if t["market"] == market] + [t for t in trends if t["market"] == "any"]
+
+
+UNDER_OVER = re.compile(r"\b(under|over)\b", re.I)
+
+
+def trend_favors(trend: dict, market: str) -> str | None:
+    """Which side of a game total a totals trend favors, worked out by code: "went under in 7 of 21 games" (33%)
+    favors the Over. None when it can't be told (not a totals trend, no rate, an even split, or the sentence
+    names both or neither of under and over)."""
+    if market != "totals" or trend.get("market") != "totals" or not trend.get("n") or trend.get("hits") is None:
+        return None
+    words = {w.lower() for w in UNDER_OVER.findall(trend["sentence"])}
+    if len(words) != 1:
+        return None
+    rate = trend["hits"] / trend["n"]
+    if rate == 0.5:
+        return None
+    word = words.pop()
+    return word.capitalize() if rate > 0.5 else ("Over" if word == "under" else "Under")
+
+
+def trend_fact(fid: str, trend: dict, card: dict) -> dict:
+    """A trend as a fact, with its rate spelled out so the agents can see which way it points."""
+    text = trend["sentence"]
+    if trend.get("hits") is not None and trend.get("n"):
+        text += f" That is {round(100 * trend['hits'] / trend['n'])}% of the games."
+    f = fact(fid, text)
+    favors = trend_favors(trend, card["market"])
+    if favors:
+        f["favors"] = favors
+    return f
 
 
 # --- Advocate, Skeptic, Editor ---------------------------------------------------------------------------------
@@ -355,19 +387,23 @@ STYLE = """Rules for every sentence:
 - Cite the fact ids each point relies on, e.g. ["F3", "T1"].
 - Plain words, sentence case, short sentences, at most 30 words a point. No semicolons. Avoid jargon.
 - Trends describe the past. They are context, not a prediction.
+- Check which way a trend points before using it. Each trend fact gives its rate. "Went under in 7 of 21
+  games (33%)" means the games mostly went over, so it supports an Over bet and counts against an Under bet.
 - Never say lock, guaranteed, sure thing, can't lose or free money. Don't tell the reader to bet."""
 
 ADVOCATE_SYSTEM = f"""You are the Advocate on a sports betting research team. Make the strongest honest case FOR
-the bet described, in 2 or 3 points, using only the fact sheet.
+the bet described, in 2 or 3 points, using only the fact sheet. Every point must support this exact bet (its
+side and line). A fact that favors the other side is not a pro, so leave it out.
 {STYLE}"""
 SKEPTIC_SYSTEM = f"""You are the Skeptic on a sports betting research team. Make the strongest honest case AGAINST
 the bet, in 2 or 3 points, using only the fact sheet. Remember the books' cut, small samples, and that trends
-describe the past. Then critique the Advocate's points: which are weak, and why (by their number, from 1).
+describe the past. A trend that favors the other side is a fair con. Then critique the Advocate's points:
+which are weak, and why (by their number, from 1).
 {STYLE}"""
 EDITOR_SYSTEM = f"""You are the Editor. Write the final words for a bet card from the Advocate's pros and the
 Skeptic's cons. Return a one-sentence summary that is balanced and doesn't tell the reader to bet, then the
 2 or 3 strongest pros and the 2 or 3 strongest cons. You may tighten the wording, but keep each point's
-meaning and its fact ids. Drop a pro the Skeptic showed is weak.
+meaning and its fact ids. Drop a pro the Skeptic showed is weak, and any pro that favors the other side.
 {STYLE}"""
 
 
@@ -379,10 +415,25 @@ def _points(points: list[dict]) -> str:
     return "\n".join(f"{i}. {p['text']} {json.dumps(p['facts'])}" for i, p in enumerate(points, 1)) or "(none)"
 
 
-def _check_all(points: list, facts: dict, agent: str, dropped: list) -> list[dict]:
+def wrong_way(point: dict, facts: dict[str, dict], side: str | None, role: str) -> str | None:
+    """A pro must not rest on a trend that favors the other side, and a con must not rest on one that favors
+    this bet. Checked by code where the direction is known (game totals, see trend_favors)."""
+    if not side:
+        return None
+    for fid in point.get("facts") or []:
+        favors = (facts.get(fid) or {}).get("favors")
+        if favors and role == "pro" and favors != side:
+            return f"{fid} is a trend that favors the {favors}, not this bet"
+        if favors and role == "con" and favors == side:
+            return f"{fid} is a trend that favors this bet, so it isn't a con"
+    return None
+
+
+def _check_all(points: list, facts: dict, agent: str, dropped: list, side: str | None = None,
+               role: str | None = None) -> list[dict]:
     ok = []
     for p in points or []:
-        why = check_point(p, facts)
+        why = check_point(p, facts) or (wrong_way(p, facts, side, role) if role else None)
         if why:
             dropped.append({"agent": agent, "text": p.get("text"), "why": why})
         else:
@@ -397,16 +448,17 @@ def debate(card: dict, facts: list[dict], gen=None) -> dict:
     sheet = _sheet(facts)
     head = f"Bet: {card['bet']} at {card['venue_name']} {_american(card['price_american'])}\n\nFact sheet:\n{sheet}"
     dropped, usage = [], {}
+    side = card.get("side") if card.get("market") == "totals" else None
 
     with tracing.span("agent.advocate", role="generator") as s:
         adv, usage["advocate"] = gen(f"{head}\n\nWrite the case for this bet.", POINTS_SCHEMA, ADVOCATE_SYSTEM, "low")
-        pros = _check_all(adv.get("points"), by_id, "advocate", dropped)
+        pros = _check_all(adv.get("points"), by_id, "advocate", dropped, side, "pro")
         tracing.set(s, points_kept=len(pros))
 
     with tracing.span("agent.skeptic", role="critic") as s:
         skp, usage["skeptic"] = gen(f"{head}\n\nThe Advocate's points:\n{_points(pros)}\n\nWrite the case against "
                                     "this bet, then critique the Advocate's points.", SKEPTIC_SCHEMA, SKEPTIC_SYSTEM, "low")
-        cons = _check_all(skp.get("points"), by_id, "skeptic", dropped)
+        cons = _check_all(skp.get("points"), by_id, "skeptic", dropped, side, "con")
         critiques = [c for c in skp.get("critiques") or [] if isinstance(c.get("advocate_point"), int)]
         tracing.set(s, points_kept=len(cons), critiques=len(critiques))
 
@@ -418,8 +470,8 @@ def debate(card: dict, facts: list[dict], gen=None) -> dict:
                 "The Skeptic's critiques of the pros:\n"
                 + ("\n".join(f"- pro {c['advocate_point']}: {c['why_weak']}" for c in critiques) or "(none)"),
                 EDITOR_SCHEMA, EDITOR_SYSTEM, "low")
-        e_pros = _check_all(ed.get("pros"), by_id, "editor", dropped)[:3]
-        e_cons = _check_all(ed.get("cons"), by_id, "editor", dropped)[:3]
+        e_pros = _check_all(ed.get("pros"), by_id, "editor", dropped, side, "pro")[:3]
+        e_cons = _check_all(ed.get("cons"), by_id, "editor", dropped, side, "con")[:3]
         why = check_summary((ed.get("summary") or "").strip(), by_id)
         if why:
             dropped.append({"agent": "editor", "text": ed.get("summary"), "why": f"summary: {why}"})
@@ -464,9 +516,7 @@ class MemoryStore:
 
 class FirestoreStore:
     def __init__(self, client=None):
-        from google.cloud import firestore
-
-        self.db = client or firestore.Client(project=config.project_id())
+        self.db = client or config.firestore_client()
         self.cards = self.db.collection("advantagelab_cards")
         self.trends = self.db.collection("advantagelab_trends")
 
@@ -548,7 +598,7 @@ def build_card(card: dict, event_cards: list[dict], book, store, db_for, now: da
     with (trend_lock or threading.Lock()):
         trends, fresh = event_trends(card, event_cards, store, db_for, now, gen)
     picked = trends_for_card(trends.get("verified", []), card["market"])[:3]
-    facts = fact_sheet(card, book, now) + [fact(f"T{i}", t["sentence"]) for i, t in enumerate(picked, 1)]
+    facts = fact_sheet(card, book, now) + [trend_fact(f"T{i}", t, card) for i, t in enumerate(picked, 1)]
     words = debate(card, facts, gen)
     doc = {
         "bet_key": card["bet_key"], "event_id": card["event_id"], "sport": card["sport"], "market": card["market"],
@@ -701,6 +751,7 @@ def public(doc: dict) -> dict:
 
 
 def load_upcoming(now: datetime, store=None) -> dict[str, dict]:
-    """bet_key → public card words, for games that haven't started."""
+    """bet_key → public card words, for games that haven't started. Words from an older card builder are left
+    out: the collector only rewrites the bets it currently targets, so a line that moved away keeps its old doc."""
     store = store or default_store()
-    return {d["bet_key"]: public(d) for d in store.upcoming_cards(now)}
+    return {d["bet_key"]: public(d) for d in store.upcoming_cards(now) if d.get("card_version") == CARD_VERSION}

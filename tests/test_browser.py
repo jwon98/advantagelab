@@ -274,6 +274,8 @@ def test_card_words_trend_sheet_and_details(written, page, browser, server):
     small.wait_for_selector(".card")
     c = small.locator(".reel .card").first
     assert c.locator(".words .trend").is_visible() and not c.locator(".words .pc").first.is_visible()
+    link, trend = c.locator(".words .trend .link").bounding_box(), c.locator(".words .trend").bounding_box()
+    assert link["y"] + link["height"] <= trend["y"] + trend["height"] + 1     # never clipped by the trend box
     box = c.locator(".card-foot").bounding_box()
     assert box["y"] + box["height"] <= 640 - 62
     ctx.close()
