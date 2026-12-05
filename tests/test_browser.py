@@ -363,3 +363,55 @@ def test_forecaster_in_card_details_and_on_the_scoreboard(forecasted, page, serv
     assert "Forecaster vs the market" in sb and "Forecasts logged" in sb and "Who wins: Brier" in sb
     assert "Only 1 finished game, too few to tell much" in sb and "1 of 1 games" in sb
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
+
+
+# --- pick'em entries (PrizePicks 2-pick) ------------------------------------------------------------------------
+
+@pytest.fixture
+def pickem_market(monkeypatch):
+    """Two NBA games with player prop lines at five books and PrizePicks (tests/test_pickem.py), no game lines."""
+    from tests import test_pickem as tp
+
+    book = quotes.QuoteBook(tp.all_rows(), tp.NOW)
+    monkeypatch.setattr(app_module, "now_utc", lambda: tp.NOW)
+    monkeypatch.setattr(app_module.quotes, "current", lambda now: book)
+    monkeypatch.setattr(app_module.feed, "ledger_picks", lambda: [])
+    monkeypatch.setattr(app_module.feed, "load_history", lambda now: {})
+    return tp
+
+
+@pytest.mark.parametrize("size", [PHONE, {**PHONE, "viewport": {"width": 360, "height": 640}}])
+def test_pickem_card_details_and_mock_entry(browser, server, pickem_market, size):
+    ctx = browser.new_context(**size)
+    p = ctx.new_page()
+    errors = []
+    p.on("pageerror", lambda e: errors.append(str(e)))
+    p.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    p.goto(server + "/#/feed")
+    p.wait_for_selector(".card.entry")
+    card = p.locator(".reel .card").first
+    assert "Best 2-pick" in card.locator(".tag").inner_text()
+    assert card.locator(".leg").count() == 2 and card.locator(".meter .tick").count() == 2
+    assert "Jayson Tatum over 22.5 points" in card.inner_text() and "Ja Morant over 17.5 points" in card.inner_text()
+    assert "57.7%" in card.inner_text() and "per $100 entry" in card.inner_text()
+    # the whole card, buttons included, fits the screen, and nothing scrolls sideways
+    box, vh = card.locator(".card-actions").bounding_box(), size["viewport"]["height"]
+    assert box["y"] + box["height"] <= vh - 62
+    assert p.evaluate("document.documentElement.scrollWidth") <= size["viewport"]["width"]
+    # Details: the math, written out
+    card.locator("[data-details]").click()
+    sheet = p.locator(".sheet")
+    assert "Both picks must hit" in sheet.inner_text() and "refunded" in sheet.inner_text()
+    sheet.locator("[data-close]").click()
+    # mock entry, then My bets
+    card.locator("[data-act=mock]").click()
+    p.locator(".sheet input").fill("20")
+    assert "+$40.00" in p.locator(".sheet").inner_text()
+    p.locator(".sheet [data-place]").click()
+    p.wait_for_selector("#toast:not([hidden])")
+    assert "Mock entry placed" in p.locator("#toast").inner_text()
+    p.goto(server + "/#/bets")
+    p.wait_for_selector(".item")
+    assert "PrizePicks 2-pick" in p.locator(".item").first.inner_text()
+    ctx.close()
+    assert not errors, errors

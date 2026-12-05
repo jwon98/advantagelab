@@ -10,6 +10,10 @@ Rules:
 - Graded after the game with the referee's own settle(): win, loss, push, or void if no final score
   arrives within 4 days. Settled bets never change again.
 
+Mock entries (PrizePicks 2-pick Power Plays) are mock bets too (kind "entry"): placed only if both picks are
+still listed at the same line, paid 3x if both hit, graded from Kalshi's settled player stats with PrizePicks'
+rules (pickem.py). Cancellable until the first game starts.
+
 Stored per bet in Firestore collection "advantagelab_mock_bets" (field `user` = the IAP email), apart
 from the agents' ledger. Tests use the in-memory backend.
 """
@@ -171,6 +175,66 @@ def place(user: str, quote: dict | None, stake, seen_price_decimal: float, now: 
     return doc
 
 
+def place_entry(user: str, leg_keys: list[str], stake, now: datetime, current_legs: list[dict],
+                current_lines: dict[tuple, float] | None = None, backend=None, card: dict | None = None) -> dict:
+    """Place a mock 2-pick PrizePicks entry. `current_legs`: the pick'em legs priced now (QuoteBook.pickem_legs).
+    `current_lines`: (event_id, market, player, side) → PrizePicks' line now, to say what moved."""
+    from advantagelab import pickem
+
+    backend = backend or default_backend()
+    if not user:
+        raise MockBetError("Sign in to place mock bets.")
+    keys = list(dict.fromkeys(leg_keys or []))
+    if len(keys) != 2:
+        raise MockBetError("A 2-pick entry needs exactly two different picks.")
+    stake = clean_stake(stake)
+    by_key = {leg["bet_key"]: leg for leg in current_legs}
+    legs = []
+    for k in keys:
+        leg = by_key.get(k)
+        if leg is None:
+            parts = k.split("|")
+            line = (current_lines or {}).get((parts[0], parts[1], parts[2], parts[3])) if len(parts) == 5 else None
+            who = parts[2] if len(parts) == 5 else "A player"
+            raise MockBetError(f"{who}'s line at PrizePicks is now {line:g}. Check the new line and try again."
+                               if line is not None else f"{who}'s pick isn't available at PrizePicks right now.")
+        legs.append(leg)
+    if any(parse(leg["commence_time"]) <= now for leg in legs):
+        raise MockBetError("A game in this entry has started, so mock entries are closed.")
+    if legs[0]["event_id"] == legs[1]["event_id"]:
+        raise MockBetError("Pick two players from different games. Players in one game move together.")
+    if props_name(legs[0]) == props_name(legs[1]):
+        raise MockBetError("Pick two different players.")
+    if not all(leg.get("gradeable", True) for leg in legs):
+        raise MockBetError("Kalshi doesn't list one of these players, so the entry couldn't be graded.")
+    e = pickem.make_entry(legs)
+    keep = ("bet_key", "sport", "event_id", "commence_time", "home_team", "away_team", "market", "player", "side",
+            "point", "pick", "fair_prob", "priced_at")
+    doc = {
+        "id": uuid.uuid4().hex[:16], "user": user, "status": "open", "kind": "entry", "placed_at": iso(now),
+        "bet_key": e["entry_key"], "entry_key": e["entry_key"], "sport": legs[0]["sport"], "sports": e["sports"],
+        "event_id": None, "commence_time": e["commence_time"], "last_start": e["last_start"],
+        "home_team": None, "away_team": None, "market": pickem.MARKET, "side": None, "point": None, "bet": e["bet"],
+        "player": None, "settle_ticker": None, "venue": pickem.VENUE, "venue_name": pickem.VENUE_NAME, "venue_ref": None,
+        "legs": [{k: leg[k] for k in keep} for leg in e["legs"]], "payout": e["payout"],
+        "price_decimal": e["payout"], "price_american": round(oddsmath.decimal_to_american(e["payout"])),
+        "priced_at": min(leg["priced_at"] for leg in legs), "price_age_minutes": max(leg.get("age_minutes") or 0 for leg in legs),
+        "stake": stake, "to_win": round(stake * (e["payout"] - 1), 2),
+        "fair_prob": e["hit_prob"], "prob_lose": e["prob_lose"],
+        "expected_profit": round(stake * e["ev_per_100"] / 100, 2),
+        "card": card or None, "result": None, "profit": None, "settled_at": None,
+    }
+    backend.add(doc)
+    log.info("Mock entry %s placed: %s, $%.2f", doc["id"], doc["bet"], stake)
+    return doc
+
+
+def props_name(leg: dict) -> str:
+    from advantagelab.props import norm_name
+
+    return norm_name(leg.get("player"))
+
+
 def cancel(user: str, bet_id: str, now: datetime, backend=None) -> dict:
     backend = backend or default_backend()
     doc = backend.get(bet_id)
@@ -198,7 +262,7 @@ def summary(bets: list[dict]) -> dict:
         "open": sum(1 for b in bets if b["status"] == "open"),
         "open_stake": round(sum(b["stake"] for b in bets if b["status"] == "open"), 2),
         "settled": len(settled),
-        "wins": sum(1 for b in settled if b["result"] == "win"),
+        "wins": sum(1 for b in settled if b["result"] in ("win", "partial")),     # partial: a pick'em hit + tie
         "losses": sum(1 for b in settled if b["result"] == "loss"),
         "pushes": sum(1 for b in settled if b["result"] == "push"),
         "staked": round(staked, 2), "profit": profit,
@@ -214,9 +278,13 @@ def grade_open(now: datetime, results: dict[str, dict] | None = None, backend=No
     """Settle every open mock bet whose game has a final score (player props: whose Kalshi contract has
     settled), for all users. `which`: "all", "games" or "props"."""
     backend = backend or default_backend()
-    open_bets = [b for b in backend.open_bets() if parse(b["commence_time"]) <= now
-                 and (which == "all" or (which == "props") == is_prop(b.get("market")))]
     report = {"settled": 0, "voided": 0, "waiting": 0, "errors": []}
+    started = [b for b in backend.open_bets() if parse(b["commence_time"]) <= now]
+    entries = [b for b in started if b.get("kind") == "entry"]
+    if which in ("all", "props") and entries:
+        _grade_entries(entries, now, backend, report)
+    open_bets = [b for b in started if b.get("kind") != "entry"
+                 and (which == "all" or (which == "props") == is_prop(b.get("market")))]
     if not open_bets:
         return report
     games = [b for b in open_bets if not is_prop(b.get("market"))]
@@ -272,3 +340,36 @@ def grade_open(now: datetime, results: dict[str, dict] | None = None, backend=No
             log.exception("Settling mock bet %s failed", b["id"])
             report["errors"].append({"id": b["id"], "error": f"{exc.__class__.__name__}: {exc}"[:200]})
     return report
+
+
+def _grade_entries(entries: list[dict], now: datetime, backend, report: dict) -> None:
+    """Settle mock PrizePicks entries from Kalshi's settled player stats, by PrizePicks' rules (pickem.py)."""
+    from advantagelab import pickem
+
+    waiting = [b for b in entries if parse(b.get("last_start") or b["commence_time"]) <= now]
+    report["waiting"] += len(entries) - len(waiting)
+    if not waiting:
+        return
+    index = pickem.settled_index(pickem.load_settled([leg for b in waiting for leg in b["legs"]], now))
+    for b in waiting:
+        try:
+            settles = [pickem.settle_leg(leg, index) for leg in b["legs"]]
+            if all(x["result"] for x in settles):
+                res, multiple = pickem.entry_result([x["result"] for x in settles])
+                backend.update(b["id"], {
+                    "status": "settled", "result": res, "settled_at": iso(now), "multiple": multiple,
+                    "profit": round(b["stake"] * (multiple - 1), 2),
+                    "leg_results": [{"pick": leg["pick"], "result": x["result"], "value": x["value"]}
+                                    for leg, x in zip(b["legs"], settles)],
+                    **({"note": "A player didn't play, so PrizePicks refunds a 2-pick entry."} if "dnp" in
+                       [x["result"] for x in settles] else {})})
+                report["voided" if res == "void" else "settled"] += 1
+            elif now - parse(b.get("last_start") or b["commence_time"]) > timedelta(hours=referee.VOID_AFTER_HOURS):
+                backend.update(b["id"], {"status": "settled", "result": "void", "profit": 0.0, "settled_at": iso(now),
+                                         "note": "Kalshi hadn't settled both players' stats 4 days after the start"})
+                report["voided"] += 1
+            else:
+                report["waiting"] += 1
+        except Exception as exc:  # noqa: BLE001
+            log.exception("Settling mock entry %s failed", b["id"])
+            report["errors"].append({"id": b["id"], "error": f"{exc.__class__.__name__}: {exc}"[:200]})

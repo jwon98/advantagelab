@@ -3,7 +3,7 @@
 // Buttons and keys do the same: ← pass, → save, ↑ ↓ move. Every swipe can be undone from the toast.
 import { api } from "./api.js";
 import { american, ago, countdown, esc, evClass, money, pct, startTime } from "./format.js";
-import { openMockBet } from "./mockbet.js";
+import { openMockBet, openMockEntry } from "./mockbet.js";
 import { closeSheet, explain, openSheet, sheetOpen, toast } from "./sheet.js";
 
 const THRESHOLD = 0.3;          // share of the card width that commits a swipe
@@ -151,6 +151,97 @@ function cardHtml(c) {
   </article>`;
 }
 
+// --- pick'em entries (PrizePicks 2-pick) -----------------------------------------------------------------------
+
+const isEntry = (c) => c.market === "pickem";
+
+// One pick of an entry: the pick, its game, and its fair chance on a small meter with the break-even marked.
+function legHtml(leg, c) {
+  const p = leg.fair_prob, be = c.break_even;
+  const good = p >= be;
+  return `<li class="leg">
+    <div class="leg-top"><b>${esc(leg.pick)}</b><span class="leg-p ${good ? "up" : ""}">${pct(p)}</span></div>
+    <div class="leg-sub">${esc(leg.league)} · ${esc(leg.away_team)} at ${esc(leg.home_team)} · ${esc(startTime(leg.commence_time))}</div>
+    <div class="meter" role="img" aria-label="Fair chance ${pct(p)}. Each pick needs ${pct(be, 1)} to break even.">
+      <span class="fill ${good ? "good" : ""}" style="width:${(100 * p).toFixed(1)}%"></span>
+      <span class="tick" style="left:${(100 * be).toFixed(1)}%"></span></div>
+  </li>`;
+}
+
+function entryCardHtml(c) {
+  const edge = c.kind === "edge";
+  const ev = c.ev_per_100;
+  const explainLine = edge
+    ? (c.edge_gone ? "" : `Both picks are more likely than the ${pct(c.break_even, 1)} each one needs, by the sportsbooks' own lines. Picked by the pick'em agent.`)
+    : (ev != null && ev >= 0
+      ? "No agent entry here, but this pair is worth about break-even or better."
+      : `No edge found. Each pick needs a ${pct(c.break_even, 1)} chance, and PrizePicks' lines sit close to the sportsbooks'. This is the best pair on the board now.`);
+  return `
+  <article class="card entry ${edge ? "edge" : ""} ${c.edge_gone ? "gone" : ""}" data-id="${esc(c.id)}" aria-label="PrizePicks 2-pick: ${esc(c.bet)}">
+    <div class="stamp save" aria-hidden="true">Save</div><div class="stamp pass" aria-hidden="true">Pass</div>
+    <div class="card-head">
+      <div class="meta">${esc(c.league)} · ${esc(startTime(c.commence_time))} · <span data-countdown="${esc(c.commence_time)}">${esc(countdown(c.commence_time))}</span></div>
+      <button class="tag ${edge ? "edge" : ""}" type="button" data-explain="pickem">${edge ? "PrizePicks 2-pick" : "Best 2-pick"}</button>
+    </div>
+    <div>
+      <div class="bet">2-pick Power Play</div>
+      <div class="where">at <b>PrizePicks</b>, pays <b class="num">${c.payout}x</b> if both picks hit</div>
+    </div>
+    <ul class="legs">${c.legs.map((leg) => legHtml(leg, c)).join("")}</ul>
+    ${c.edge_gone ? `<div class="edge-note">${esc(c.edge_note || "Edge gone")}</div>` : ""}
+    <div>
+      <div class="label">${edge && !c.edge_gone ? "Estimated edge" : "Expected value"} <button class="q" type="button" data-explain="ev" aria-label="What is expected value?">?</button></div>
+      <div class="big"><span class="value ${evClass(ev)}">${ev == null ? "n/a" : money(ev, { sign: true })}</span><span class="unit">per $100 entry</span></div>
+    </div>
+    <div class="probs">
+      <div class="prob"><b>${pct(c.hit_prob)}</b><span>Chance both hit <button class="q" type="button" data-explain="fair" aria-label="What is fair chance?">?</button></span></div>
+      <div class="prob"><b>${pct(c.break_even, 1)}</b><span>Each pick needs <button class="q" type="button" data-explain="breakeven" aria-label="Why 57.7%?">?</button></span></div>
+    </div>
+    ${explainLine ? `<p class="explain">${explainLine}</p>` : ""}
+    <div class="grow"></div>
+    <div class="facts">
+      <span>Chance this loses: <b>${pct(c.prob_lose)}</b></span>
+      ${c.stake ? `<span>Paper stake: <b>${money(c.stake)}</b></span>` : `<span>Flex play: <b class="${evClass(c.flex_ev_per_100)}">${money(c.flex_ev_per_100, { sign: true })}</b></span>`}
+    </div>
+    <div class="facts tiny"><span>Lines checked ${esc(ago(c.age_minutes))}</span><button class="btn ghost small" type="button" data-details>Details</button></div>
+    <div class="card-actions">
+      <button class="btn" type="button" data-act="pass" aria-label="Pass">Pass</button>
+      <button class="btn primary" type="button" data-act="mock">Mock entry</button>
+      <button class="btn" type="button" data-act="save" aria-label="Save">Save</button>
+    </div>
+    <div class="card-foot">Paper bets only. 21+. Gambling problem? Call ${HELP}.</div>
+  </article>`;
+}
+
+function entryDetailsHtml(c) {
+  const p = c.pick;
+  const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const pick = p ? `<p class="section-title">The agent's entry</p>
+      <div class="row"><span>Logged</span><b>${esc(when(p.logged_at))}</b></div>
+      ${p.legs.map((l) => `<div class="row"><span>${esc(l.pick)}</span><b>${pct(l.fair_prob, 1)} then</b></div>`).join("")}
+      <div class="row"><span>Estimated edge then</span><b class="${evClass(p.ev_per_100)}">${money(p.ev_per_100, { sign: true })} per $100</b></div>
+      <div class="row"><span>Ledger entry</span><b class="num">#${p.seq} · ${esc(p.hash)}</b></div>
+      <p class="tiny muted">Logged before the first game started, in the same fingerprinted ledger as every other pick. The referee grades it after both games, whether or not anyone plays it.</p>` : "";
+  const legs = c.legs.map((l) => `<div class="leg-detail">
+      <p class="small"><b>${esc(l.pick)}</b>: fair chance <b>${pct(l.fair_prob, 1)}</b></p>
+      <p class="tiny muted">${esc(l.away_team)} at ${esc(l.home_team)} · ${esc(startTime(l.commence_time))}. Line checked ${esc(ago(l.age_minutes))}.
+        ${l.fair_source === "model" ? esc(l.fair_note || "") : `The average no-vig chance at ${l.books.length} sportsbooks that offer this exact line.`}</p></div>`).join("");
+  const [a, b] = c.legs;
+  return `<h2>2-pick Power Play at PrizePicks</h2><p class="muted small">${esc(c.bet)}</p>
+    ${pick}
+    <p class="section-title">The picks</p>${legs}
+    <p class="section-title">The math</p>
+    <p class="small">Both picks must hit. They're in different games, so their chances multiply: ${pct(a.fair_prob, 1)} × ${pct(b.fair_prob, 1)} = <b>${pct(c.hit_prob, 1)}</b>.
+      A Power Play pays ${c.payout}x, so it's worth ${c.payout} × ${pct(c.hit_prob, 1)} − 1 = <b class="${evClass(c.ev_per_100)}">${money(c.ev_per_100, { sign: true })} per $100</b>.
+      With two equal picks, each needs ${pct(c.break_even, 1)} to break even. Picking at random (50% each) loses $25 per $100.</p>
+    <p class="small">A Flex play (2x if both hit, 0.5x if one does) would be worth <b class="${evClass(c.flex_ev_per_100)}">${money(c.flex_ev_per_100, { sign: true })} per $100</b>, and needs ${pct(c.flex_break_even, 1)} per pick. Power is worth more whenever both picks are over 50%.</p>
+    <p class="section-title">How it's graded</p>
+    <p class="small">By PrizePicks' standard rules. If a player doesn't play, a 2-pick entry is refunded. A hit and a tie pay 1.5x, a miss and a tie pay nothing.
+      Kalshi's settled market for each player reports the final stat, and code grades each pick from it. Payouts can differ by state and promotion, so check the app.</p>
+    <p class="tiny muted">PrizePicks has no odds, so every chance here comes from the sportsbooks' over/under prices for the same player, stat and line, with each book's cut removed. Computed by code, not a language model.</p>
+    <div class="actions"><button class="btn" type="button" data-close>Close</button></div>`;
+}
+
 function detailsHtml(c) {
   const books = c.books.map((b) => `<div class="row"><span>${esc(b.venue_name)}</span><b>${american(b.price_american)} <span class="tiny muted">${esc(ago(b.age_minutes))}</span></b></div>`).join("");
   const r = c.venue_ref;
@@ -229,7 +320,7 @@ async function loadForecast(sheet, card) {
 }
 
 function openDetails(card) {
-  const sheet = openSheet(detailsHtml(card), { label: "Card details" });
+  const sheet = openSheet(isEntry(card) ? entryDetailsHtml(card) : detailsHtml(card), { label: "Card details" });
   sheet.querySelector("[data-close]").addEventListener("click", closeSheet);
   sheet.addEventListener("click", (e) => {
     const t = e.target.closest("[data-explain]");
@@ -250,7 +341,10 @@ function openSettings(onSaved) {
   const sheet = openSheet(`
     <h2>Your feed</h2>
     <p class="muted small">The feed only shows bets at the books you pick, and prices each card at the best of them.</p>
-    <fieldset><legend>Sportsbooks</legend><div class="chips">${chips("books", state.book_options, s.books)}</div></fieldset>
+    <fieldset><legend>Sportsbooks</legend><div class="chips">${chips("books", state.book_options.filter((o) => o.group !== "dfs"), s.books)}</div></fieldset>
+    ${state.book_options.some((o) => o.group === "dfs") ? `<fieldset><legend>Pick'em apps</legend>
+      <div class="chips">${chips("books", state.book_options.filter((o) => o.group === "dfs"), s.books)}</div>
+      <p class="tiny muted" style="margin:6px 0 0">Shows 2-pick PrizePicks entries, priced from the sportsbooks' player prop lines. Needs the player props bet type below.</p></fieldset>` : ""}
     <fieldset><legend>Sports</legend><div class="chips">${chips("sports", state.sport_options, s.sports)}</div></fieldset>
     <fieldset><legend>Bet types</legend><div class="chips">${chips("markets", markets, s.markets)}</div></fieldset>
     <fieldset><legend>Minimum edge for "Edge found" cards: <span data-f="min"></span></legend>
@@ -311,7 +405,7 @@ export async function render(view, { actions, isCurrent }) {
   function slideFor(c) {
     const s = document.createElement("section");
     s.className = "slide";
-    s.innerHTML = cardHtml(c);
+    s.innerHTML = isEntry(c) ? entryCardHtml(c) : cardHtml(c);
     return s;
   }
 
@@ -439,7 +533,8 @@ export async function render(view, { actions, isCurrent }) {
     } else if (t.dataset.trend !== undefined) {
       openTrend(card);
     } else if (t.dataset.act === "mock") {
-      openMockBet(card, { books: card.books, other: card.other_side, pickSeq: card.pick_seq });
+      if (isEntry(card)) openMockEntry(card, { pickSeq: card.pick_seq });
+      else openMockBet(card, { books: card.books, other: card.other_side, pickSeq: card.pick_seq });
     } else if (t.dataset.act) {
       act(card, t.dataset.act, el);
     }

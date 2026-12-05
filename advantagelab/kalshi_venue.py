@@ -214,7 +214,8 @@ def prop_rows(odds_rows: list[dict], kalshi_rows: list[dict]) -> tuple[list[dict
         krows = [r for r in kalshi_rows if r.get("sport") == sport and r.get("series") in PROP_SERIES
                  and r.get("status") == "active" and r.get("strike_type") == "greater"
                  and r.get("floor_strike") is not None]
-        books = [r for r in odds_rows if r.get("sport") == sport and is_prop(r.get("market")) and r.get("player")]
+        books = [r for r in odds_rows if r.get("sport") == sport and is_prop(r.get("market")) and r.get("player")
+                 and r.get("book") not in config.DFS_BOOKS]       # sportsbooks only: PrizePicks has no prices
         if not krows or not books:
             continue
         games = match_games(books, krows, sport)

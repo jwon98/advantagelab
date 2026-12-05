@@ -22,8 +22,8 @@ from fastapi.staticfiles import StaticFiles
 
 from pydantic import BaseModel, Field
 
-from advantagelab import (ask, cardbuilder, config, feed, logicwatch, mockbets, quotes, referee, scoreboard, snapshots,
-                          stats, tracing, users)
+from advantagelab import (ask, cardbuilder, config, feed, logicwatch, mockbets, pickem, quotes, referee, scoreboard,
+                          snapshots, stats, tracing, users)
 from advantagelab.candidates import is_prop
 from advantagelab.timeutil import parse
 from advantagelab.timeutil import now_utc
@@ -94,7 +94,8 @@ def status():
 # --- feed, settings, swipes, saved ------------------------------------------------------------------------------
 
 def _book_options() -> list[dict]:
-    return [{"key": b, "name": config.BOOK_NAMES.get(b, b)} for b in config.BETTABLE_BOOKS]
+    return [{"key": b, "name": config.BOOK_NAMES.get(b, b), "group": "dfs" if b in config.DFS_BOOKS else "book"}
+            for b in users.BOOK_CHOICES]
 
 
 @app.get("/api/feed")
@@ -105,12 +106,12 @@ def get_feed(request: Request):
     book = quotes.current(now)
     swiped = {s["card_id"] for s in users.swipes(user)}
     history = feed.cached("history", lambda: feed.load_history(now))
-    cards = feed.build(book, feed.ledger_picks(), settings, now, swiped, history)
+    cards = feed.build(book, feed.ledger_picks(), settings, now, swiped, history, feed.ledger_entries())
     feed.attach_writeups(cards, feed.cached("writeups", lambda: _writeups(now)))
     feed.attach_forecasts(cards, feed.ledger_entries())
     as_of = {}
     for r in book.rows:
-        if r["book"] != "kalshi":
+        if r["book"] != "kalshi" and r["book"] not in config.DFS_BOOKS:
             as_of[r["sport"]] = max(as_of.get(r["sport"], ""), r["ts"])
     return {"user": user, "settings": settings, "cards": cards, "generated_at": now.isoformat(),
             "sportsbook_prices_at": as_of, "book_options": _book_options(),
@@ -168,7 +169,9 @@ def saved(request: Request):
     settlements = {}
     for sport in sorted({c["sport"] for c in started}):
         results.update(feed.cached(f"results-{sport}", lambda sport=sport: referee.load_results(sport, window, now)))
-    for sport in sorted({c["sport"] for c in started if is_prop(c.get("market"))}):
+    prop_sports = {c["sport"] for c in started if is_prop(c.get("market"))}
+    prop_sports |= {leg["sport"] for c in started for leg in (c.get("legs") or [])}      # pick'em entries
+    for sport in sorted(prop_sports):
         settlements.update(feed.cached(f"settled-{sport}",
                                        lambda sport=sport: referee.load_prop_settlements(sport, window, now)))
     return {"items": feed.saved_status(sw, quotes.current(now), settings, now, results, settlements)}
@@ -182,7 +185,9 @@ def get_scoreboard(request: Request):
     user = current_user(request)
     bench = feed.cached("baselines", scoreboard.load)
     logic = feed.cached("logic", logicwatch.load)
-    return scoreboard.view(feed.ledger_entries(), bench, users.swipes(user), mockbets.list_for(user), now_utc(), logic)
+    tally = feed.cached("pickem", pickem.load)
+    return scoreboard.view(feed.ledger_entries(), bench, users.swipes(user), mockbets.list_for(user), now_utc(), logic,
+                           tally)
 
 
 # --- ask ------------------------------------------------------------------------------------------------------
@@ -272,6 +277,26 @@ def place_mock_bet(body: MockBetRequest, request: Request):
                               card={"pick_seq": body.pick_seq} if body.pick_seq is not None else None)
     except mockbets.PriceChanged as exc:
         return JSONResponse({"error": str(exc), "quote": exc.quote}, status_code=409)
+    except mockbets.MockBetError as exc:
+        raise HTTPException(400, str(exc)) from None
+
+
+class MockEntryRequest(BaseModel):
+    leg_keys: list[str] = Field(min_length=2, max_length=2)   # the two picks' bet keys, from an entry card
+    stake: float
+    pick_seq: int | None = None               # the agent entry behind the card, if any
+
+
+@app.post("/api/mock-entries", status_code=201)
+def place_mock_entry(body: MockEntryRequest, request: Request):
+    """A mock 2-pick PrizePicks entry at the lines on the board now (never a paid call)."""
+    now = now_utc()
+    book = quotes.current(now)
+    lines = {(r["event_id"], r["market"], r["player"], r["side"]): float(r["point"]) for r in book.rows
+             if r["book"] in config.DFS_BOOKS and r.get("player") and r.get("point") is not None}
+    try:
+        return mockbets.place_entry(current_user(request), body.leg_keys, body.stake, now, book.pickem_legs(now),
+                                    lines, card={"pick_seq": body.pick_seq} if body.pick_seq is not None else None)
     except mockbets.MockBetError as exc:
         raise HTTPException(400, str(exc)) from None
 

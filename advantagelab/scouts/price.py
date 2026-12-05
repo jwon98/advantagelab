@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections import defaultdict
 from statistics import mean
 
-from advantagelab import oddsmath
+from advantagelab import config, oddsmath
 from advantagelab.candidates import Candidate, describe_bet, make_id
 
 SHARP_BOOK = "pinnacle"
@@ -56,7 +56,8 @@ def group_lines(rows: list[dict]) -> dict[tuple, dict[str, dict[str, dict]]]:
 
 # Venues that are compared against the consensus but never part of it. Kalshi's two sides include its
 # fee and a bid/ask spread, and its order books can be thin, so the fair price comes from sportsbooks.
-NOT_IN_CONSENSUS = frozenset({"kalshi"})
+# PrizePicks has no prices at all (a fixed payout per entry), so its placeholder odds must never count.
+NOT_IN_CONSENSUS = frozenset({"kalshi"}) | config.DFS_BOOKS
 
 
 def scout(rows: list[dict], min_consensus_books: int = 2) -> list[Candidate]:

@@ -11,6 +11,8 @@ Three parts:
      best price card  the side with the better expected value: what the feed's "Best price" card shows
    The same rows give the calibration check: does the fair chance match how often things happen?
 3. You. A user's saves vs passes (flat $100 at the price on the card) and their mock bets.
+4. Pick'em. The Pick'em Scout's PrizePicks 2-pick entries (pickem.view): record, return per $100, and whether
+   its legs hit as often as their fair chances said, against the 57.7% each leg needs.
 
 The baselines need every odds file and every final score, so the collector job rebuilds them after new
 final scores arrive and saves derived/benchmark.json. The app only reads that file. Every number here comes
@@ -45,7 +47,7 @@ STRATEGIES = {
 }
 SCOUT_NAMES = {"price": "Price scout (outlier prices)", "market": "Market scout (longshot bias)",
                "logic": "Logic scout (linked markets)", "forecaster": "Forecaster (model)",
-               "props": "Props scout (player props)"}
+               "props": "Props scout (player props)", "pickem": "Pick'em scout (PrizePicks 2-pick)"}
 
 
 # --- small statistics ------------------------------------------------------------------------------------
@@ -365,9 +367,9 @@ def logic_view(doc: dict | None, entries: list[dict]) -> dict | None:
 
 
 def view(entries: list[dict], bench: dict | None, swipes: list[dict], bets: list[dict], now: datetime,
-         logic: dict | None = None) -> dict:
+         logic: dict | None = None, pickem_tally: dict | None = None) -> dict:
     """Everything the Scoreboard tab shows, for "all" and for each sport."""
-    from advantagelab import forecaster
+    from advantagelab import forecaster, pickem
 
     items = agent_items(entries)
     rows = (bench or {}).get("rows", [])
@@ -397,6 +399,7 @@ def view(entries: list[dict], bench: dict | None, swipes: list[dict], bets: list
                       "activity": (bench or {}).get("activity")},
         "you": _you(swipes, bets, (bench or {}).get("results", {})),
         "logic": logic_view(logic, entries),
+        "pickem": pickem.view(entries, pickem_tally),
     }
 
 

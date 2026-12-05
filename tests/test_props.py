@@ -259,7 +259,8 @@ def test_pull_props_saves_marks_and_runs_the_props_scout(monkeypatch):
     pulls, _ = collector.plan_props(now, games(), state)
     kalshi_open = [kalshi_row(23, 0.58, 0.44)]
     out = collector.pull_props(api, state, now, pulls, collector.Budget(), kalshi_open)
-    done, scout = out
+    done, scout, pk = out
+    assert pk["stage"] == "pickem" and "error" not in pk["pickem"] and pk["pickem"]["logged"] == []
     assert done["done"] and done["players"] == 1 and done["credits_spent"] == len(config.PROP_MARKETS[NBA])
     assert state["props"][EV]["pick_at"] == iso(now) and state["props_spent"][collector.et_day(now)] == done["credits_spent"]
     assert "spent" not in state

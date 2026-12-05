@@ -12,7 +12,9 @@ account). The design doc, with the eval results and costs, is [DESIGN.md](DESIGN
 How it works in one breath: a collector job records odds every 5 minutes. Four scouts run in parallel
 on each new pull: three in plain code, plus a Forecaster that makes its own forecast with a language
 model, without seeing the odds. A fifth, the Props Scout, prices Kalshi's player-prop ladders from the
-sportsbooks' prop lines, one game at a time, about 3 hours before each start. A Risk Manager keeps only bets with a positive expected value after fees,
+sportsbooks' prop lines, one game at a time, about 3 hours before each start. On the same prop pull, the
+Pick'em Scout prices every PrizePicks pick from the sportsbooks' lines and looks for 2-pick entries worth
+more than PrizePicks' fixed 3x payout assumes. A Risk Manager keeps only bets with a positive expected value after fees,
 and logs them in a hash-chained ledger. Language-model agents write each card (a Trend agent with SQL,
 an Advocate, a Skeptic and an Editor), and code checks every number they write. After the game a
 referee (code, not a model) grades every pick and compares it with simple baselines on the same games.
@@ -34,6 +36,9 @@ The app is built for a phone but works on a desktop. The first page load after a
    implies, and the "chance this loses".
    - "Edge found" cards are the agents' picks. "Best price" cards cover every other upcoming game and
      usually show a small negative value, which is the books' cut. That is the honest normal case.
+   - On days with player-prop prices, you may also see a **2-pick Power Play** card (PrizePicks is on by
+     default under **Pick'em apps**). It shows two player picks from different games, each with its fair
+     chance against the 57.7% each pick needs, and the entry's value per $100.
 4. Save two cards: swipe a card to the right, or tap **Save** (or press →). Pass one card: swipe left,
    tap **Pass**, or press ←. Tap **Undo** in the message at the bottom to take back the last swipe.
 5. Tap **Details** on any card to see the pros and cons, each with the facts it cites, and the stat
@@ -63,6 +68,9 @@ signed-in account).
        Until games finish it lists the latest forecasts and says no games are graded yet.
      - **Logic scout**: how many Kalshi price pairs were checked for contradictions, how many crossed
        before and after fees, and the closest one.
+     - **Pick'em scout (PrizePicks 2-pick)**: logged entries and how they did, or, until there are any,
+       how many PrizePicks picks were priced, the best one, and the 57.7% break-even. This section shows
+       under **All** only.
      - **You**: your saves vs your passes, graded as $100 bets, and your mock bets.
 2. Tap **NBA** or **NFL** at the top to filter. Tap any **?** for a plain explanation.
 
@@ -91,7 +99,7 @@ says so rather than claiming a result.
 | Multi-agent | Generator/critic | The Advocate writes pros, the Skeptic writes cons and critiques the pros, and the Editor writes the card. Shown in a card's **Details**. | [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py) |
 | Text2SQL | Named entity matching | Kalshi spells players its own way ("Michael Porter Jr.") and the sportsbooks theirs. Code matches the two by normalized name (accents, punctuation and suffixes removed), then by a unique last name with the same first initial, and never guesses. Unmatched names are counted in each collector run ("players matched to Kalshi"). Teams are matched the same way from Kalshi's ticker codes. On the first real pull, 53 of 54 Kalshi players matched; the one miss had no sportsbook line. | [advantagelab/props.py](advantagelab/props.py), [advantagelab/kalshi_venue.py](advantagelab/kalshi_venue.py) |
 | Tools and harnesses | Human-in-the-loop approval | Nothing is bet without the user: swipe to save or pass (with undo), and a mock bet needs a confirm step. If the price changed since the user saw it, they must confirm the new price. | [static/js/feed.js](static/js/feed.js), [static/js/mockbet.js](static/js/mockbet.js), [advantagelab/mockbets.py](advantagelab/mockbets.py) |
-| Tools and harnesses | Guardrails | The Risk Manager's rules (rejections are logged with reasons). No number on a card unless code verified it against the cited facts or a re-run query. For game totals, no pro that rests on a trend pointing the other way. Read-only SQL with no file or network access. Banned words ("lock", "guaranteed"). Paper bets only. | [advantagelab/risk.py](advantagelab/risk.py), [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py), [advantagelab/stats.py](advantagelab/stats.py) |
+| Tools and harnesses | Guardrails | The Risk Manager's rules (rejections are logged with reasons). The Pick'em Scout's own rules: each pick 55–75%, 3+ books, a fresh line, gradeable, different games, no player twice, and the entry worth +$4 per $100. No number on a card unless code verified it against the cited facts or a re-run query. For game totals, no pro that rests on a trend pointing the other way. Read-only SQL with no file or network access. Banned words ("lock", "guaranteed"). Paper bets only. | [advantagelab/risk.py](advantagelab/risk.py), [advantagelab/pickem.py](advantagelab/pickem.py), [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py), [advantagelab/stats.py](advantagelab/stats.py) |
 | Memory and context | Memory across sessions | Your books, filters, saves, swipes and mock bets are kept per signed-in account (Identity-Aware Proxy email → Firestore). | [advantagelab/users.py](advantagelab/users.py) |
 | Text2SQL | Text2SQL with permissions on data access, and charts | The Ask tab. A fresh in-memory database per question holds the shared tables plus only your own `my_mock_bets` and `my_swipes`. The SQL, the result and a chart are shown. | [advantagelab/ask.py](advantagelab/ask.py), [static/js/ask.js](static/js/ask.js) |
 | Reasoning | Dynamic reasoning effort | Ask writes SQL at "low" reasoning, and a refused or failed query is retried once at "medium" (shown in the steps). Card writers run at "low", the Trend agent and the judge at "medium". The Forecaster runs its news search at "low" and its forecast at "high", the one step where reasoning is the product. Each span in the trace records its level. | [advantagelab/ask.py](advantagelab/ask.py), [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py), [advantagelab/forecaster.py](advantagelab/forecaster.py) |
@@ -123,7 +131,7 @@ Needs [uv](https://docs.astral.sh/uv/) and Python 3.13.
 ```powershell
 uv sync
 Copy-Item .env.example .env     # then fill in ODDS_API_KEY and the other values
-uv run pytest -q                 # 285 offline tests, no keys or network needed
+uv run pytest -q                 # 337 offline tests, no keys or network needed
 uv run app.py                    # http://localhost:8080
 ```
 
@@ -134,7 +142,8 @@ only in a few daily "pick windows" and just before games start, to stay inside t
 credits a month. Player props cost 1 credit per game per prop type, so each game gets one prop pull
 about 3 hours before it starts (and a second just before the start only if it got a prop pick), with
 their own daily cap (`PROPS_DAILY_CAP`) and a reserve (`PROPS_RESERVE`) so they never use the credits
-the game lines need. `PROPS=off` turns them off.
+the game lines need. `PROPS=off` turns them off. PrizePicks' lines come in the same prop pull (it's one of
+the 10 books), so the Pick'em Scout costs no extra credits. `PICKEM=off` turns it off.
 
 ```powershell
 uv run python -m advantagelab.collector --dry-run   # free calls only, shows what would be paid for
@@ -198,6 +207,8 @@ advantagelab/scouts/        the scouts, run in parallel (price.py: outlier price
                             props.py: Kalshi player-prop ladders against the sportsbooks' prop lines,
                             the Forecaster's candidates come from forecaster.py)
 advantagelab/props.py       the player-prop model (a curve per player fitted to the books' lines) and name matching
+advantagelab/pickem.py      the Pick'em Scout: PrizePicks picks priced from the books, best 2-pick entries, grading
+                            by PrizePicks' rules from Kalshi's settled final stats, the Scoreboard section
 advantagelab/forecaster.py  the Forecaster: its own forecast per game from team stats and a news search,
                             without the odds, checked by code, logged before the game, graded vs the market
 advantagelab/tracing.py     OpenTelemetry spans (off unless TRACING=on), exported to Cloud Trace

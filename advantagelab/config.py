@@ -92,7 +92,7 @@ CLUSTER_MINUTES = _int("CLUSTER_MINUTES", 15)    # games starting this close tog
 BOOK_NAMES = {
     "pinnacle": "Pinnacle", "draftkings": "DraftKings", "fanduel": "FanDuel", "betmgm": "BetMGM",
     "betrivers": "BetRivers", "espnbet": "ESPN BET", "hardrockbet": "Hard Rock Bet", "bovada": "Bovada",
-    "betonlineag": "BetOnline.ag", "lowvig": "LowVig.ag", "kalshi": "Kalshi",
+    "betonlineag": "BetOnline.ag", "lowvig": "LowVig.ag", "kalshi": "Kalshi", "prizepicks": "PrizePicks",
 }
 
 # --- Risk Manager (guardrails on every candidate edge) -----------------------------------------------
@@ -146,6 +146,28 @@ PROPS_PICK_MINUTES = _int("PROPS_PICK_MINUTES", 180)    # the pick pull: the fir
 PROPS_CLOSE_MINUTES = _int("PROPS_CLOSE_MINUTES", 20)   # the closing pull, only for games with a prop pick
 PROPS_DAILY_CAP = _int("PROPS_DAILY_CAP", 60)          # prop credits per day (US Eastern), on top of ODDS_DAILY_CAP
 PROPS_RESERVE = _int("PROPS_RESERVE", 100)             # no prop pulls once fewer credits than this are left
+# Prop calls ask for these 10 books (still one "region", so the same credits). PrizePicks takes LowVig's place:
+# LowVig is BetOnline's sister book with the same prices, so dropping it costs the consensus no real opinion.
+PROP_BOOKMAKERS = _list(
+    "PROP_BOOKMAKERS",
+    "pinnacle,draftkings,fanduel,betmgm,betrivers,espnbet,hardrockbet,bovada,betonlineag,prizepicks",
+)
+
+# --- pick'em (PrizePicks 2-pick entries) ----------------------------------------------------------------------
+# PrizePicks has no prices. Every standard pick pays the same: a 2-pick "Power Play" pays 3x the entry if both hit.
+# The Odds API returns PrizePicks' standard lines with a placeholder price (demons and goblins are in separate
+# "_alternate" markets we don't pull), so its rows are never part of any consensus and never quoted as a bet.
+DFS_BOOKS = frozenset({"prizepicks"})
+PICKEM = _env("PICKEM", "on").lower()                    # off: no new agent entries (stored ones still grade)
+PICKEM_POWER2 = _float("PICKEM_POWER2", 3.0)             # 2-pick Power Play: both hit pays this many times the entry
+PICKEM_FLEX2_ALL = _float("PICKEM_FLEX2_ALL", 2.0)       # 2-pick Flex: both hit
+PICKEM_FLEX2_ONE = _float("PICKEM_FLEX2_ONE", 0.5)       # 2-pick Flex: one of two hits
+PICKEM_MIN_EV = _float("PICKEM_MIN_EV", 0.04)            # an agent entry must be worth +$4 per $100 at the fair chances
+PICKEM_MIN_LEG = _float("PICKEM_MIN_LEG", 0.55)          # each leg's fair chance at least this
+PICKEM_MAX_LEG = _float("PICKEM_MAX_LEG", 0.75)          # bigger gaps from the books are almost always stale lines or news
+PICKEM_MIN_BOOKS = _int("PICKEM_MIN_BOOKS", 3)           # sportsbooks behind each leg's fair chance
+PICKEM_MAX_AGE_MINUTES = _int("PICKEM_MAX_AGE_MINUTES", 60)   # both legs' lines recorded this recently
+PICKEM_FEED_ENTRIES = _int("PICKEM_FEED_ENTRIES", 3)     # "Best 2-pick" cards in the feed
 
 
 def running_on_cloud_run() -> bool:

@@ -6,7 +6,31 @@ import { toast } from "./sheet.js";
 
 const RESULT = { win: "Won", loss: "Lost", push: "Push", void: "Void" };
 
+const ENTRY_RESULT = { win: "Won", loss: "Lost", partial: "Paid 1.5x", void: "Refunded" };
+const LEG_RESULT = { win: "hit", loss: "miss", tie: "tie", dnp: "didn't play" };
+
+function entryOpenHtml(b) {
+  const started = new Date(b.commence_time) <= new Date();
+  return `<div class="item">
+    <div class="top"><div class="title">${esc(b.bet)}</div><span class="pill">${started ? "Started" : esc(countdown(b.commence_time))}</span></div>
+    <div class="sub">PrizePicks 2-pick · first game ${esc(startTime(b.commence_time))}</div>
+    <div class="sub"><b>${money(b.stake)}</b> entry. Pays <b class="up">${money(b.to_win, { sign: true })}</b> if both hit.
+      Chance it loses ${pct(b.prob_lose)}. Expected result <span class="${evClass(b.expected_profit)}">${money(b.expected_profit, { sign: true })}</span>.</div>
+    ${started ? "" : `<div class="acts"><button class="btn small" type="button" data-cancel="${esc(b.id)}">Cancel entry</button></div>`}
+  </div>`;
+}
+
+function entrySettledHtml(b) {
+  const legs = (b.leg_results || []).map((l) => `${esc(l.pick)}: ${l.value == null ? "" : `${l.value}, `}${LEG_RESULT[l.result] || esc(l.result)}`).join(". ");
+  return `<div class="item">
+    <div class="top"><div class="title">${esc(b.bet)}</div><span class="pill ${b.result === "partial" ? "win" : b.result}">${ENTRY_RESULT[b.result] || esc(b.result)}</span></div>
+    <div class="sub">${legs ? `${legs}. ` : ""}Settled by Kalshi's player stats.</div>
+    <div class="sub">${money(b.stake)} entry: <b class="${evClass(b.profit)}">${money(b.profit, { sign: true })}</b>${b.note ? `. ${esc(b.note)}` : ""}</div>
+  </div>`;
+}
+
 function openHtml(b) {
+  if (b.kind === "entry") return entryOpenHtml(b);
   const started = new Date(b.commence_time) <= new Date();
   return `<div class="item">
     <div class="top"><div class="title">${esc(b.bet)}</div><span class="pill">${started ? "Started" : esc(countdown(b.commence_time))}</span></div>
@@ -18,6 +42,7 @@ function openHtml(b) {
 }
 
 function settledHtml(b) {
+  if (b.kind === "entry") return entrySettledHtml(b);
   const score = b.home_score != null ? ` · final ${esc(b.away_team)} ${b.away_score}, ${esc(b.home_team)} ${b.home_score}`
     : String(b.market || "").startsWith("player_") && b.status === "settled" ? " · settled by Kalshi" : "";
   return `<div class="item">

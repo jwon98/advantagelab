@@ -225,6 +225,49 @@ function forecasterSection(f, recent) {
     ${recent.length ? `<details class="table-view"><summary>Latest forecasts</summary><div class="fc-list">${recent.map(forecastItem).join("")}</div></details>` : ""}`;
 }
 
+const ENTRY_RESULT = { win: "Won", loss: "Lost", partial: "Paid 1.5x", void: "Refunded" };
+const LEG_RESULT = { win: "hit", loss: "miss", tie: "tie", dnp: "didn't play" };
+
+function entryItem(e) {
+  const pill = e.status === "open" ? `<span class="pill">${esc(countdown(e.commence_time))}</span>`
+    : `<span class="pill ${e.result === "partial" ? "win" : e.result}">${ENTRY_RESULT[e.result] || esc(e.result)}</span>`;
+  const legs = e.legs.map((l) => `${esc(l.pick)} (${pct(l.fair_prob)}${l.result ? `, ${l.value == null ? "" : `${l.value}, `}${LEG_RESULT[l.result] || esc(l.result)}` : ""})`).join(" + ");
+  return `<div class="item"><div class="top"><div class="title">PrizePicks 2-pick</div>${pill}</div>
+    <div class="sub">${legs}</div>
+    <div class="sub">Both hit ${pct(e.hit_prob)}, estimated edge ${per100(e.ev_per_100)} per $100${e.return_per_100 != null ? `. Returned ${per100(e.return_per_100)} per $100` : ""}${e.ev_at_close != null ? `. At the closing lines: ${per100(e.ev_at_close)}` : ""}.</div>
+    <div class="sub">Logged ${esc(when(e.logged_at))} · Ledger #${e.seq} · <span class="num">${esc(e.hash)}</span></div></div>`;
+}
+
+function pickemSection(p) {
+  if (!p) return "";
+  const t = p.tally;
+  const legs = p.legs;
+  const scan = t ? `<p class="small">Since ${esc(new Date(t.since).toLocaleDateString("en-US", { month: "short", day: "numeric" }))}, the scout priced
+      <b>${count(t.legs)}</b> PrizePicks pick${t.legs === 1 ? "" : "s"} in ${count(t.runs)} check${t.runs === 1 ? "" : "s"}.
+      ${t.legs ? `${pct(t.near_even / t.legs)} sat between 45% and 55%, ${count(t.over_break_even)} reached ${pct(p.break_even, 1)}.` : ""}
+      ${t.best ? `The most likely pick seen: ${esc(t.best.pick)} at ${pct(t.best.fair_prob, 1)}.` : ""}
+      ${t.best_entry ? `The best pair seen was worth ${per100(t.best_entry.ev_per_100)} per $100.` : ""}</p>` : "";
+  const graded = p.graded
+    ? `<p class="small">Graded entries returned <b class="num">${per100(p.return_per_100.mean)}</b> per $100${p.return_per_100.low != null ? ` (95% range ${per100(p.return_per_100.low)} to ${per100(p.return_per_100.high)})` : ""}, against ${per100(p.expected_per_100)} expected.
+        ${legs.n ? `Their picks hit <b>${legs.hit_rate == null ? "n/a" : pct(legs.hit_rate)}</b> of ${legs.n}, against an average fair chance of ${pct(legs.avg_fair)}.` : ""}
+        ${p.closing_ev.n ? `At the sportsbooks' closing lines, the entries were worth ${per100(p.closing_ev.mean)} per $100 on average.` : ""}
+        ${legs.beat_close.n ? `PrizePicks' line moved toward the pick before the start on ${pct(legs.beat_close.share)} of the picks where it moved.` : ""}</p>`
+    : "";
+  return `<h2 class="sb-h">Pick'em scout (PrizePicks 2-pick)</h2>
+    <p class="small muted">PrizePicks pays 3x when both picks hit, so each pick needs ${pct(p.break_even, 1)} <button class="q" type="button" data-explain="breakeven" aria-label="Why 57.7%?">?</button>.
+      The scout prices every PrizePicks line with the sportsbooks' own lines, and logs an entry when two picks from different games clear the bar <button class="q" type="button" data-explain="pickem" aria-label="How does the pick'em scout work?">?</button>. Picking at random loses ${money(-p.random_per_100)} per $100.</p>
+    <div class="stats">
+      <div class="stat"><b>${count(p.entries)}</b><span>Entries logged</span></div>
+      <div class="stat"><b>${p.graded ? `${p.wins}–${p.losses}${p.partial ? `–${p.partial}` : ""}` : "0"}</b><span>${p.graded ? `Won–lost${p.partial ? "–half paid" : ""}` : "Graded"}</span></div>
+      <div class="stat"><b>${count(p.open)}</b><span>Waiting for a result</span></div>
+      <div class="stat"><b>${money(p.profit, { sign: true })}</b><span>Paper profit</span></div>
+    </div>
+    ${scan}
+    ${graded}
+    ${!p.entries && t && t.runs ? `<p class="small">No entry so far. PrizePicks' lines have stayed close to the sportsbooks', so no two picks cleared the bar. That's a result too: the claim that pick'em lines are soft hasn't shown up in these checks yet.</p>` : ""}
+    ${p.recent.length ? `<details class="table-view"><summary>Latest entries</summary><div class="fc-list">${p.recent.map(entryItem).join("")}</div></details>` : ""}`;
+}
+
 function youSection(you) {
   const rows = [you.saves, you.passes, you.mock_roi];
   const anything = rows.some((r) => r.n);
@@ -278,6 +321,8 @@ export async function render(view, { isCurrent }) {
       ${calibrationTable(cal)}
 
       ${forecasterSection(s.forecaster, (s.forecaster?.recent || []))}
+
+      ${sport === "all" ? pickemSection(data.pickem) : ""}
 
       ${logicSection(data.logic)}
 

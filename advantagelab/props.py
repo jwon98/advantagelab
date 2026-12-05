@@ -29,11 +29,11 @@ from collections import defaultdict
 from dataclasses import dataclass
 from statistics import NormalDist, mean, median
 
-from advantagelab import oddsmath
+from advantagelab import config, oddsmath
 from advantagelab.candidates import PROP_STATS, bet_key, is_prop
 
 N = NormalDist()
-NOT_IN_CONSENSUS = frozenset({"kalshi"})
+NOT_IN_CONSENSUS = frozenset({"kalshi"}) | config.DFS_BOOKS   # PrizePicks: a placeholder price, never a real one
 MIN_LADDER_LINES = 3      # lines at one book needed to fit a player's width
 MIN_DIRECT = 3            # books pricing the exact line needed to skip the model
 REACH = 0.25              # the model prices lines up to this many widths outside the books' own lines

@@ -15,8 +15,11 @@ from advantagelab.timeutil import iso
 
 MARKETS = ["h2h", "spreads", "totals", "props"]       # "props": every player prop type
 FIRST_MARKETS = ["h2h", "spreads", "totals"]          # what settings saved before props existed knew about
+# Where the user plays: the sportsbooks and Kalshi, plus pick'em apps (PrizePicks: 2-pick entry cards).
+BOOK_CHOICES = list(config.BETTABLE_BOOKS) + sorted(config.DFS_BOOKS)
+FIRST_BOOKS = list(config.BETTABLE_BOOKS)             # what settings saved before PrizePicks existed knew about
 DEFAULT_SETTINGS = {
-    "books": list(config.BETTABLE_BOOKS),
+    "books": list(BOOK_CHOICES),
     "sports": list(config.SPORTS),
     "markets": list(MARKETS),
     "min_edge": config.MIN_EDGE,        # for "Edge found" cards
@@ -37,10 +40,11 @@ def clean_settings(raw: dict) -> dict:
     """Validate a settings update. Unknown keys are dropped; bad values are refused with a plain reason."""
     out = {}
     if "books" in raw:
-        books = [b for b in dict.fromkeys(raw["books"] or []) if b in config.BETTABLE_BOOKS]
+        books = [b for b in dict.fromkeys(raw["books"] or []) if b in BOOK_CHOICES]
         if not books:
-            raise SettingsError("Pick at least one sportsbook.")
+            raise SettingsError("Pick at least one sportsbook or app.")
         out["books"] = books
+        out["books_known"] = list(BOOK_CHOICES)       # apps added later start switched on
     if "sports" in raw:
         sports = [s for s in dict.fromkeys(raw["sports"] or []) if s in config.SPORTS]
         if not sports:
@@ -156,13 +160,16 @@ def get_settings(user: str, backend=None) -> dict:
     stored = (backend or default_backend()).get_settings(user)
     merged = {**DEFAULT_SETTINGS, **stored}
     # a book or sport removed from config since the user saved it is dropped, never shown
-    merged["books"] = [b for b in merged["books"] if b in config.BETTABLE_BOOKS] or list(config.BETTABLE_BOOKS)
+    known_books = stored.get("books_known") or FIRST_BOOKS
+    merged["books"] = ([b for b in merged["books"] if b in BOOK_CHOICES]
+                       + [b for b in BOOK_CHOICES if b not in known_books and b not in merged["books"]]) or list(BOOK_CHOICES)
     merged["sports"] = [s for s in merged["sports"] if s in config.SPORTS] or list(config.SPORTS)
     # a bet type added after the user saved their choice starts switched on
     known = stored.get("markets_known") or FIRST_MARKETS
     merged["markets"] = ([m for m in merged["markets"] if m in MARKETS]
                          + [m for m in MARKETS if m not in known and m not in merged["markets"]]) or list(MARKETS)
     merged.pop("markets_known", None)
+    merged.pop("books_known", None)
     return merged
 
 
@@ -177,7 +184,8 @@ def record_swipe(user: str, card: dict, action: str, now, backend=None) -> dict:
         raise SettingsError("A swipe is either save or pass.")
     keep = ("id", "kind", "sport", "event_id", "bet_key", "bet", "venue", "price_american", "price_decimal",
             "ev_per_100", "fair_prob", "commence_time", "home_team", "away_team", "market", "side", "point",
-            "pick_seq", "venue_name", "league", "player", "settle_ticker", "venue_ref")
+            "pick_seq", "venue_name", "league", "player", "settle_ticker", "venue_ref",
+            "legs", "payout", "entry_key", "hit_prob", "sports", "last_start")      # the last six: pick'em entries
     doc = {"id": swipe_id(user, card["id"]), "user": user, "card_id": card["id"], "action": action,
            "at": iso(now), "card": {k: card.get(k) for k in keep}}
     (backend or default_backend()).put_swipe(doc)

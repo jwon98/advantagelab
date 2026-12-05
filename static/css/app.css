@@ -135,6 +135,21 @@ main { padding-top: var(--topbar); padding-bottom: calc(var(--tabbar) + var(--sa
 .facts { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; color: var(--ink-2); flex-wrap: wrap; }
 .facts b { color: var(--ink); }
 .grow { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+/* pick'em entries: two picks, each with its fair chance on a small meter. The tick marks the 57.7% break-even. */
+.legs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.leg { background: var(--paper); border-radius: var(--r-s); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.leg-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-size: 15px; line-height: 1.25; }
+.leg-top b { font-weight: 700; }
+.leg-p { flex: none; font: 750 16px/1 var(--head); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.leg-p.up { color: var(--up); }
+.leg-sub { font-size: 12.5px; color: var(--ink-2); }
+.meter { position: relative; height: 8px; background: var(--rule-2); border-radius: 4px; margin: 3px 0 1px; }
+.meter .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ink-3); border-radius: 4px; }
+.meter .fill.good { background: var(--up); }
+.meter .tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); border-radius: 1px; }
+.sheet .legs { gap: 4px; margin: 4px 0 12px; padding-left: 18px; list-style: disc; }
+.leg-detail { margin-bottom: 8px; }
+.leg-detail p { margin: 0 0 2px; }
 /* the agents' words: a trend and one pro and one con, two lines each at most */
 .words { display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; line-height: 1.35; color: var(--ink); }
 .words p { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
@@ -290,6 +305,9 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
   .words .trend { padding: 5px 8px; }
   .words .trend .tq { -webkit-line-clamp: 2; }
   .words .pc { display: none; }
+  .leg { padding: 6px 8px; gap: 3px; }
+  .leg-sub { display: none; }
+  .legs { gap: 6px; }
   .card-actions .btn { min-height: 44px; }
   .slide { padding: 8px 10px; }
 }

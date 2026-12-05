@@ -11,7 +11,10 @@ Entry: {seq, kind, logged_at, body, prev_hash, hash}
                paper profit per pair (it pays at least $1 whatever happens, so no grade is needed)
   kind "forecast": body is the Forecaster's view of one game before it starts (its chance, margin and total,
                the market's at the same moment, its reasons and news). Graded on the Scoreboard, not here.
-  kind "grade": body is {pick_seq, bet_key, result, profit, clv, ...}. A later grade of the same pick
+  kind "entry": body is a Pick'em Scout entry: two PrizePicks picks in different games (a 2-pick Power Play
+               that pays 3x if both hit), each with the sportsbooks' fair chance at the moment it was logged.
+  kind "grade": body is {pick_seq, bet_key, result, profit, clv, ...}. Entries get grades too, with
+                kind "entry" in the body and pick_seq = the entry's seq. A later grade of the same pick
                 replaces an earlier one (for example after a grading bug fix). The old one stays visible.
 
 Storage: Firestore (advantagelab/ledger, entries in the subcollection "entries") or memory (tests).
@@ -155,6 +158,22 @@ class Ledger:
         if key in {(e["body"].get("event_id"), e["body"].get("version")) for e in self.entries() if e["kind"] == "forecast"}:
             raise LedgerError("This game already has a forecast")
         return self.backend.append("forecast", forecast, iso(now))
+
+    def append_entry(self, entry: dict, now: datetime) -> dict:
+        """Log a Pick'em entry. Refused once any leg's game has started, if the same entry is logged, or if
+        either leg is already in a logged entry (one entry per leg, so a good leg can't be counted twice)."""
+        if any(parse(leg["commence_time"]) <= now for leg in entry["legs"]):
+            raise LedgerError("Too late: a game in this entry has started")
+        logged = [e["body"] for e in self.entries() if e["kind"] == "entry"]
+        if entry["entry_key"] in {b["entry_key"] for b in logged}:
+            raise LedgerError("Already logged")
+        used = {leg["bet_key"] for b in logged for leg in b["legs"]}
+        if any(leg["bet_key"] in used for leg in entry["legs"]):
+            raise LedgerError("A pick in this entry is already in a logged entry")
+        return self.backend.append("entry", entry, iso(now))
+
+    def pickem_entries(self) -> list[dict]:
+        return [e for e in self.entries() if e["kind"] == "entry"]
 
     def forecasts(self) -> list[dict]:
         return [e for e in self.entries() if e["kind"] == "forecast"]

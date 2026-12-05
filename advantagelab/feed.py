@@ -7,6 +7,10 @@ Two kinds of card:
   side with the better expected value at their books. Usually that value is a small loss (the books'
   cut), and the card says so plainly. Every card can be mock-bet.
 
+Pick'em cards (kind "entry"): 2-pick PrizePicks entries for users who chose PrizePicks. Agent entries from the
+ledger first, re-priced with the newest sportsbook lines (if a PrizePicks line moved, the card says so), then the
+best entries available now, usually a loss of about 25%, which the card says plainly.
+
 Every number on a card comes from code: prices from snapshots, fair chances from the sportsbook
 consensus, stakes from oddsmath. Nothing here is written by an LLM.
 """
@@ -20,15 +24,15 @@ from datetime import datetime, timedelta
 
 from advantagelab import config, oddsmath, snapshots
 from advantagelab.candidates import bet_key as make_bet_key
-from advantagelab.candidates import is_prop
+from advantagelab.candidates import PROP_STATS, is_prop
 from advantagelab.ledger import Ledger
 from advantagelab.quotes import QuoteBook
 from advantagelab.scouts.price import NOT_IN_CONSENSUS, group_lines
-from advantagelab.timeutil import parse
+from advantagelab.timeutil import minutes_between, parse
 
 CACHE_SECONDS = 60
 SCOUT_TAGS = {"price": "Outlier price", "market": "Longshot bias", "logic": "Linked markets", "forecaster": "Model",
-              "props": "Player prop"}
+              "props": "Player prop", "pickem": "PrizePicks 2-pick"}
 
 
 def bet_type(market: str) -> str:
@@ -137,13 +141,109 @@ def best_cards(book: QuoteBook, settings: dict, now: datetime, skip_bet_keys: se
     return cards
 
 
+# --- pick'em entries (PrizePicks 2-pick) ------------------------------------------------------------------------
+
+_LEG_KEEP = ("bet_key", "sport", "league", "event_id", "commence_time", "home_team", "away_team", "market", "stat",
+             "player", "side", "point", "pick", "fair_prob", "fair_source", "books", "fair_note", "priced_at",
+             "age_minutes")
+
+
+def entry_card(e: dict, kind: str, card_id: str) -> dict:
+    """A feed card for a 2-pick entry (from pickem.make_entry). Single-bet fields are filled so Saved, swipes
+    and mock bets can treat it like any card: the "price" is the fixed 3x payout."""
+    from advantagelab import pickem
+
+    legs = [{k: leg.get(k) for k in _LEG_KEEP} for leg in e["legs"]]
+    return {
+        "id": card_id, "kind": kind, "tag": SCOUT_TAGS["pickem"], "scout": "pickem", "market": pickem.MARKET,
+        "sport": legs[0]["sport"], "sports": e["sports"],
+        "league": " + ".join(dict.fromkeys(leg["league"] for leg in legs)),
+        "event_id": None, "home_team": None, "away_team": None, "player": None, "side": None, "point": None,
+        "commence_time": e["commence_time"], "last_start": e["last_start"],
+        "bet": e["bet"], "bet_key": e["entry_key"], "entry_key": e["entry_key"],
+        "venue": pickem.VENUE, "venue_name": pickem.VENUE_NAME, "venue_ref": None, "settle_ticker": None,
+        "legs": legs, "payout": e["payout"], "price_decimal": e["payout"],
+        "price_american": round(oddsmath.decimal_to_american(e["payout"])),
+        "hit_prob": e["hit_prob"], "fair_prob": e["hit_prob"], "market_fair_prob": e["hit_prob"],
+        "implied_prob": 1 / e["payout"], "prob_lose": e["prob_lose"], "ev_per_100": e["ev_per_100"],
+        "flex_ev_per_100": e["flex_ev_per_100"], "break_even": pickem.power_break_even(e["payout"]),
+        "flex_break_even": pickem.flex_break_even(),
+        "age_minutes": max((leg.get("age_minutes") or 0) for leg in legs), "priced_at": min(leg["priced_at"] for leg in legs),
+        "books": [], "history": [], "stake": None, "edge_gone": False, "pick": None, "pick_seq": None,
+        "other_side": None, "fair_source": "consensus", "fair_note": None,
+    }
+
+
+def _pp_line_now(book: QuoteBook, leg: dict) -> float | None:
+    """PrizePicks' current line for a leg's player, stat and side (None if it's no longer listed)."""
+    for r in book.rows:
+        if (r["book"] in config.DFS_BOOKS and r.get("event_id") == leg["event_id"] and r.get("market") == leg["market"]
+                and r.get("player") == leg["player"] and r.get("side") == leg["side"] and r.get("point") is not None):
+            return float(r["point"])
+    return None
+
+
+def entry_cards(book: QuoteBook, ledger_entries: list[dict], settings: dict, now: datetime) -> tuple[list[dict], list[dict]]:
+    """(agent entry cards, best entry cards). Only for users who chose PrizePicks and player props."""
+    from advantagelab import pickem
+
+    if pickem.VENUE not in settings["books"] or "props" not in settings["markets"]:
+        return [], []
+    sports = set(settings["sports"])
+    current = {leg["bet_key"]: leg for leg in book.pickem_legs(now)}
+    edges = []
+    for en in ledger_entries:
+        if en["kind"] != "entry":
+            continue
+        b = en["body"]
+        if parse(b["commence_time"]) <= now or not set(b["sports"]) <= sports:
+            continue
+        now_legs = [current.get(leg["bet_key"]) for leg in b["legs"]]
+        logged = {"seq": en["seq"], "logged_at": en["logged_at"], "venue": pickem.VENUE, "venue_name": pickem.VENUE_NAME,
+                  "price_american": 200, "ev_per_100": b["ev_per_100"], "fair_prob": b["hit_prob"], "stake": b["stake"],
+                  "hash": en["hash"][:12], "legs": [{"pick": leg["pick"], "fair_prob": leg["fair_prob"]} for leg in b["legs"]]}
+        if all(now_legs):
+            card = entry_card(pickem.make_entry(now_legs), "edge", f"entry-{en['seq']}")
+            card["edge_gone"] = card["ev_per_100"] / 100 < settings["min_edge"]
+            if card["edge_gone"]:
+                card["edge_note"] = ("Edge gone: the sportsbooks' lines moved since the agent logged this entry"
+                                     if card["ev_per_100"] <= 0 else "Edge now under your minimum: the sportsbooks' lines moved")
+        else:
+            legs = [{**leg, "league": league(leg["sport"]), "stat": PROP_STATS.get(leg["market"], leg["market"]),
+                     "fair_note": None, "age_minutes": round(minutes_between(leg["priced_at"], now), 1)} for leg in b["legs"]]
+            card = entry_card({**b, "legs": legs, "prob_lose": 1 - b["hit_prob"]}, "edge", f"entry-{en['seq']}")
+            card["edge_gone"] = True
+            notes = []
+            for leg, cur in zip(b["legs"], now_legs):
+                if cur:
+                    continue
+                line = _pp_line_now(book, leg)
+                notes.append(f"{leg['player']}'s line at PrizePicks is now {line:g}" if line is not None and line != leg["point"]
+                             else f"{leg['pick']} is no longer priced by enough sportsbooks" if line is not None
+                             else f"{leg['player']} is no longer listed at PrizePicks")
+            card["edge_note"] = "Edge gone: " + ". ".join(notes)
+        card["pick"], card["pick_seq"] = logged, en["seq"]
+        card["stake"] = None if card["edge_gone"] else oddsmath.paper_stake(
+            card["hit_prob"], card["payout"], config.PAPER_BANKROLL, config.KELLY_FRACTION, config.STAKE_CAP)
+        edges.append(card)
+    best = []
+    if settings.get("show_best", True):
+        shown = [leg for c in edges for leg in c["legs"]]
+        for e in pickem.best_entries(list(current.values()), now, config.PICKEM_FEED_ENTRIES, sorted(sports), shown):
+            best.append(entry_card(e, "best", e["id"]))
+    return edges, best
+
+
 def build(book: QuoteBook, picks: list[dict], settings: dict, now: datetime, swiped: set[str],
-          history: dict | None = None) -> list[dict]:
+          history: dict | None = None, ledger_entries: list[dict] | None = None) -> list[dict]:
     edges = [c for c in edge_cards(book, picks, settings, now) if c["id"] not in swiped]
+    entry_edges, entry_best = entry_cards(book, ledger_entries or [], settings, now)
+    edges += [c for c in entry_edges if c["id"] not in swiped]
     best = []
     if settings.get("show_best", True):
         skip = {c["bet_key"] for c in edges}
         best = [c for c in best_cards(book, settings, now, skip) if c["id"] not in swiped]
+        best += [c for c in entry_best if c["id"] not in swiped]
     edges.sort(key=lambda c: (c["edge_gone"], -(c["ev_per_100"] or -999)))
     best.sort(key=lambda c: -(c["ev_per_100"] or -999))
     cards = edges + best
@@ -267,13 +367,19 @@ def saved_status(swipes: list[dict], book: QuoteBook, settings: dict, now: datet
                  settlements: dict | None = None) -> list[dict]:
     """Saved cards with live status: price now, started, or the result at the saved price.
     `settlements`: Kalshi ticker → settled row, for player props."""
-    from advantagelab import referee
+    from advantagelab import pickem, referee
 
     out = []
+    entry_index = None
     for s in swipes:
         if s["action"] != "save":
             continue
         c = dict(s["card"])
+        if c.get("market") == pickem.MARKET:
+            if entry_index is None:
+                entry_index = pickem.settled_index(list((settlements or {}).values()))
+            out.append(entry_status(s, c, book, now, entry_index))
+            continue
         start = parse(c["commence_time"])
         item = {"saved_at": s["at"], "card": c, "state": "upcoming", "note": "", "result": None, "now": None}
         if start > now:
@@ -303,3 +409,33 @@ def saved_status(swipes: list[dict], book: QuoteBook, settings: dict, now: datet
                 item.update(state="started", note="The game has started. The result shows after the final score.")
         out.append(item)
     return out
+
+
+def entry_status(swipe: dict, c: dict, book: QuoteBook, now: datetime, index: dict) -> dict:
+    """A saved pick'em entry: its value now (if its lines are still up), started, or its result."""
+    from advantagelab import pickem
+
+    item = {"saved_at": swipe["at"], "card": c, "state": "upcoming", "note": "", "result": None, "now": None}
+    legs = c.get("legs") or []
+    if parse(c["commence_time"]) > now:
+        current = {leg["bet_key"]: leg for leg in book.pickem_legs(now)}
+        now_legs = [current.get(leg["bet_key"]) for leg in legs]
+        if legs and all(now_legs):
+            e = pickem.make_entry(now_legs)
+            item["now"] = {"ev_per_100": e["ev_per_100"], "hit_prob": e["hit_prob"], "venue_name": pickem.VENUE_NAME,
+                           "payout": e["payout"], "bet": e["bet"],
+                           "legs": [{"bet_key": leg["bet_key"], "pick": leg["pick"], "fair_prob": leg["fair_prob"]}
+                                    for leg in e["legs"]]}
+        else:
+            moved = [leg for leg, cur in zip(legs, now_legs) if not cur]
+            item["note"] = "No longer at the same line at PrizePicks: " + ", ".join(leg["pick"] for leg in moved)
+        return item
+    settles = [pickem.settle_leg(leg, index) for leg in legs]
+    if legs and all(x["result"] for x in settles):
+        res, multiple = pickem.entry_result([x["result"] for x in settles])
+        item.update(state="final", result=res, profit_per_100=round(100 * (multiple - 1), 2),
+                    leg_results=[{"pick": leg["pick"], "result": x["result"], "value": x["value"]}
+                                 for leg, x in zip(legs, settles)])
+    else:
+        item.update(state="started", note="Started. The result shows once Kalshi settles both players' stats.")
+    return item

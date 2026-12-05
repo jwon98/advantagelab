@@ -81,6 +81,8 @@ class QuoteBook:
         self.by_bet: dict[str, dict[str, dict]] = defaultdict(dict)
         self.fair: dict[str, float] = {}
         for r in rows:
+            if r["book"] in config.DFS_BOOKS:
+                continue          # PrizePicks has no prices to quote: its lines become pick'em legs (below)
             self.by_bet[make_bet_key(r["event_id"], r["market"], r["side"], r.get("point"), r.get("player"))][r["book"]] = r
         for (_event, _market, _line), books in group_lines(rows).items():
             no_vig = {}
@@ -103,10 +105,21 @@ class QuoteBook:
             self.fair_source[key] = "model"
             self.model_note[key] = ladder.describe(center)
         # Player props: exact-line consensus where 3+ books offer the line, else the props model.
-        for key, info in props.fairs([r for r in rows if is_prop(r.get("market"))]).items():
+        self.prop_fairs = props.fairs([r for r in rows if is_prop(r.get("market"))])
+        for key, info in self.prop_fairs.items():
             self.fair[key] = info["fair"]
             self.fair_source[key] = info["source"]
             self.model_note[key] = info["note"]
+        self._legs: list[dict] | None = None
+
+    def pickem_legs(self, now: datetime | None = None) -> list[dict]:
+        """PrizePicks lines priced by the sportsbooks (pick'em legs), with ages as of `now`."""
+        from advantagelab import pickem
+
+        if self._legs is None:
+            self._legs = pickem.legs(self.rows, self.now, pickem.kalshi_listed(self.rows), self.prop_fairs)
+        now = now or self.now
+        return [{**leg, "age_minutes": round(minutes_between(leg["priced_at"], now), 1)} for leg in self._legs]
 
     def quote(self, bet_key: str, venue: str, now: datetime | None = None) -> dict | None:
         r = self.by_bet.get(bet_key, {}).get(venue)

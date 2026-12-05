@@ -2,7 +2,8 @@
 
 Endpoints used (docs checked Dec 3, 2026):
 - GET /events?series_ticker=X&status=open&with_nested_markets=true  → open games with all their markets
-- GET /markets?series_ticker=X&status=settled&min_settled_ts=T       → results (result = "yes" / "no")
+- GET /markets?series_ticker=X&status=settled&min_settled_ts=T       → results (result = "yes" / "no", and
+  expiration_value: for player props, the player's final stat, checked against live settled markets Dec 5, 2026)
 Both page with `cursor` until it comes back empty. Prices are dollar strings like "0.5600".
 Kalshi's occurrence and expiration times are not game start times. Start times come from the Odds API.
 """
@@ -103,6 +104,9 @@ def market_row(m: dict, collected_at: str, sport: str, series: str, event: dict 
         "open_interest": _dollars(m.get("open_interest_fp")),
         "close_time": m.get("close_time"), "settlement_ts": m.get("settlement_ts"),
         "expected_expiration_time": m.get("expected_expiration_time"),
+        # The value Kalshi settled on, once settled: a player prop's final stat ("31", "60 rushing yards"),
+        # or "Confirmed DNP" (result "scalar") when the player didn't play. Grades PrizePicks lines exactly.
+        "expiration_value": m.get("expiration_value") or None,
     }
 
 

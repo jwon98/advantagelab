@@ -16,7 +16,7 @@ Each run:
 4. The budget guard: pick-window pulls stop when credits left would fall under ODDS_RESERVE or today's spend
    would pass ODDS_DAILY_CAP. Closing pulls matter most for grading, so they only stop under a small floor.
 5. Player props (paid, one call per game): a pick pull PROPS_PICK_MINUTES before each start, then the Props
-   Scout. A closing pull PROPS_CLOSE_MINUTES before the start only for games that got a prop pick. Props have
+   Scout and the Pick'em Scout (PrizePicks 2-pick entries, priced by the same pull's sportsbook lines). A closing pull PROPS_CLOSE_MINUTES before the start only for games that got a prop pick or entry. Props have
    their own daily cap and stop at PROPS_RESERVE, so they never take credits from the game lines. Kalshi's
    prop ladders (free) are snapshotted with the other Kalshi markets, for games today and tomorrow.
 """
@@ -53,6 +53,7 @@ SETTLED_REFRESH_MINUTES = 60
 class Budget:
     markets: list[str] = field(default_factory=lambda: list(config.ODDS_MARKETS))
     bookmakers: list[str] = field(default_factory=lambda: list(config.ODDS_BOOKMAKERS))
+    prop_bookmakers: list[str] = field(default_factory=lambda: list(config.PROP_BOOKMAKERS))
     reserve: int = config.ODDS_RESERVE
     daily_cap: int = config.ODDS_DAILY_CAP
     pick_windows: list[int] = field(default_factory=lambda: list(config.PICK_WINDOWS_ET))
@@ -179,7 +180,7 @@ def pull_props(api: odds_api.OddsAPI, state: dict, now: datetime, pulls: list[di
     day = et_day(now)
     for pull in pulls:
         try:
-            payload = api.event_odds(pull["sport"], pull["event_id"], pull["markets"], budget.bookmakers)
+            payload = api.event_odds(pull["sport"], pull["event_id"], pull["markets"], budget.prop_bookmakers)
         except Exception as exc:  # noqa: BLE001
             out.append({**pull, "done": False, "error": str(exc)})
             log.warning("Prop pull for %s %s failed: %s", pull["sport"], pull["event_id"], exc)
@@ -209,7 +210,43 @@ def pull_props(api: odds_api.OddsAPI, state: dict, now: datetime, pulls: list[di
             if st is not None:
                 st["picks"] = st.get("picks", 0) + 1
         out.append({"sport": sport, "stage": "scout", "done": True, "picks": res})
+    if make_picks and pick_rows and config.PICKEM == "on":
+        with tracing.span("pipeline.pickem"):
+            out.append({"sport": "all", "stage": "pickem", "done": True, "pickem": pickem_safely(state, now, kalshi_open)})
     return out
+
+
+def pickem_safely(state: dict, now: datetime, kalshi_open: list[dict]) -> dict:
+    """The Pick'em Scout on the newest prop lines of every game (PrizePicks legs priced by the sportsbooks),
+    then its entries into the ledger. Games with a logged entry get a closing prop pull, like prop picks.
+    A failure here never stops the collector."""
+    try:
+        from advantagelab import kalshi_venue, pickem, quotes
+        from advantagelab.ledger import Ledger
+
+        rows = []
+        for sport in config.SPORTS:
+            rows += quotes.latest_prop_rows(sport, now)
+        venue, _match = kalshi_venue.prop_rows(rows, kalshi_venue.latest_by_market(kalshi_open))
+        ledger = Ledger()
+        rep = pickem.scout(rows, now, pickem.logged_leg_keys(ledger.entries()), pickem.kalshi_listed(venue))
+        logged, refused = pickem.log_entries(rep["entries"], now, ledger)
+        for e in logged:
+            for eid in e["event_ids"]:
+                st = state.setdefault("props", {}).get(eid)
+                if st is not None:
+                    st["picks"] = st.get("picks", 0) + 1
+        out = {k: rep[k] for k in ("legs", "passed", "rejections", "below_min", "best_legs")}
+        out.update(logged=logged, refused=refused)
+        try:
+            pickem.record(rep, len(logged), now)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Could not update the pick'em tally: %s", exc)
+        snapshots.save("pipeline", "pickem", "review_pickem", now, {"at": _iso(now), **out}, [])
+        return out
+    except Exception as exc:  # noqa: BLE001
+        log.exception("The Pick'em Scout failed")
+        return {"error": f"{exc.__class__.__name__}: {exc}"[:300], "logged": []}
 
 
 def mark_done(state: dict, pull: dict, now: datetime, spent: int) -> None:
@@ -413,6 +450,17 @@ def grade_safely(now: datetime, results: dict[str, dict], props_only: bool = Fal
     except Exception as exc:  # noqa: BLE001
         log.exception("Grading failed")
         out = {"summary": f"failed: {exc.__class__.__name__}: {exc}"[:300], "graded": []}
+    if props_only:
+        try:
+            from advantagelab import pickem
+
+            pk = pickem.grade_all(now)
+            out["graded"] = out["graded"] + [{**g, "clv_prob": None} for g in pk["graded"]]
+            out["summary"] += (f"; pick'em entries: {len(pk['graded'])} graded, {len(pk['voided'])} voided, "
+                               f"{pk['waiting']} waiting" + (f", {len(pk['errors'])} errors" if pk["errors"] else ""))
+        except Exception as exc:  # noqa: BLE001
+            log.exception("Grading pick'em entries failed")
+            out["summary"] += f"; pick'em grading failed: {exc.__class__.__name__}"
     try:
         from advantagelab import mockbets
 
@@ -637,7 +685,18 @@ def print_report(rep: dict) -> None:
         else:
             print(f"  Not pulled {p['sport']} ({p['kind']}): {p.get('error') or p.get('note')}")
     for p in rep.get("props") or []:
-        if p.get("stage") == "scout":
+        if p.get("stage") == "pickem":
+            pk = p["pickem"]
+            if pk.get("error"):
+                print(f"  Pick'em scout failed: {pk['error']}")
+                continue
+            print(f"  Pick'em scout: {pk['legs']} PrizePicks legs priced, {pk['passed']} passed the guardrails, "
+                  f"{len(pk['logged'])} entries logged; rejected: {pk['rejections']}")
+            for e in pk["logged"]:
+                print(f"      #{e['seq']} {e['bet']}, +${e['ev_per_100']:.2f} per $100 (hash {e['hash']})")
+            for leg in pk.get("best_legs", [])[:3]:
+                print(f"      best leg: {leg['pick']} {leg['fair_prob']:.1%} ({leg['books']} books) {leg['rules_failed'] or ''}")
+        elif p.get("stage") == "scout":
             pk = p["picks"]
             print(f"  Props scout {p['sport']}: {pk['summary']}; players matched to Kalshi: {pk.get('matching')}")
             for e in pk.get("logged", []):

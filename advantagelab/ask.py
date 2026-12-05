@@ -82,6 +82,11 @@ FORECASTS = [("forecast_at", "TIMESTAMP"), ("league", "VARCHAR"), ("sport", "VAR
              ("market_home_margin", "DOUBLE"), ("total_points", "DOUBLE"), ("market_total", "DOUBLE"),
              ("confidence", "VARCHAR"), ("status", "VARCHAR"), ("home_won", "INTEGER"), ("final_margin", "INTEGER"),
              ("final_total", "INTEGER"), ("brier", "DOUBLE"), ("market_brier", "DOUBLE")]
+PICKEM = [("seq", "INTEGER"), ("logged_at", "TIMESTAMP"), ("game_date", "DATE"), ("leagues", "VARCHAR"),
+          ("bet", "VARCHAR"), ("leg1", "VARCHAR"), ("leg1_fair_prob", "DOUBLE"), ("leg1_result", "VARCHAR"),
+          ("leg2", "VARCHAR"), ("leg2_fair_prob", "DOUBLE"), ("leg2_result", "VARCHAR"), ("hit_prob", "DOUBLE"),
+          ("ev_per_100", "DOUBLE"), ("stake", "DOUBLE"), ("status", "VARCHAR"), ("result", "VARCHAR"),
+          ("return_per_100", "DOUBLE"), ("profit", "DOUBLE"), ("ev_at_close", "DOUBLE")]
 TEAM_GAMES = stats.COLUMNS + [("league", "VARCHAR")]
 
 SCHEMA_DOC = """All money is per $100 bet unless the column says otherwise. league is 'NBA' or 'NFL'.
@@ -119,7 +124,17 @@ Table forecasts: the Forecaster's view of each game (a language model reading te
   market_home_margin, total_points, market_total, confidence ('low', 'medium', 'high'), status ('open' or
   'final'), home_won (1, 0, NULL for a tie or before the end), final_margin, final_total, brier and
   market_brier (squared error of each chance of a home win, lower is better; NULL until final).
-Table my_mock_bets: the signed-in user's own mock (play-money) bets. Only theirs.
+Table pickem_entries: the Pick'em Scout's PrizePicks 2-pick entries (both picks must hit, paying 3x the entry;
+  picks in different games), logged in the ledger before the first game, with their grade.
+  seq, logged_at, game_date (of the first game), leagues ('NBA', 'NFL' or 'NBA + NFL'), bet (both picks),
+  leg1, leg2 (each pick in words, e.g. 'Jayson Tatum over 25.5 points'), leg1_fair_prob, leg2_fair_prob (the
+  sportsbooks' chance 0-1), leg1_result, leg2_result ('win', 'loss', 'tie', 'dnp' = didn't play, NULL until
+  graded), hit_prob (chance both hit), ev_per_100 (expected profit per $100 entry), stake, status ('open',
+  'graded', 'void'), result ('win', 'loss', 'partial' = one hit and one tie paying 1.5x, 'void' = refunded),
+  return_per_100, profit, ev_at_close (expected value per $100 at the sportsbooks' closing lines).
+  Each pick needs a 57.7% chance for an entry to break even.
+Table my_mock_bets: the signed-in user's own mock (play-money) bets. Only theirs. Mock PrizePicks entries have
+  market 'pickem' and venue 'prizepicks' (stake in, 3x back if both picks hit).
   placed_at, league, sport, game_date, home_team, away_team, market, bet, venue, price_american, stake
   (dollars), fair_prob, expected_profit (dollars), status ('open', 'settled', 'cancelled'), result, profit
   (dollars, NULL until settled).
@@ -147,6 +162,23 @@ def pick_rows(entries: list[dict]) -> list[dict]:
         out.append({**i, "logged_at": _ts(i["logged_at"]), "commence_time": _ts(i["commence_time"]),
                     "game_date": _day(i["commence_time"]), "league": LEAGUE.get(i["sport"], i["sport"]),
                     "clv_per_100": None if i["clv_prob"] is None else round(100 * i["clv_prob"], 2)})
+    return out
+
+
+def pickem_rows(entries: list[dict]) -> list[dict]:
+    from advantagelab import pickem
+
+    items = {i["seq"]: i for i in pickem.entry_items(entries)}
+    out = []
+    for i in sorted(items.values(), key=lambda x: x["seq"]):
+        l1, l2 = (i["legs"] + [{}, {}])[:2]
+        out.append({"seq": i["seq"], "logged_at": _ts(i["logged_at"]), "game_date": _day(i["commence_time"]),
+                    "leagues": " + ".join(LEAGUE.get(sp, sp) for sp in i["sports"]), "bet": i["bet"],
+                    "leg1": l1.get("pick"), "leg1_fair_prob": l1.get("fair_prob"), "leg1_result": l1.get("result"),
+                    "leg2": l2.get("pick"), "leg2_fair_prob": l2.get("fair_prob"), "leg2_result": l2.get("result"),
+                    "hit_prob": i["hit_prob"], "ev_per_100": i["ev_per_100"], "stake": i["stake"],
+                    "status": i["status"], "result": i["result"], "return_per_100": i["return_per_100"],
+                    "profit": i["profit"], "ev_at_close": i["ev_at_close"]})
     return out
 
 
@@ -258,6 +290,7 @@ class AskDB:
             "logic_checks": stats.load_table(self.con, "logic_checks", LOGIC, logic_rows(data.get("logic"))),
             "forecasts": stats.load_table(self.con, "forecasts", FORECASTS,
                                           forecast_rows(data.get("entries", []), data.get("bench"))),
+            "pickem_entries": stats.load_table(self.con, "pickem_entries", PICKEM, pickem_rows(data.get("entries", []))),
             "team_games": stats.load_table(self.con, "team_games", TEAM_GAMES, game_rows(data.get("games", []))),
             "my_mock_bets": stats.load_table(self.con, "my_mock_bets", MOCK, mock_rows(data.get("bets", []))),
             "my_swipes": stats.load_table(self.con, "my_swipes", SWIPES,
@@ -579,6 +612,7 @@ def table_summary(data: dict) -> dict:
     bench = data.get("bench")
     counts = {"picks": len(pick_rows(data.get("entries", []))), "baseline_bets": len(baseline_rows(bench)),
               "logic_checks": len(logic_rows(data.get("logic"))),
-              "forecasts": len(forecast_rows(data.get("entries", []), bench)), "team_games": len(stats.team_rows(data.get("games", []))),
+              "forecasts": len(forecast_rows(data.get("entries", []), bench)),
+              "pickem_entries": len(pickem_rows(data.get("entries", []))), "team_games": len(stats.team_rows(data.get("games", []))),
               "my_mock_bets": len(data.get("bets", [])), "my_swipes": len(data.get("swipes", []))}
     return {"counts": counts, "examples": EXAMPLES}

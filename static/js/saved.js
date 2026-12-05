@@ -1,13 +1,45 @@
 // Saved cards with live status: the price now at your books, started, or the result at the saved price.
 import { api } from "./api.js";
-import { american, countdown, esc, evClass, money, startTime } from "./format.js";
-import { openMockBet } from "./mockbet.js";
+import { american, countdown, esc, evClass, money, pct, startTime } from "./format.js";
+import { openMockBet, openMockEntry } from "./mockbet.js";
 import { toast } from "./sheet.js";
 
 const RESULT = { win: "Won", loss: "Lost", push: "Push" };
 
+const ENTRY_RESULT = { win: "Won", loss: "Lost", partial: "Paid 1.5x", void: "Refunded" };
+const LEG_RESULT = { win: "hit", loss: "miss", tie: "tie", dnp: "didn't play" };
+
+// A saved PrizePicks 2-pick entry: its value now, started, or how each pick did.
+function entryItemHtml(it, i) {
+  const c = it.card;
+  const when = `${esc(startTime(c.commence_time))}`;
+  if (it.state === "upcoming") {
+    const now = it.now;
+    return `<div class="item">
+      <div class="top"><div class="title">${esc(c.bet)}</div><span class="pill">${esc(countdown(c.commence_time))}</span></div>
+      <div class="sub">PrizePicks 2-pick, pays ${c.payout || 3}x if both hit · first game ${when}</div>
+      <div class="sub">${now ? `Worth now: <span class="${evClass(now.ev_per_100)}">${money(now.ev_per_100, { sign: true })} per $100</span>, both hit ${pct(now.hit_prob)}`
+        : `<span class="down">${esc(it.note || "Not available at the same lines now.")}</span>`}</div>
+      <div class="acts">${now ? `<button class="btn primary small" type="button" data-mock="${i}">Mock entry</button>` : ""}
+        <button class="btn small" type="button" data-remove="${i}">Remove</button></div></div>`;
+  }
+  if (it.state === "final") {
+    const legs = (it.leg_results || []).map((l) => `${esc(l.pick)}: ${l.value == null ? "" : `${l.value}, `}${LEG_RESULT[l.result] || esc(l.result)}`).join(". ");
+    return `<div class="item">
+      <div class="top"><div class="title">${esc(c.bet)}</div><span class="pill ${it.result === "partial" ? "win" : it.result}">${ENTRY_RESULT[it.result] || esc(it.result)}</span></div>
+      <div class="sub">${legs}. Settled by Kalshi's player stats.</div>
+      <div class="sub">A $100 entry would have ${it.profit_per_100 > 0 ? "made" : it.profit_per_100 < 0 ? "lost" : "returned"}
+        <b class="${evClass(it.profit_per_100)}">${money(Math.abs(it.profit_per_100))}</b>.</div>
+      <div class="acts"><button class="btn small" type="button" data-remove="${i}">Remove</button></div></div>`;
+  }
+  return `<div class="item">
+    <div class="top"><div class="title">${esc(c.bet)}</div><span class="pill">Started</span></div>
+    <div class="sub">PrizePicks 2-pick · first game ${when}. ${esc(it.note)}</div></div>`;
+}
+
 function itemHtml(it, i) {
   const c = it.card;
+  if (c.market === "pickem") return entryItemHtml(it, i);
   const venue = c.venue_name || c.venue;
   let status = "";
   if (it.state === "upcoming") {
@@ -62,7 +94,8 @@ export async function render(view, { isCurrent }) {
     if (!t) return;
     if (t.dataset.mock) {
       const it = items[Number(t.dataset.mock)];
-      openMockBet(it.now, { pickSeq: it.card.pick_seq });
+      if (it.card.market === "pickem") openMockEntry(it.now, { pickSeq: it.card.pick_seq });
+      else openMockBet(it.now, { pickSeq: it.card.pick_seq });
     } else if (t.dataset.remove) {
       const it = items[Number(t.dataset.remove)];
       t.disabled = true;

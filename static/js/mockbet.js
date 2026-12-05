@@ -137,3 +137,75 @@ export function openMockBet(q, opts = {}) {
   input.focus({ preventScroll: true });
   input.select();
 }
+
+// A mock PrizePicks 2-pick entry. The payout is fixed (3x if both hit), so there's no price to change: the
+// server only checks that both picks are still at the same line, and says which one moved if not.
+// e: an entry card or Saved item ({legs, payout, hit_prob, ev_per_100, bet}). opts: { pickSeq, onPlaced }
+export function openMockEntry(e, opts = {}) {
+  const sheet = openSheet(`
+    <div class="label">Mock entry <button class="q" type="button" data-explain="mock" aria-label="What is a mock bet?">?</button></div>
+    <h2>2-pick Power Play at PrizePicks</h2>
+    <ul class="legs small">${e.legs.map((l) => `<li>${esc(l.pick)} <span class="muted">(${pct(l.fair_prob)})</span></li>`).join("")}</ul>
+    <label class="amount"><span>$</span><input type="text" inputmode="decimal" autocomplete="off" aria-label="Amount" value="10"></label>
+    <div class="chips" role="group" aria-label="Quick amounts">${[5, 10, 20, 50].map((a) => `<button class="chip" type="button" data-amt="${a}">$${a}</button>`).join("")}</div>
+    <div style="margin-top:10px" data-f="rows"></div>
+    <div data-f="notice"></div>
+    <div class="actions">
+      <button class="btn" type="button" data-cancel>Cancel</button>
+      <button class="btn primary" type="button" data-place>Place mock entry</button>
+    </div>
+    <p class="tiny muted" style="text-align:center;margin:10px 0 0">Play money. Nothing is placed anywhere and no money moves.</p>`,
+  { label: "Mock entry" });
+  const $ = (sel) => sheet.querySelector(sel);
+  const input = $("input");
+  const notice = $("[data-f=notice]");
+  const place = $("[data-place]");
+  const parseStake = () => {
+    const v = Number(String(input.value).replace(/[$,\s]/g, ""));
+    return Number.isFinite(v) ? Math.floor(v * 100) / 100 : NaN;
+  };
+  const setNotice = (text, kind = "warn") => { notice.innerHTML = text ? `<div class="notice ${kind}" role="alert">${esc(text)}</div>` : ""; };
+  function draw() {
+    const s = parseStake();
+    const ok = s >= 0.01 && s <= 100000;
+    const exp = ok ? (s * e.ev_per_100) / 100 : null;
+    $("[data-f=rows]").innerHTML = `
+      <div class="row"><span>If both hit (${e.payout}x), you make</span><b class="up">${ok ? money(s * (e.payout - 1), { sign: true }) : "n/a"}</b></div>
+      <div class="row"><span>If either misses, you lose</span><b class="down">${ok ? money(-s) : "n/a"}</b></div>
+      <div class="row"><span>Chance this loses</span><b>${pct(1 - e.hit_prob)}</b></div>
+      <div class="row"><span>Expected result <button class="q" type="button" data-explain="ev" aria-label="What is expected result?">?</button></span>
+        <b class="${exp == null ? "" : exp >= 0 ? "up" : "down"}">${exp == null ? "n/a" : money(exp, { sign: true })}</b></div>
+      <p class="tiny muted" style="margin:6px 0 0">If a player doesn't play, the entry is refunded. A hit and a tie pay 1.5x.</p>`;
+    place.disabled = !ok;
+    if (!ok && String(input.value).trim() !== "") setNotice("Enter an amount from $0.01 to $100,000.", "bad");
+    else if (notice.querySelector(".bad") && ok) setNotice("");
+    for (const c of sheet.querySelectorAll("[data-amt]")) c.setAttribute("aria-pressed", String(Number(c.dataset.amt) === s));
+  }
+  sheet.addEventListener("click", async (ev) => {
+    const t = ev.target.closest("button");
+    if (!t) return;
+    if (t.dataset.explain) return explain(t.dataset.explain);
+    if (t.dataset.amt) { input.value = t.dataset.amt; draw(); return; }
+    if ("cancel" in t.dataset) return closeSheet();
+    if ("place" in t.dataset) {
+      place.disabled = true;
+      place.textContent = "Placing…";
+      try {
+        const bet = await api.placeMockEntry({ leg_keys: e.legs.map((l) => l.bet_key), stake: parseStake(),
+          pick_seq: opts.pickSeq != null ? opts.pickSeq : null });
+        closeSheet();
+        toast(`Mock entry placed: ${money(bet.stake)} on a 2-pick`, { label: "See it", run: () => { location.hash = "#/bets"; } });
+        if (opts.onPlaced) opts.onPlaced(bet);
+      } catch (err) {
+        place.textContent = "Place mock entry";
+        draw();
+        setNotice(err.message, "bad");
+      }
+    }
+  });
+  input.addEventListener("input", draw);
+  input.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !place.disabled) place.click(); });
+  draw();
+  input.focus({ preventScroll: true });
+  input.select();
+}

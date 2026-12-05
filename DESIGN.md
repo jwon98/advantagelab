@@ -52,6 +52,12 @@ Practitioner claims that player props and early lines are "softer" are not well 
 treats them as unverified, and the Props Scout (added Dec 5) is there to test the props claim rather than
 assume it.
 
+One more structural price comes from pick'em apps like PrizePicks. They pay a fixed multiple whatever the
+player and the line (a 2-pick entry pays 3x), so there is no price to read, only a line. If that line lags
+the sportsbooks' lines for the same player, one side is worth more than the fixed payout assumes. That's
+strategy 1 again (compare one venue with the consensus), with a payout table in place of odds → **Pick'em
+Scout** (added Dec 5).
+
 ### Pipeline
 ```
  Collector (scheduled) ── READ: The Odds API (sportsbooks), Kalshi public market data
@@ -72,6 +78,10 @@ assume it.
    Props Scout   (code)  on each prop pull (one game, ~3 h before the start): Kalshi's player-prop
                          ladders priced from the sportsbooks' prop lines, players matched by name.
                          Kalshi only, 50¢+ side only, one pick per player and stat. Below.
+   Pick'em Scout (code)  on the same prop pull: every PrizePicks line priced with the sportsbooks'
+                         prop lines, the best 2-pick entries from different games, logged as one
+                         ledger entry each. Own guardrails: each pick 55–75%, 3+ books, line under
+                         60 min old, gradeable, entry worth +$4 per $100. Below.
         ▼
  Risk Manager (code) ── keeps positive expected value after fees and vig, stale-price and
         │               min-book checks, capped fractional Kelly stake. Logs every rejection and why.
@@ -196,6 +206,38 @@ model on the sportsbooks' closing prop pull (`clv_prob`). A mock bet on a prop a
 Kalshi's rung for the same line. Prop cards get no Advocate/Skeptic words: we have no player stats to
 build a fact sheet from, so their Details show the model instead.
 
+**Pick'em Scout: PrizePicks 2-pick entries (added Dec 5).** PrizePicks has no odds. Every standard pick
+pays the same: a 2-pick Power Play pays 3x if both picks hit. So the entry is worth 3 × p1 × p2 − 1 per
+dollar, each pick needs a 57.7% chance to break even (the square root of 1/3), and two 50/50 picks lose $25
+of every $100. A Flex play (2x for both, 0.5x for one) needs 61.8% per pick and is worth less than Power
+whenever both picks are over 50%, so the scout only builds Power entries and shows Flex for comparison.
+The Odds API lists PrizePicks' lines as one more bookmaker (`prizepicks`, standard lines only, with a
+placeholder price), so it replaced LowVig in the props pull and costs no extra credits.
+
+`advantagelab/pickem.py` prices every PrizePicks line with the props model's fair chance for that player,
+stat and line (`props.fairs`, sportsbooks only: PrizePicks and Kalshi never count toward the consensus).
+Whole-number lines need care: the player can land on the line exactly, and PrizePicks then pays half (a
+hit plus a tie pays 1.5x). So a tie counts as half a win, which is the model's value at the whole number,
+and the exact-line consensus is never used there. Picks must be in different games, so their chances
+multiply (an assumption, close to true). The scout pairs the best picks greedily, with no player twice,
+and logs an entry only when both picks clear its guardrails and the pair is worth at least +$4 per $100.
+Each logged entry is one ledger entry (kind "entry"), refused if either game has started or a pick was
+already used. Games with an entry get a closing prop pull, for closing value.
+
+Grading needs each player's final stat at any line, and we have no free box scores. Kalshi's settled
+player markets carry it: `expiration_value` is the player's final number (checked on settled KXNBAPTS,
+KXNBAREB and KXNFLRSHYDS markets), so one settled rung grades every PrizePicks line for that player and
+stat. Rules, from PrizePicks' help center (checked Dec 5): a player who doesn't play refunds the entry, a
+hit plus a tie pays 1.5x, a miss plus a tie loses. Two ties are graded as a refund (our assumption). Closing
+value is the entry re-priced with the books' closing prop lines. A pick Kalshi doesn't list can't be graded,
+so the scout skips it. Each run's tally (lines seen, priced, over 55%, best pick, best pair) is saved to
+`derived/pickem.json`, so the Scoreboard shows a null result instead of an empty box.
+
+In the app, PrizePicks is a "Pick'em apps" choice in the book picker. Entry cards show both picks with a
+meter against the 57.7% mark, the chance both hit, and the expected value. "Best 2-pick" cards show the
+best pair even when it loses money. A mock entry takes both picks at the lines the user saw and is refused
+if either line moved.
+
 **Mock bets (human in the loop).** A user can mock-bet the bet on any feed card to see how it would
 turn out, without real money. "Mock bet" opens an amount picker (any stake, no bankroll), shows what
 it would pay, the chance it loses, and the expected profit, and asks the user to confirm. The price is
@@ -235,8 +277,8 @@ same games?", and it has data from the first finished game, even if the agents m
 **Data and environment.**
 | Source | Access | Used for |
 |---|---|---|
-| The Odds API v4 (free plan, 500 credits/month) | READ, API key in Secret Manager | Sportsbook odds: moneyline, spread, total. 10 books including Pinnacle. Player props one game per call (1 credit per prop type). |
-| Kalshi public market data | READ, no login | Prices, closing prices, settlement (results, including player props). Prop ladders for games today and tomorrow every 5 min. The Logic Scout's sweep of 27 series every 30 min. |
+| The Odds API v4 (free plan, 500 credits/month) | READ, API key in Secret Manager | Sportsbook odds: moneyline, spread, total. 10 books including Pinnacle. Player props one game per call (1 credit per prop type), with PrizePicks' lines as one of the 10 books. |
+| Kalshi public market data | READ, no login | Prices, closing prices, settlement (results, including player props). A settled player market's `expiration_value` is the player's final stat, which grades PrizePicks picks. Prop ladders for games today and tomorrow every 5 min. The Logic Scout's sweep of 27 series every 30 min. |
 | nflverse `games.csv` (public GitHub file) | READ, once a day | NFL results with closing spread and total lines, for trends |
 | balldontlie API (free key) | READ, once a day, 5 requests a minute | NBA results for trends. stats.nba.com and nba.com block scripted requests (403), even from a laptop. |
 | Cloud Storage | WRITE (collector), READ (app) | Snapshots, raw and normalized |
@@ -407,7 +449,7 @@ fast.
 ## 3. Evaluation
 
 The evals live in `evals/` (how to run each one: `evals/README.md`). Results are saved as JSON in
-`evals/results/`. The offline tests (`tests/`, 259 of them) need no keys and no network: they use a
+`evals/results/`. The offline tests (`tests/`, 337 of them) need no keys and no network: they use a
 scripted fake model and recorded API responses.
 
 | What | How | Kind |
@@ -423,6 +465,8 @@ scripted fake model and recorded API responses.
 | Live forward test, Dec 4–9 | Every agent pick is graded after the game: result, CLV, ROI with a 95% CI, Brier of the fair chance vs the picked price. Baselines on the same games: random side, always the favorite, best price card side. Calibration of the fair chance. All shown on the Scoreboard. | Online eval |
 | Forecaster vs the market | Every forecast is logged before its game, next to the books' view at that moment. After the game, code scores both: Brier on who wins, average miss on margin and total, how often the Forecaster was closer. Its picks are graded like any scout's. Offline tests cover the fact sheet, every code check, the market view, pricing, the ledger rules and grading, with a fake model. | Online eval, against a baseline |
 | Tracing | An in-memory exporter checks the span tree: the four scouts under the fan-out across threads, the Forecaster's agents under each game, one Ask question as one trace through the stream. | Offline |
+| Pick'em math and grading | Hand-computed Power and Flex values and break-evens, whole-number lines priced with ties as half a win, pairing rules (different games, no player twice), grading by PrizePicks' rules (DNP refund, hit plus tie 1.5x) from Kalshi settlement rows (`tests/test_pickem.py`, 26 tests). | Offline, gold, deterministic |
+| Pick'em Scout, live | Every scout run's tally (PrizePicks lines priced, how many clear 55%, best pick, best pair) on the Scoreboard. Logged entries graded after both games, with closing value. | Online |
 | Ladder model calibration | `evals/ladder_calibration.py`: every settled Kalshi ladder rung gives an outcome for the model's fair chance at the last pull before the start. Brier score of the model vs Kalshi's own mid price, calibration bins, and the Market Scout rule replayed. | Offline, historical |
 
 ### Results (Dec 4, real Gemini `gemini-3.8-flash`)
@@ -438,6 +482,7 @@ scripted fake model and recorded API responses.
 | Judge on trends, previous prompt (live) | 11 of 14 faithful. The 3 flagged ones all said "the spread margin" or "the projected line" without the number the query used. |
 | Judge on trends, current prompt (card v2) | 10 of 11 faithful. The 1 flag is borderline: "won 0 of their last 6 games against the Spurs", where the query has no season filter and the sentence doesn't say one. |
 | Forecaster vs the market | Built Dec 5. Forecasts start with the first pick window after deploy. No graded games yet. |
+| Pick'em Scout, first check (Dec 5, two NBA games) | 116 PrizePicks lines, 102 priced from the books (the rest had no sportsbook line for that player or sat outside the model's range). Kalshi player names matched: 80 of 80. No pick reached 57.7%: the best was 56.3%, and the best pair was worth −$5.56 per $100. 0 entries. PrizePicks' lines sat on or within a point of the books' main lines. |
 | Ladder calibration | No settled rungs with a matching pull yet (the first games settled the night of Dec 4). To be re-run on Dec 8. |
 | Live forward test | Running. Pick #1 (Spurs +3.5 at Kalshi, estimated +$2.98 per $100) was logged at 00:00 UTC Dec 5. The Scoreboard shows the live state. |
 
@@ -543,7 +588,8 @@ card, trends included).
 **Player props cost no tokens** (the Props Scout and its model are code, and prop cards get no LLM
 words). They cost odds-data credits instead: 1 credit per game per prop type, so about 3 credits per NBA
 game and 2 per NFL game, plus the same again for a closing pull on games with a prop pick. A Sunday with
-11 NFL and 6 NBA games is about 40 credits, under the props cap of 60 a day.
+11 NFL and 6 NBA games is about 40 credits, under the props cap of 60 a day. The Pick'em Scout costs
+nothing extra: PrizePicks took LowVig's place in the same props pull, and the scout is code.
 
 The odds data is the scarcer budget: the free Odds API plan has 500 credits a month (section 2).
 
@@ -561,6 +607,9 @@ The odds data is the scarcer budget: the free Odds API plan has 500 credits a mo
   losses, like stakes rising after losses.
 - **Props.** The props model's calibration on settled Kalshi rungs (fair chance vs how often they hit),
   CLV of prop picks against Kalshi's close, and the name-matching rate between Kalshi and the books.
+- **Pick'em.** How often logged picks hit vs their fair chance (calibration at the 55–75% range), the
+  entries' value at the close, the share of picks that beat the close, and how often PrizePicks' lines
+  lag the books by a point or more. Users' mock entries vs the agent's.
 - **Forecaster.** Brier score against the market over a rolling window, by sport and by how far ahead
   the forecast was made, and the share of forecasts whose chance and margin disagree.
 - **Cost and reliability.** Tokens and dollars per card, odds-data credits per day, collector run
@@ -590,6 +639,9 @@ What I was least sure would work, and how it turned out (as of Dec 5):
 | NBA results data from a cloud server | stats.nba.com was the plan | stats.nba.com, nba.com and the NBA CDN return 403 even from a laptop. Switched to the balldontlie API (free key, 5 requests a minute, incremental daily refresh). |
 | The ladder model's tails | Normal tails may be wrong far from the main line. Buy only the 50¢+ side, cap edges at 12%, check calibration on settled rungs. NBA width assumed until measured. | Not measured yet. The calibration eval is built but had no settled rungs on Dec 4. To be re-run on Dec 8. |
 | Are player props "softer"? (the Props Scout) | Price Kalshi's prop ladders from the sportsbooks' prop lines, only near lines the books offer, grade from Kalshi's settlement | Built Dec 5. On the first real data (one NBA and one NFL game), the model tracked Kalshi within 1–2¢ inside the books' range, and found 0 picks after fees. Before the model's reach was limited, it "found" 11 picks that were all tail artifacts (section 3, round 5). Graded results on the Scoreboard as games finish. |
+| Can a fixed-payout app be beaten with the books' own lines? (the Pick'em Scout) | Price every PrizePicks line from the sportsbooks, pair the best from different games, grade from Kalshi's settled final stats | Built Dec 5. First check: no pick reached the 57.7% break-even (best 56.3%), so 0 entries. PrizePicks seems to move its lines with the books. My guess, untested: gaps open only in the minutes after news (an injury, a lineup), which a pull 3 hours before the start can miss. Graded results on the Scoreboard if entries appear. |
+| Pick'em assumptions | Picks in different games treated as independent. Standard 3x payout. Two ties graded as a refund. | Not measured. Two games share no players and no score, so the link should be weak, but it isn't zero. Payouts differ by state and promotion, so the app always says "standard 3x". The two-ties rule is our reading, not a quoted rule. |
+| Whole-number pick'em lines | A tie pays half, so "over 25" is not "over 24.5" | Caught in design before shipping: an exact-line consensus at a whole number would have priced a tie as a loss. Whole lines now use the model with a tie as half a win, with a test. |
 | Matching players across venues | Code matching on normalized names, never a guess | 53 of 54 Kalshi players matched on the first pull. The one miss had no sportsbook line. Unmatched names are logged on every prop pull. |
 | Ask answers that invent a number | The SQL result is the only source. Code checks every number in the answer. | Working, after one fix. The first check dropped 16 of 60 good answers (false alarms on percents and totals). After the fix: 0 of 60, with SQL right on all 29 gold questions, 3 runs each (section 3, round 1). |
 | Ask being slow or hanging | Stream each step as it happens, cache repeats | One real model call took 55 s. Each call now has a 20 s timeout and is retried. About 6 s warm, up to about 28 s cold. |
