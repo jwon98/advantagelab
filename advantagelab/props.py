@@ -6,12 +6,17 @@ list a ladder of lines. To price any rung:
 
   1. Width (sd): how spread out the stat is. Fitted per player from a sportsbook ladder (one book with 3+
      lines): with p(L) the no-vig chance of Over L, L = mu + sd * z(1 - p(L)) is a straight line, and its
-     slope is sd. A player without a ladder gets the typical width-to-center ratio of the players that have
-     one in the same pull and stat. With no ladder at all, an assumed ratio, and the card says so.
+     slope is sd. A player without a ladder borrows the width of the players that have one in the same pull
+     and stat, scaled by the square root of his center (sd = k * sqrt(center)), as counts spread. Scaling in
+     proportion to the center made low-count players far too narrow: on the first live pull (Dec 5) it put
+     Kevin Huerter under 3.5 assists at 76% when Bovada's own 3.5 line said 65% (DESIGN.md, round 6). With
+     no ladder at all, an assumed ratio, and the card says so.
   2. Center (mu): each book's main line (its line closest to an even chance) gives mu_b = L_b - sd * z(1 - p_b).
      The center is their average, so each book counts once, Pinnacle included.
   3. Any line x: P(stat > x) = 1 - Phi((x - mu) / sd).
 When at least MIN_DIRECT books price a line exactly, their average no-vig chance is used instead of the model.
+When one or two books price it and the model disagrees with them by more than MAX_DISAGREE, the line gets no
+fair chance: the model is the likelier one to be wrong.
 The model only fills in between the lines the books price (plus a quarter of a width on each side). Far
 from those lines a normal curve is a guess: real stats have long tails (one long catch, a blowout), and a
 first real run priced "under 50 receiving yards" at 100%. Rungs outside the range get no fair chance at all.
@@ -37,6 +42,7 @@ NOT_IN_CONSENSUS = frozenset({"kalshi"}) | config.DFS_BOOKS   # PrizePicks: a pl
 MIN_LADDER_LINES = 3      # lines at one book needed to fit a player's width
 MIN_DIRECT = 3            # books pricing the exact line needed to skip the model
 REACH = 0.25              # the model prices lines up to this many widths outside the books' own lines
+MAX_DISAGREE = 0.05       # the most the model may differ from a book that prices the exact line
 # Width / center when no player in the pull has a ladder for the stat. Rough values, labeled "assumed" on cards.
 DEFAULT_RATIO = {
     "player_points": 0.30, "player_rebounds": 0.40, "player_assists": 0.45, "player_threes": 0.60,
@@ -156,12 +162,12 @@ def fits(rows: list[dict]) -> dict[tuple, PropFit]:
         fitted = [(sd, b) for sd, b in fitted if sd]
         if fitted:
             ladder_sd[key] = (median(sd for sd, _ in fitted), sorted(b for _, b in fitted))
-    # typical width-to-center ratio per stat, from the players with a ladder
+    # typical width per square root of the center, per stat, from the players with a ladder
     ratios: dict[str, list[float]] = defaultdict(list)
     for key, (sd, _b) in ladder_sd.items():
         center = mean(_main(lines)[0] for lines in groups[key].values())
         if center > 0:
-            ratios[key[1]].append(sd / center)
+            ratios[key[1]].append(sd / center ** 0.5)
     out = {}
     for key, books in groups.items():
         _event, market, player = key
@@ -172,10 +178,10 @@ def fits(rows: list[dict]) -> dict[tuple, PropFit]:
             names = ", ".join(ladder_books)
             source = f"fitted to the ladder of lines at {names}"
         elif ratios.get(market) and center0 > 0:
-            r = median(ratios[market])
-            sd = r * center0
+            k = median(ratios[market])
+            sd = k * center0 ** 0.5
             source = (f"the typical spread for {PROP_STATS[market]} in this price check "
-                      f"({len(ratios[market])} players with a ladder of lines)")
+                      f"({len(ratios[market])} players with a ladder of lines), scaled to this player's average")
         elif center0 > 0:
             sd = DEFAULT_RATIO.get(market, 0.4) * center0
             source = "assumed (no ladder of lines to measure it from in this price check)"
@@ -229,6 +235,8 @@ def fairs(rows: list[dict]) -> dict[str, dict]:
         elif key3 in fs and fs[key3].covers(x):
             fit = fs[key3]
             over = model_over(fit, x)
+            if exact and abs(over - mean(exact.values())) > MAX_DISAGREE:
+                continue
             info = {"source": "model", "books": list(fit.books), "note": describe(fit), "fit": fit}
         else:
             continue

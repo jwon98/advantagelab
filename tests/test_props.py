@@ -83,9 +83,10 @@ def test_ladder_fit_recovers_the_width_and_center():
 def test_without_a_ladder_the_width_is_borrowed_or_assumed():
     rows = book_rows() + [r for b in BOOKS for r in prop_pair(b, 18.5, player="Cade Cunningham", mu=18, sd=5)]
     fit = props.fits(rows)[(EV, "player_points", "Cade Cunningham")]
-    assert "typical spread for points" in fit.sd_source
-    # the ratio comes from Tatum's ladder: about 7 / 25
-    assert fit.sd == pytest.approx(18.5 * SD / MU, rel=0.1)
+    assert "typical spread for points" in fit.sd_source and "scaled to this player's average" in fit.sd_source
+    # the width per square root of the center comes from Tatum's ladder: about 7 / sqrt(25), so a smaller
+    # center gets a relatively wider curve (counts spread like that), not 18.5 * 7 / 25
+    assert fit.sd == pytest.approx(SD * (18.5 / MU) ** 0.5, rel=0.1)
     alone = props.fits(book_rows(ladder=False))[(EV, "player_points", TATUM)]
     assert alone.sd_source.startswith("assumed") and alone.sd == pytest.approx(25.5 * props.DEFAULT_RATIO["player_points"])
 
@@ -104,6 +105,26 @@ def test_fair_chances_exact_line_consensus_model_inside_and_nothing_far_outside(
     assert "only prices lines near the ones the books offer (21.5 to 29.5)" in fs[k(24.5)]["note"]
     # 44.5 is far outside the books' lines: no fair chance at all
     assert k(44.5) not in fs
+
+
+def test_no_fair_chance_when_the_model_disagrees_with_a_book_on_the_exact_line():
+    # Cade's width is borrowed. One book prices his 21.5 line at the truth for a much wider curve (sd 9):
+    # the model (sd about 6) disagrees by more than MAX_DISAGREE there, so that line gets no fair chance.
+    cade = "Cade Cunningham"
+    rows = book_rows() + [r for b in BOOKS for r in prop_pair(b, 18.5, player=cade, mu=18, sd=5)]
+    venue = [{"event_id": EV, "market": "player_points", "player": cade, "side": s, "point": x, "book": "kalshi"}
+             for x in (19.5, 21.5) for s in ("Over", "Under")]
+    k = lambda x: bet_key(EV, "player_points", "Over", x, cade)
+    fit = props.fits(rows)[(EV, "player_points", cade)]
+    far = over_prob(21.5, mu=18, sd=9)
+    assert abs(props.model_over(fit, 21.5) - far) > props.MAX_DISAGREE
+    fs = props.fairs(rows + prop_pair("bovada", 21.5, player=cade, mu=18, sd=9) + venue)
+    assert k(21.5) not in fs
+    # a line no book prices on its own is still priced by the model
+    assert fs[k(19.5)]["source"] == "model"
+    # and when the one book agrees with the model, the model's chance stands
+    agree = prop_pair("bovada", 21.5, player=cade, mu=fit.mu, sd=fit.sd)
+    assert props.fairs(rows + agree + venue)[k(21.5)]["source"] == "model"
 
 
 # --- Kalshi prop rows ------------------------------------------------------------------------------------------

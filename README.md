@@ -105,7 +105,7 @@ says so rather than claiming a result.
 | Reasoning | Dynamic reasoning effort | Ask writes SQL at "low" reasoning, and a refused or failed query is retried once at "medium" (shown in the steps). Card writers run at "low", the Trend agent and the judge at "medium". The Forecaster runs its news search at "low" and its forecast at "high", the one step where reasoning is the product. Each span in the trace records its level. | [advantagelab/ask.py](advantagelab/ask.py), [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py), [advantagelab/forecaster.py](advantagelab/forecaster.py) |
 | Evaluation | Offline eval suite with a gold dataset, pass@k and pass^k | 29 gold questions with hand-written SQL, each run 3 times: pass@1, pass@3, pass^3. Exact gold tests for all the betting math. | [evals/ask_eval.py](evals/ask_eval.py), [evals/ask_gold.json](evals/ask_gold.json), [tests/test_oddsmath.py](tests/test_oddsmath.py) |
 | Evaluation | Model-as-a-judge with a rubric and golden examples | Does each trend sentence say what its SQL computed? The judge is calibrated on 12 labeled examples first. | [evals/judge_trends.py](evals/judge_trends.py) |
-| Evaluation | Online evals and a hill-climbing write-up | Every pick is graded live against baselines on the Scoreboard, and every forecast against the market. Five before-and-after rounds are written up in DESIGN.md section 3. | [advantagelab/referee.py](advantagelab/referee.py), [advantagelab/scoreboard.py](advantagelab/scoreboard.py), [DESIGN.md](DESIGN.md) |
+| Evaluation | Online evals and a hill-climbing write-up | Every pick is graded live against baselines on the Scoreboard, and every forecast against the market. Six before-and-after rounds are written up in DESIGN.md section 3. | [advantagelab/referee.py](advantagelab/referee.py), [advantagelab/scoreboard.py](advantagelab/scoreboard.py), [DESIGN.md](DESIGN.md) |
 | Observability | Tracing with OpenTelemetry, exported to Cloud Trace | Each collector run is one trace: the scouts fan out side by side, then the Risk Manager, the referee, and each card's Trend agent, Advocate, Skeptic and Editor, with tokens and reasoning level on each model call. Each Ask question is one trace too, and the Ask tab shows its trace id under "How we got this". Open Trace Explorer in the Google Cloud console to see them. | [advantagelab/tracing.py](advantagelab/tracing.py) |
 
 Structured output (every model call returns JSON checked against a schema) is used throughout but isn't
@@ -131,7 +131,7 @@ Needs [uv](https://docs.astral.sh/uv/) and Python 3.13.
 ```powershell
 uv sync
 Copy-Item .env.example .env     # then fill in ODDS_API_KEY and the other values
-uv run pytest -q                 # 337 offline tests, no keys or network needed
+uv run pytest -q                 # 338 offline tests, no keys or network needed
 uv run app.py                    # http://localhost:8080
 ```
 

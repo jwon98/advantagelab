@@ -158,6 +158,14 @@ crossed before fees. None paid after fees. The closest was 0.42¢ short of a fre
 sports prices are consistent to within the fee, so the paper's $40M on Polymarket doesn't carry over
 here, at least not at this moment. The scout stays on as a monitor, and its result is reported as is.
 
+Later result (through 3 pm ET Dec 6, 97 checks: 82 sweeps and 15 pick pulls): 4 contradictions survived
+the fees and went into the ledger, all of one kind, all in college games (three college football, one
+college basketball). Each one bought "Team wins" plus NO on "Team wins by over 1.5" (or 2.5). Whatever the
+score, that pair pays at least $1, and a 1-point win pays both. They cost $0.982 to $0.998, so the locked-in
+paper profit was 0.2¢ to 1.8¢ per $1, on 2 to 146 contracts at the asks: about $1.50 in all. The NBA and NFL
+markets never crossed after fees. So the arbitrage exists, but only in thinner college markets, and it is
+far too small to matter. It is a paper result: the asks were recorded, and nothing was filled.
+
 **Market Scout: Kalshi's ladders.** The first plan was a maker strategy: post a limit order at the bid
 + 1¢ and pay the lower maker fee. On real data (Dec 4) that didn't work. Only 16 of 372 Kalshi contracts
 had a sportsbook price for the same line, liquid markets had a 1¢ spread (so bid + 1¢ = the ask), and the
@@ -190,7 +198,9 @@ Pinnacle included, and Bovada listing a ladder of 5 to 9 lines per player.
 The model (`advantagelab/props.py`) is the Market Scout's idea applied per player. Each player's stat is a
 normal curve. Its width is fitted to a sportsbook ladder (one book with 3+ lines: the line against the
 probit of its no-vig chance is a straight line whose slope is the width). Players without a ladder borrow
-the typical width-to-center ratio of the players that have one. Its center averages every book's main
+the width of the players that have one, scaled by the square root of their center, the way counts spread
+(hill-climbing round 6). If one or two books price a rung's exact line and the model disagrees with them by
+more than 5 points, the rung gets no fair chance. Its center averages every book's main
 line, so each book counts once. When 3+ books price a rung's exact line, their no-vig average is used
 instead. The model only prices lines near the ones the books offer (hill-climbing round 5).
 
@@ -449,7 +459,7 @@ fast.
 ## 3. Evaluation
 
 The evals live in `evals/` (how to run each one: `evals/README.md`). Results are saved as JSON in
-`evals/results/`. The offline tests (`tests/`, 337 of them) need no keys and no network: they use a
+`evals/results/`. The offline tests (`tests/`, 338 of them) need no keys and no network: they use a
 scripted fake model and recorded API responses.
 
 | What | How | Kind |
@@ -491,7 +501,7 @@ agent handles these kinds of questions, not every question. The judge is itself 
 runs its verdict on the same trends moved by 1 (live 10 → 11 of 14, prompt v1 4 → 6 → 5 of 11). The card
 sample is one day of cards.
 
-### Hill-climbing (five rounds, measured before and after)
+### Hill-climbing (six rounds, measured before and after)
 
 **1. The Ask answer check (v1 → v2).** The first full run passed every SQL check, but the code check
 dropped 16 of 60 written answers. I read all 16. None was a wrong number. They were false alarms: a
@@ -542,6 +552,27 @@ side (`PropFit.covers`). Result on the same data: 8 candidates, 0 picks (rejecte
 the minimum edge or `max_edge`). Inside the books' range the model tracks Kalshi closely: Jahmyr Gibbs 100+
 rushing yards, Kalshi 55¢ vs fair 55.5%; Amon-Ra St. Brown 80+ receiving yards, 47¢ vs 47.2%. After
 Kalshi's fee those are small expected losses, so finding nothing there is the right answer.
+
+**6. Borrowed widths for low-count players (Dec 5, first live prop pull).** The first scheduled prop pull
+(Celtics at Pistons, 4:40 pm ET) logged pick #41: Kevin Huerter under 3.5 assists at Kalshi, −218, an
+estimated +$10.51 per $100. Bovada priced that exact line itself at a 65% chance of under. The model said
+76%. Huerter had no ladder of lines, so his width was borrowed: the typical width-to-center ratio of the
+three players with an assists ladder. Those players average more assists, and a ratio shrinks the width in
+proportion for a player averaging 2.7, while counts spread more like the square root of the average. On
+that pull, every line that one or two books priced exactly and the model also priced with a borrowed width
+gave a held-out check (11 lines): the ratio missed the books by 9.3 points on average (22 at worst, 8 of 11
+by more than 5). Square-root scaling missed by 1.5 on average (4 at worst, 0 over 5). Change: borrowed widths
+scale with the square root of the center, and a rung gets no fair chance when a book that prices its exact
+line disagrees with the model by more than 5 points. Result on the same pull: 4 candidates and 0 picks
+instead of 1, and the Pick'em Scout's legs didn't change (their widths were fitted, not borrowed). Pick #41
+stays in the ledger, because the ledger is append-only, and it will be graded like any other pick. It's the
+honest record of what the scout did before the fix. One pull is a small check, so the guardrail stays on
+whatever the scaling.
+
+The fix wasn't deployed until Dec 6, and the scout kept logging in the meantime: 41 prop picks on Dec 5–6,
+33 of them on a borrowed width. Re-priced with the fixed model on the same pulls they came from, 31 of the
+41 fall below the +$2 minimum, and 10 would still be picks. Those 41 stay in the ledger and are graded. The
+props results before the fix mostly measure the bug, not the idea, so read them that way.
 
 **What to expect, honestly.** Six days is far too few bets to prove a profit. CLV and calibration are
 the early signals, and ROI will have a wide confidence interval. Either result is fine if it's measured
@@ -638,7 +669,7 @@ What I was least sure would work, and how it turned out (as of Dec 5):
 | A trend sentence that misdescribes its SQL | Code can't see this. Planned judge eval on a sample. | It happened. The judge flagged 5 of 11 trends from the first prompt and 3 of 14 live ones, mostly "the projected line" without the number. A new prompt plus a code check (the sentence must state the query's threshold) brought it to 10 of 11 (section 3, hill-climbing round 2). |
 | NBA results data from a cloud server | stats.nba.com was the plan | stats.nba.com, nba.com and the NBA CDN return 403 even from a laptop. Switched to the balldontlie API (free key, 5 requests a minute, incremental daily refresh). |
 | The ladder model's tails | Normal tails may be wrong far from the main line. Buy only the 50¢+ side, cap edges at 12%, check calibration on settled rungs. NBA width assumed until measured. | Not measured yet. The calibration eval is built but had no settled rungs on Dec 4. To be re-run on Dec 8. |
-| Are player props "softer"? (the Props Scout) | Price Kalshi's prop ladders from the sportsbooks' prop lines, only near lines the books offer, grade from Kalshi's settlement | Built Dec 5. On the first real data (one NBA and one NFL game), the model tracked Kalshi within 1–2¢ inside the books' range, and found 0 picks after fees. Before the model's reach was limited, it "found" 11 picks that were all tail artifacts (section 3, round 5). Graded results on the Scoreboard as games finish. |
+| Are player props "softer"? (the Props Scout) | Price Kalshi's prop ladders from the sportsbooks' prop lines, only near lines the books offer, grade from Kalshi's settlement | Built Dec 5. On the first real data (one NBA and one NFL game), the model tracked Kalshi within 1–2¢ inside the books' range, and found 0 picks after fees. Before the model's reach was limited, it "found" 11 picks that were all tail artifacts (section 3, round 5). The first scheduled pull logged one pick from a width that was too narrow for a low-assist player (round 6). It stays in the ledger and will be graded. Graded results on the Scoreboard as games finish. |
 | Can a fixed-payout app be beaten with the books' own lines? (the Pick'em Scout) | Price every PrizePicks line from the sportsbooks, pair the best from different games, grade from Kalshi's settled final stats | Built Dec 5. First check: no pick reached the 57.7% break-even (best 56.3%), so 0 entries. PrizePicks seems to move its lines with the books. My guess, untested: gaps open only in the minutes after news (an injury, a lineup), which a pull 3 hours before the start can miss. Graded results on the Scoreboard if entries appear. |
 | Pick'em assumptions | Picks in different games treated as independent. Standard 3x payout. Two ties graded as a refund. | Not measured. Two games share no players and no score, so the link should be weak, but it isn't zero. Payouts differ by state and promotion, so the app always says "standard 3x". The two-ties rule is our reading, not a quoted rule. |
 | Whole-number pick'em lines | A tie pays half, so "over 25" is not "over 24.5" | Caught in design before shipping: an exact-line consensus at a whole number would have priced a tie as a loss. Whole lines now use the model with a tie as half a win, with a test. |
@@ -646,7 +677,7 @@ What I was least sure would work, and how it turned out (as of Dec 5):
 | Ask answers that invent a number | The SQL result is the only source. Code checks every number in the answer. | Working, after one fix. The first check dropped 16 of 60 good answers (false alarms on percents and totals). After the fix: 0 of 60, with SQL right on all 29 gold questions, 3 runs each (section 3, round 1). |
 | Ask being slow or hanging | Stream each step as it happens, cache repeats | One real model call took 55 s. Each call now has a 20 s timeout and is retried. About 6 s warm, up to about 28 s cold. |
 | Rewriting cards every 5 minutes as Kalshi prices move | Rewrite only after a newer sportsbook pull. The feed hides words written for another price. | Built and tested offline |
-| Does logical arbitrage exist on Kalshi sports? | Check every linked pair after fees, on every pull and every 30 min | Not so far. The first sweep checked 46,131 pairs: 4 crossed before fees, 0 after. Closest: 0.42¢ short per $1. The scout is a monitor, not a source of picks. |
+| Does logical arbitrage exist on Kalshi sports? | Check every linked pair after fees, on every pull and every 30 min | Yes, but tiny. The first sweep (46,131 pairs) found 0 after fees. Through Dec 6, 4 were logged, all in college games ("wins" vs "wins by over 1.5"), worth 0.2¢ to 1.8¢ per $1 and about $1.50 in all at the sizes on offer. NBA and NFL never crossed after fees. The scout is a monitor, not a source of picks. |
 | Kalshi fee details | Taker 0.07 × C × P × (1−P). Maker rate looks like 0.25× taker for sports (`quadratic_with_maker_fees`). Rounding to be confirmed against Kalshi's fee schedule. | *To be confirmed* |
 
 **Legal and safety context.** Kalshi's sports contracts are being fought in court in New York. Advantage Lab is

@@ -18,6 +18,17 @@ import app as app_module
 from advantagelab import quotes
 from tests.test_feed import NOW, a_pick_entry, market_rows
 
+
+def pin_clock(pg):
+    """The page's clock starts at the server's pinned NOW, so countdowns and 'Started' don't depend on today's date."""
+    pg.clock.set_system_time(NOW)
+
+
+def _clock_noise(text: str) -> bool:
+    """Playwright's clock injects a script into every frame. The search-chip frame is sandboxed with no
+    scripts on purpose, so the browser logs that it blocked the injection. Not an app error."""
+    return "about:srcdoc" in text and "allow-scripts" in text
+
 sync_api = pytest.importorskip("playwright.sync_api")
 PHONE = {"viewport": {"width": 390, "height": 844}, "is_mobile": True, "has_touch": True, "device_scale_factor": 2}
 
@@ -78,10 +89,12 @@ def market(monkeypatch):
 def page(browser, server, market):
     ctx = browser.new_context(**PHONE)
     p = ctx.new_page()
+    pin_clock(p)
     errors = []
     p.on("pageerror", lambda e: errors.append(str(e)))
     # the browser logs every non-2xx response; a 409 is the expected "price changed" answer
-    p.on("console", lambda m: errors.append(m.text) if m.type == "error" and "409" not in m.text else None)
+    p.on("console", lambda m: errors.append(m.text) if m.type == "error" and "409" not in m.text
+         and not _clock_noise(m.text) else None)
     p.goto(server + "/#/feed")
     p.wait_for_selector(".card")
     yield p
@@ -270,6 +283,7 @@ def test_card_words_trend_sheet_and_details(written, page, browser, server):
 
     ctx = browser.new_context(viewport={"width": 360, "height": 640}, is_mobile=True, has_touch=True)
     small = ctx.new_page()
+    pin_clock(small)
     small.goto(server + "/#/feed")
     small.wait_for_selector(".card")
     c = small.locator(".reel .card").first
@@ -384,6 +398,7 @@ def pickem_market(monkeypatch):
 def test_pickem_card_details_and_mock_entry(browser, server, pickem_market, size):
     ctx = browser.new_context(**size)
     p = ctx.new_page()
+    pin_clock(p)
     errors = []
     p.on("pageerror", lambda e: errors.append(str(e)))
     p.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
