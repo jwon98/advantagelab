@@ -59,6 +59,7 @@ export function render(view) {
       <li>Expected value assumes the fair chance is right. It's an estimate. For Kalshi's ladder lines it comes from a model, and for the NBA that model's width is a typical value, not yet measured on our own games.</li>
       <li>The Forecaster's web search may turn up an article that mentions the betting line, so it isn't strictly blind to the market.</li>
       <li>Player prop fair chances come from a bell-curve model fitted to the sportsbooks' lines. Real stats have long tails, so the model is only used near the books' own lines.</li>
+      <li>The props model had a flaw until Dec 6. For players with only one or two lines, it guessed a spread that was too narrow, so it saw edges that weren't there. The 41 picks it made before the fix stay in the ledger. The Scoreboard shows them apart from the fixed model's picks, in its own section.</li>
       <li>Books limit winning accounts. A paper edge may not be bettable in real life.</li>
       <li>Pick'em math treats picks in different games as independent. That's close to true, but not exact. PrizePicks' payouts can also differ by state and promotion. We always use the standard 3x.</li>
     </ul>
