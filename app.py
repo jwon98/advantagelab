@@ -22,8 +22,8 @@ from fastapi.staticfiles import StaticFiles
 
 from pydantic import BaseModel, Field
 
-from advantagelab import (ask, cardbuilder, config, feed, logicwatch, mockbets, pickem, quotes, referee, scoreboard,
-                          snapshots, stats, tracing, users)
+from advantagelab import (ask, cardbuilder, config, feed, logicwatch, mockbets, pickem, propsfix, quotes, referee,
+                          scoreboard, snapshots, stats, tracing, users)
 from advantagelab.candidates import is_prop
 from advantagelab.timeutil import parse
 from advantagelab.timeutil import now_utc
@@ -186,8 +186,9 @@ def get_scoreboard(request: Request):
     bench = feed.cached("baselines", scoreboard.load)
     logic = feed.cached("logic", logicwatch.load)
     tally = feed.cached("pickem", pickem.load)
+    refit = feed.cached("props_refit", propsfix.load)
     return scoreboard.view(feed.ledger_entries(), bench, users.swipes(user), mockbets.list_for(user), now_utc(), logic,
-                           tally)
+                           tally, refit)
 
 
 # --- ask ------------------------------------------------------------------------------------------------------

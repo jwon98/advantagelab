@@ -59,7 +59,7 @@ PICKS = [("seq", "INTEGER"), ("logged_at", "TIMESTAMP"), ("scout", "VARCHAR"), (
          ("venue", "VARCHAR"),
          ("price_american", "INTEGER"), ("fair_prob", "DOUBLE"), ("ev_per_100", "DOUBLE"), ("stake", "DOUBLE"),
          ("status", "VARCHAR"), ("result", "VARCHAR"), ("return_per_100", "DOUBLE"), ("profit", "DOUBLE"),
-         ("clv_per_100", "DOUBLE")]
+         ("clv_per_100", "DOUBLE"), ("props_model", "VARCHAR")]
 BASELINES = [("strategy", "VARCHAR"), ("league", "VARCHAR"), ("sport", "VARCHAR"), ("game_date", "DATE"),
              ("home_team", "VARCHAR"), ("away_team", "VARCHAR"), ("market", "VARCHAR"), ("bet", "VARCHAR"),
              ("venue", "VARCHAR"), ("price_american", "INTEGER"), ("fair_prob", "DOUBLE"), ("ev_per_100", "DOUBLE"),
@@ -105,7 +105,8 @@ Table picks: every agent pick in the ledger, logged before its game started, wit
   price_american, fair_prob (our fair chance 0-1), ev_per_100 (estimated edge at pick time), stake (paper
   dollars), status ('open' = not graded yet, 'graded', 'void'), result, return_per_100 (what $100 returned:
   +profit or -100), profit (on the paper stake), clv_per_100 (closing line value per $100, NULL if no
-  closing price was recorded after the pick).
+  closing price was recorded after the pick), props_model (props picks only, else NULL: 'first' = the first
+  props model, before its Dec 6 fix, which priced too many low-count lines as edges; 'fixed' = after the fix).
 Table baseline_bets: simple strategies on every finished game we priced (the comparison for the agents).
   strategy ('random' = both sides averaged, 'favorite' = moneyline side with the higher fair chance,
   'best_card' = the side with the better estimated value), league, sport, game_date, home_team, away_team,
@@ -161,7 +162,8 @@ def pick_rows(entries: list[dict]) -> list[dict]:
     for i in scoreboard.agent_items(entries):
         out.append({**i, "logged_at": _ts(i["logged_at"]), "commence_time": _ts(i["commence_time"]),
                     "game_date": _day(i["commence_time"]), "league": LEAGUE.get(i["sport"], i["sport"]),
-                    "clv_per_100": None if i["clv_prob"] is None else round(100 * i["clv_prob"], 2)})
+                    "clv_per_100": None if i["clv_prob"] is None else round(100 * i["clv_prob"], 2),
+                    "props_model": {"before": "first", "after": "fixed"}.get(i["period"])})
     return out
 
 

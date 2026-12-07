@@ -501,6 +501,13 @@ def refresh_baselines(state: dict, scores: dict, now: datetime, pulls: list[dict
     return rep
 
 
+def refresh_props_refit(state: dict, now: datetime) -> dict | None:
+    """Re-price the props picks from before the Dec 6 model fix with the fixed model, once (propsfix.py)."""
+    from advantagelab import propsfix
+
+    return propsfix.rebuild_safely(state, now)
+
+
 def refresh_stats(state: dict, now: datetime) -> dict | None:
     """Game results for stat trends, once a day per sport."""
     from advantagelab import stats
@@ -630,6 +637,7 @@ def run(dry_run: bool = False, now: datetime | None = None, api: odds_api.OddsAP
             if settled_refreshed:
                 report["prop_grades"] = grade_props(state, now)
             report["baselines"] = refresh_baselines(state, report["scores"], now, report.get("pulls"))
+            report["props_refit"] = refresh_props_refit(state, now)
         report["stats"] = refresh_stats(state, now)
         with tracing.span("cards.build"):
             report["cards"] = write_cards(state, now, cards_may_change(report["pulls"], report["stats"]))
@@ -740,6 +748,8 @@ def print_report(rep: dict) -> None:
         print(f"  Logic scout sweep: {rep['logic']}")
     if rep.get("baselines"):
         print(f"  Scoreboard baselines rebuilt: {rep['baselines']}")
+    if rep.get("props_refit"):
+        print(f"  Props picks from before the model fix, re-priced with the fixed model: {rep['props_refit']}")
     if rep.get("uploads_pending"):
         print(f"  Uploads still pending: {rep['uploads_pending']}")
 

@@ -13,6 +13,9 @@ Three parts:
 3. You. A user's saves vs passes (flat $100 at the price on the card) and their mock bets.
 4. Pick'em. The Pick'em Scout's PrizePicks 2-pick entries (pickem.view): record, return per $100, and whether
    its legs hit as often as their fair chances said, against the 57.7% each leg needs.
+5. Props before and after the Dec 6 model fix (propsfix.view). The main table shows the Props Scout as two
+   rows, its first model and the fixed one, so the picks of a model we know was wrong don't pass for the
+   current scout's record.
 
 The baselines need every odds file and every final score, so the collector job rebuilds them after new
 final scores arrive and saves derived/benchmark.json. The app only reads that file. Every number here comes
@@ -27,7 +30,7 @@ from datetime import date, datetime, timedelta
 from math import sqrt
 from statistics import mean, stdev
 
-from advantagelab import config, oddsmath, snapshots
+from advantagelab import config, oddsmath, propsfix, snapshots
 from advantagelab.candidates import describe_bet
 from advantagelab.ledger import verify_entries
 from advantagelab.scouts.price import NOT_IN_CONSENSUS, group_lines
@@ -47,7 +50,8 @@ STRATEGIES = {
 }
 SCOUT_NAMES = {"price": "Price scout (outlier prices)", "market": "Market scout (longshot bias)",
                "logic": "Logic scout (linked markets)", "forecaster": "Forecaster (model)",
-               "props": "Props scout (player props)", "pickem": "Pick'em scout (PrizePicks 2-pick)"}
+               "props": "Props scout (player props)", "pickem": "Pick'em scout (PrizePicks 2-pick)",
+               "props_v1": "Props scout, first model (to Dec 6)"}
 
 
 # --- small statistics ------------------------------------------------------------------------------------
@@ -264,10 +268,12 @@ def agent_items(entries: list[dict]) -> list[dict]:
         if e["kind"] != "pick":
             continue
         p, g = e["body"], grades.get(e["seq"])
+        is_props = p["scout"] == "props"
         status = "open" if g is None else "void" if g["result"] == "void" else "graded"
         out.append({
             "seq": e["seq"], "logged_at": e["logged_at"], "hash": e["hash"][:12], "status": status,
-            "scout": p["scout"], "sport": p["sport"], "market": p["market"], "bet": p["bet"],
+            "scout": p["scout"], "period": propsfix.period(p) if is_props else None,
+            "group": "props_v1" if is_props and propsfix.period(p) == "before" else p["scout"], "sport": p["sport"], "market": p["market"], "bet": p["bet"],
             "player": p.get("player"), "venue": p["venue"], "venue_name": config.BOOK_NAMES.get(p["venue"], p["venue"]),
             "price_american": p["price_american"], "price_decimal": p["price_decimal"],
             "commence_time": p["commence_time"], "home_team": p["home_team"], "away_team": p["away_team"],
@@ -283,14 +289,14 @@ def agent_items(entries: list[dict]) -> list[dict]:
 def _agent_rows(items: list[dict]) -> list[dict]:
     graded = [i for i in items if i["status"] == "graded"]
     rows = []
-    scouts = sorted({i["scout"] for i in items})
-    for s in scouts:
-        mine = [i for i in graded if i["scout"] == s]
+    groups = sorted({i["group"] for i in items})           # the props scout's first model is its own row
+    for s in groups:
+        mine = [i for i in graded if i["group"] == s]
         row = summarize(mine, f"scout:{s}", SCOUT_NAMES.get(s, s), "agent")
-        row["open"] = sum(1 for i in items if i["scout"] == s and i["status"] == "open")
+        row["open"] = sum(1 for i in items if i["group"] == s and i["status"] == "open")
         row["profit"] = round(sum(i["profit"] for i in mine), 2)
         rows.append(row)
-    if len(scouts) != 1:
+    if len(groups) != 1:
         row = summarize(graded, "agents", "All agent picks", "agent")
         row["open"] = sum(1 for i in items if i["status"] == "open")
         row["profit"] = round(sum(i["profit"] for i in graded), 2)
@@ -367,7 +373,7 @@ def logic_view(doc: dict | None, entries: list[dict]) -> dict | None:
 
 
 def view(entries: list[dict], bench: dict | None, swipes: list[dict], bets: list[dict], now: datetime,
-         logic: dict | None = None, pickem_tally: dict | None = None) -> dict:
+         logic: dict | None = None, pickem_tally: dict | None = None, props_refit: dict | None = None) -> dict:
     """Everything the Scoreboard tab shows, for "all" and for each sport."""
     from advantagelab import forecaster, pickem
 
@@ -384,7 +390,8 @@ def view(entries: list[dict], bench: dict | None, swipes: list[dict], bets: list
         by_sport[sport] = {"rows": table, "calibration": calibration([r for r in rows if keep(r)]),
                            "agent_brier": _agent_brier(mine),
                            "forecaster": forecaster.view(entries, (bench or {}).get("results", {}), sport),
-                           "games": len({r["event_id"] for r in rows if keep(r)})}
+                           "games": len({r["event_id"] for r in rows if keep(r)}),
+                           "props_fix": propsfix.view(mine, props_refit, summarize)}
     check = verify_entries(entries)
     recent = sorted(items, key=lambda i: -i["seq"])[:30]
     return {

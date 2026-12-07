@@ -459,7 +459,7 @@ fast.
 ## 3. Evaluation
 
 The evals live in `evals/` (how to run each one: `evals/README.md`). Results are saved as JSON in
-`evals/results/`. The offline tests (`tests/`, 338 of them) need no keys and no network: they use a
+`evals/results/`. The offline tests (`tests/`, 345 of them) need no keys and no network: they use a
 scripted fake model and recorded API responses.
 
 | What | How | Kind |
@@ -573,6 +573,17 @@ The fix wasn't deployed until Dec 6, and the scout kept logging in the meantime:
 33 of them on a borrowed width. Re-priced with the fixed model on the same pulls they came from, 31 of the
 41 fall below the +$2 minimum, and 10 would still be picks. Those 41 stay in the ledger and are graded. The
 props results before the fix mostly measure the bug, not the idea, so read them that way.
+
+The Scoreboard now keeps them apart (`advantagelab/propsfix.py`). The main chart shows the Props Scout as
+two rows, "first model (to Dec 6)" and the fixed scout, split at the first collector run on the fixed model
+(4:10 pm ET Dec 6). A "before and after the fix" section re-prices every earlier pick with the fixed model,
+on the stored pull the pick came from and at the same Kalshi price, once, and saves the verdicts to
+`derived/props_refit.json`. With 40 of the 41 graded (Dec 6, evening): the 10 picks the fix keeps went 7–3,
++$17.83 per $100 (95% range −$34.04 to +$69.70). The 30 graded picks it drops went 18–12, −$1.29 per $100
+(−$30.87 to +$28.29). That's the direction a real fix should show, but the ranges overlap heavily, so it
+doesn't prove anything by itself. The evidence for the fix is the price check above (miss 9.3 → 1.5 points).
+No props pick has been logged since the fix through Dec 6 (8 pm ET). Ask can split them too: the picks table
+has a `props_model` column ('first' or 'fixed').
 
 **What to expect, honestly.** Six days is far too few bets to prove a profit. CLV and calibration are
 the early signals, and ROI will have a wide confidence interval. Either result is fine if it's measured

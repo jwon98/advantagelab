@@ -20,6 +20,7 @@ function record(r) {
   const unit = r.kind === "agent" ? "pick" : "bet";
   const open = r.open ? `, ${r.open} waiting` : "";
   if (!r.n && r.open) return `${r.open} ${unit}${r.open === 1 ? "" : "s"} waiting for a result`;
+  if (!r.n && r.kind === "agent") return "No picks yet";
   return `${r.n} graded ${unit}${r.n === 1 ? "" : "s"}, ${wl}${open}`;
 }
 
@@ -225,6 +226,34 @@ function forecasterSection(f, recent) {
     ${recent.length ? `<details class="table-view"><summary>Latest forecasts</summary><div class="fc-list">${recent.map(forecastItem).join("")}</div></details>` : ""}`;
 }
 
+// --- props before and after the Dec 6 model fix (propsfix.py) --------------------------------------------------
+
+function propsFixSection(f) {
+  if (!f) return "";
+  const [before, kept, dropped, after] = f.rows;
+  const fixed = new Date(f.fix_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const compare = f.refit_ready && kept.n && dropped.n
+    ? `<p class="small">The picks the fix would have kept returned <b class="num nowrap">${per100(kept.roi.mean)}</b> per $100 (${kept.wins}–${kept.losses}).
+        The ones it drops returned <b class="num nowrap">${per100(dropped.roi.mean)}</b> (${dropped.wins}–${dropped.losses}).
+        ${kept.n + dropped.n < 100 ? "Both groups are small, so this gap can't be told apart from luck yet. What the fix is judged on is the price: the model now agrees with the books it learns from." : ""}</p>` : "";
+  const afterLine = after.picks
+    ? `<p class="small">Since the fix: ${esc(record(after))}.</p>`
+    : `<p class="small">No props pick since the fix. The fixed model hasn't found a Kalshi price that beats the sportsbooks by at least +$2 per $100.</p>`;
+  const item = (d) => `<div class="item"><div class="top"><div class="title">${esc(d.bet)}</div>${d.result ? `<span class="pill ${d.result}">${RESULT[d.result] || esc(d.result)}</span>` : `<span class="pill">Waiting</span>`}</div>
+    <div class="sub">First model ${per100(d.old_ev_per_100)} per $100. Fixed model ${d.fixed_ev_per_100 == null ? "no fair chance" : per100(d.fixed_ev_per_100)}${d.fixed_ev_per_100 == null ? ` (${esc(d.why)})` : ""}. Ledger #${d.seq}</div></div>`;
+  return `<h2 class="sb-h">Props scout: before and after the fix</h2>
+    <p class="small muted">On Dec 6 we found a flaw in the props model <button class="q" type="button" data-explain="propsfix" aria-label="What was wrong with the props model?">?</button>.
+      For players without their own ladder of lines, it borrowed a spread that was too narrow for small stats like assists, so it saw edges that weren't there.
+      The fix went live ${esc(fixed)}. The ledger can't be edited, so the earlier picks stay in it and are graded as usual. They're kept apart here and in the table above.</p>
+    ${f.refit_ready ? `<p class="small">We re-priced each earlier pick with the fixed model, on the same sportsbook prices and the same Kalshi price.
+      It would have made <b>${kept.picks}</b> of the <b>${before.picks}</b>. The other ${dropped.picks} come out under +$2 per $100, most of them below zero.</p>` : `<p class="small muted">The re-pricing of the earlier picks runs with the next price check.</p>`}
+    ${rangeChart(f.rows)}
+    ${compare}
+    ${afterLine}
+    ${statsTable(f.rows)}
+    ${f.dropped.length ? `<details class="table-view"><summary>Picks the fixed model drops (${f.dropped.length})</summary><div class="fc-list">${f.dropped.map(item).join("")}</div></details>` : ""}`;
+}
+
 const ENTRY_RESULT = { win: "Won", loss: "Lost", partial: "Paid 1.5x", void: "Refunded" };
 const LEG_RESULT = { win: "hit", loss: "miss", tie: "tie", dnp: "didn't play" };
 
@@ -319,6 +348,8 @@ export async function render(view, { isCurrent }) {
       ${cal.brier != null ? `<p class="small">Brier score <b class="num">${cal.brier.toFixed(3)}</b> across ${cal.markets} bets <button class="q" type="button" data-explain="brier" aria-label="What is a Brier score?">?</button>. A coin flip scores 0.250. Lower is better.</p>` : ""}
       ${ab ? `<p class="small">On the agents' ${ab.n} graded pick${ab.n === 1 ? "" : "s"}: the fair chance scored <b class="num">${ab.fair.toFixed(3)}</b>, the picked book's own price scored <b class="num">${ab.price.toFixed(3)}</b>. If the fair chance keeps scoring lower, the outlier prices really were off.</p>` : ""}
       ${calibrationTable(cal)}
+
+      ${propsFixSection(s.props_fix)}
 
       ${forecasterSection(s.forecaster, (s.forecaster?.recent || []))}
 

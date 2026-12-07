@@ -63,6 +63,10 @@ signed-in account).
        average and the line is the 95% range. Under it, a plain verdict per row and a table with
        picks, wins and losses, closing line value and how often the pick beat the closing price.
      - **Is the fair chance right?**: a calibration plot and Brier score.
+     - **Props scout: before and after the fix**: on Dec 6 a flaw in the props model was fixed. The
+       picks it made before stay in the ledger, shown apart: all of them, the ones the fixed model would
+       also have made, the ones it drops, and the picks since the fix. The list of dropped picks shows
+       each one's edge under the first and the fixed model.
      - **Forecaster vs the market**: the model's own forecasts, logged before each game, scored against
        the sportsbooks' view of the same games (Brier score, how far off the margin and total were).
        Until games finish it lists the latest forecasts and says no games are graded yet.
@@ -131,7 +135,7 @@ Needs [uv](https://docs.astral.sh/uv/) and Python 3.13.
 ```powershell
 uv sync
 Copy-Item .env.example .env     # then fill in ODDS_API_KEY and the other values
-uv run pytest -q                 # 338 offline tests, no keys or network needed
+uv run pytest -q                 # 345 offline tests, no keys or network needed
 uv run app.py                    # http://localhost:8080
 ```
 
@@ -150,6 +154,7 @@ uv run python -m advantagelab.collector --dry-run   # free calls only, shows wha
 uv run python -m advantagelab.collector             # one real run
 uv run python -m advantagelab.referee               # grade from saved scores (no paid calls)
 uv run python -m advantagelab.scoreboard            # rebuild the Scoreboard baselines (no paid calls)
+uv run python -m advantagelab.propsfix              # re-price the pre-fix props picks with the fixed model (no paid calls)
 uv run python -m advantagelab.stats --backfill      # load results data for trends (NBA needs BALLDONTLIE_API_KEY)
 powershell -ExecutionPolicy Bypass -File scripts\run_collector.ps1   # every 5 minutes
 ```
@@ -223,6 +228,7 @@ advantagelab/kalshi_venue.py  Kalshi contracts matched to the same games, priced
 advantagelab/quotes.py      the newest recorded price for any bet at any venue (no paid calls)
 advantagelab/mockbets.py    users' mock bets: place (with an "odds changed" check), cancel, grade
 advantagelab/scoreboard.py  Scoreboard: agent grades, baselines on the same games, calibration, your record
+advantagelab/propsfix.py    props picks before and after the Dec 6 model fix, earlier picks re-priced by the fixed model
 advantagelab/cardbuilder.py card builder: fact sheet, Trend agent (SQL), Advocate, Skeptic, Editor, number checks
 advantagelab/stats.py       results data for trends: the team_games table, read-only SQL (DuckDB), daily refresh
 advantagelab/llm.py         Gemini calls on Vertex AI: JSON with a schema, retries, a cap on parallel calls
