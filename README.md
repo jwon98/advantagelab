@@ -46,15 +46,22 @@ The app is built for a phone but works on a desktop. The first page load after a
    every pro and con with the facts it cites), both teams' form this season, the latest injury news the
    Forecaster found, the price at each of your books, and how the line moved. Player prop cards show
    every sportsbook's line for that player on one chart, with the props model's curve. Tap **Back** to
-   flip it again. Tap **How we got this** under a trend to see its SQL and the result row.
-6. Optional: tap **Mock bet**, pick an amount, and tap **Place mock bet**. It appears under **My bets**.
-7. Open the **Saved** tab.
+   flip it again (or tap anywhere on the back). Tap **How we got this** under a trend to see its SQL and
+   the result row. A small **?** next to a betting term (moneyline, spread, American odds, the books' cut,
+   and more) explains it in plain words.
+6. Optional: tap **Mock bet**, pick an amount, and tap **Place mock bet**. It appears in **My bets**
+   under **Open**, and under **Settled** after the game.
+7. Open the **My bets** tab. It opens on **Saved**.
    - You should see: your two saved cards, each with a countdown to the start, the price you saved,
      and "Best at your books now" with today's price and value. If the price moved, a note says so.
      After the game, the card shows the final score and what $100 would have made or lost.
+   - Each item has **Remove**, and each list can be cleared. Removing hides an item from the list but
+     keeps it on record: saves still count on the Scoreboard, and an open mock bet is cancelled only if
+     its game hasn't started.
 
 Close the tab and open the app again: your books, saves and swipes are still there (they're stored per
-signed-in account). To see passed cards again, open **Feed settings** and tap **Bring back passed cards**.
+signed-in account). To see passed cards again, open **Feed settings** and tap **Bring back passed cards**
+(it works any time, not only when the feed is empty).
 The passes stay on record for the Scoreboard's "your saves vs your passes".
 
 Optional: open the **PrizePicks** tab. It lists every PrizePicks line with the chance the sportsbooks give
@@ -246,7 +253,7 @@ advantagelab/cardbuilder.py card builder: fact sheet, Trend agent (SQL), Advocat
 advantagelab/stats.py       results data for trends: the team_games table, read-only SQL (DuckDB), daily refresh
 advantagelab/llm.py         Gemini calls on Vertex AI: JSON with a schema, retries, a cap on parallel calls
 advantagelab/feed.py        feed cards ("Edge found" picks re-priced at your books, "Above your minimum" and
-                            "Best price" cards, incl. player props), Saved status
+                            "Best price" cards, incl. player props), saved cards' live status
 advantagelab/cardinfo.py    the back of a card: team form, every line for a player, the Forecaster's view (code only)
 advantagelab/pickemboard.py the PrizePicks tab: every line priced from the books, best 2-pick pairs, next lines due
 advantagelab/users.py       per-user settings (books, sports, bet types, minimum edge), swipes, saved cards,
@@ -255,6 +262,7 @@ advantagelab/ask.py         Ask tab: per-user read-only database, SQL writer, an
 static/                the web page: plain HTML, CSS and JavaScript modules, no build step
 static/js/feed.js      the swipe feed (scroll-snap reel, drag to save or pass, keys, undo, flip a card)
 static/js/pickem.js    the PrizePicks tab (lines, best pairs, build your own pair, mock entries)
+static/js/bets.js      My bets: Saved, Open and Settled lists, remove one or clear a list
 static/js/ask.js       the Ask tab (streamed steps, answer, chart, "How we got this")
 evals/                 evals that use real Gemini and real data, their gold sets and saved results
 scripts/               collector loop for a laptop, collector job update

@@ -114,7 +114,8 @@ export function openMockBet(q, opts = {}) {
           pick_seq: side === "this" && opts.pickSeq != null ? opts.pickSeq : null,
         });
         closeSheet();
-        toast(`Mock bet placed: ${money(bet.stake)} on ${bet.bet}`, { label: "See it", run: () => { location.hash = "#/bets"; } });
+        toast(`Mock bet placed: ${money(bet.stake)} on ${bet.bet}`, { label: "See it", run: () => { location.hash = "#/bets?tab=open"; } });
+        window.dispatchEvent(new CustomEvent("mockbet:placed"));
         if (opts.onPlaced) opts.onPlaced(bet);
       } catch (err) {
         place.textContent = "Place mock bet";
@@ -194,7 +195,8 @@ export function openMockEntry(e, opts = {}) {
         const bet = await api.placeMockEntry({ leg_keys: e.legs.map((l) => l.bet_key), stake: parseStake(),
           pick_seq: opts.pickSeq != null ? opts.pickSeq : null });
         closeSheet();
-        toast(`Mock entry placed: ${money(bet.stake)} on a 2-pick`, { label: "See it", run: () => { location.hash = "#/bets"; } });
+        toast(`Mock entry placed: ${money(bet.stake)} on a 2-pick`, { label: "See it", run: () => { location.hash = "#/bets?tab=open"; } });
+        window.dispatchEvent(new CustomEvent("mockbet:placed"));
         if (opts.onPlaced) opts.onPlaced(bet);
       } catch (err) {
         place.textContent = "Place mock entry";

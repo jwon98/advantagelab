@@ -6,6 +6,9 @@ swipes. Tests use memory. A swipe can be undone (deleted) right after it's made,
 
 "Bring back passed cards" doesn't delete anything: it stores the time of the reset, and the feed then ignores
 passes made before it. The passes stay on record, so the Scoreboard's "your saves vs your passes" is unchanged.
+
+Removing a card from Saved works the same way: the save gets a `removed_at` time and leaves the Saved list, but
+it stays on record as a save. The feed treats it like a pass (hidden until the next "Bring back passed cards").
 """
 
 from __future__ import annotations
@@ -190,9 +193,27 @@ def reset_passes(user: str, now, backend=None) -> str:
 
 
 def hidden_cards(swipe_docs: list[dict], reset_at: str | None) -> set[str]:
-    """Card ids the feed leaves out: every saved card (it's in Saved), and passes made after the last reset."""
-    return {s["card_id"] for s in swipe_docs
-            if s["action"] == "save" or not reset_at or s["at"] > reset_at}
+    """Card ids the feed leaves out: every card in Saved, and passes (or saves removed from Saved) made after the
+    last reset."""
+    out = set()
+    for s in swipe_docs:
+        if s["action"] == "save" and not s.get("removed_at"):
+            out.add(s["card_id"])
+        elif not reset_at or (s.get("removed_at") or s["at"]) > reset_at:
+            out.add(s["card_id"])
+    return out
+
+
+def remove_saves(user: str, card_ids: list[str] | None, now, backend=None) -> int:
+    """Take cards off the Saved list (`card_ids` None: all of them). They stay on record as saves."""
+    backend = backend or default_backend()
+    wanted = None if card_ids is None else set(card_ids)
+    n = 0
+    for s in backend.swipes_for(user):
+        if s["action"] == "save" and not s.get("removed_at") and (wanted is None or s["card_id"] in wanted):
+            backend.put_swipe({**s, "removed_at": iso(now)})
+            n += 1
+    return n
 
 
 def passes_since_reset(swipe_docs: list[dict], reset_at: str | None, now_iso: str) -> int:

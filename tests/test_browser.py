@@ -167,9 +167,10 @@ def test_mock_bet_then_my_bets(page, market, server):
     assert "Mock bet placed" in page.locator("#toast").inner_text()
     bets = page.request.get(server + "/api/mock-bets").json()["bets"]
     assert len(bets) == 1 and bets[0]["stake"] == 50 and bets[0]["card"]["pick_seq"] is not None
-    page.goto(server + "/#/bets")
+    page.goto(server + "/#/bets?tab=open")
     page.wait_for_selector(".item")
     assert "Cancel bet" in page.locator(".item").inner_text()
+    assert "Play money only" not in page.locator(".page").inner_text()
 
 
 def test_mock_bet_price_change_asks_again(page, market):
@@ -193,7 +194,10 @@ def test_settings_change_the_feed(page, market):
 
 
 def test_other_pages_render(page, market, server):
-    for tab, text in (("saved", "Nothing saved yet"), ("bets", "No mock bets yet"), ("how", "Log the pick"),
+    page.goto(f"{server}/#/saved")                         # the old Saved tab lands on My bets, Saved list
+    page.wait_for_function("document.getElementById('view').innerText.includes('Nothing saved yet')")
+    assert page.url.endswith("#/bets?tab=saved")
+    for tab, text in (("bets", "Nothing saved yet"), ("how", "Log the pick"),
                       ("scoreboard", "Scoreboard"), ("ask", "What you can ask about")):
         page.goto(f"{server}/#/{tab}")
         page.wait_for_function(f"document.getElementById('view').innerText.includes({text!r})")
@@ -443,7 +447,7 @@ def test_prizepicks_tab_pairs_builder_and_mock_entry(browser, server, pickem_mar
     p.locator(".sheet [data-place]").click()
     p.wait_for_selector("#toast:not([hidden])")
     assert "Mock entry placed" in p.locator("#toast").inner_text()
-    p.goto(server + "/#/bets")
+    p.goto(server + "/#/bets?tab=open")
     p.wait_for_selector(".item")
     assert "PrizePicks 2-pick" in p.locator(".item").first.inner_text()
     ctx.close()
@@ -472,18 +476,124 @@ def test_flip_card_back_and_bring_back_passed_cards(page, market):
     assert cards(page).count() == 3
     page.keyboard.press("Escape")
     page.wait_for_function("!document.querySelector('.card.flipped')")
+    # a tap on the back (not on a button, link, table or chart) flips it back too
+    first.locator(".bet").click()
+    page.wait_for_selector(".card.flipped")
+    page.wait_for_timeout(700)
+    first.locator(".back .bsec h3").first.click()
+    page.wait_for_function("!document.querySelector('.card.flipped')")
 
-    # pass the top card, then bring it back from the settings sheet
+    # pass the top card, then bring it back right away from the settings sheet (the feed isn't empty)
     top_id = first.get_attribute("data-id")
     first.locator(".front [data-act=pass]").click()
     page.wait_for_function("document.querySelectorAll('.reel .card').length === 2")
-    page.goto(page.url.split("#")[0] + "#/saved")
-    page.wait_for_selector(".page")
-    page.goto(page.url.split("#")[0] + "#/feed")
-    page.wait_for_selector(".reel .card")
-    assert cards(page).count() == 2
+    page.wait_for_timeout(300)                                  # the pass has been recorded
     page.locator("#open-settings").click()
     assert "You passed on 1 card" in page.locator(".sheet").inner_text()
+    assert page.get_by_role("button", name="Bring back passed cards").is_enabled()
     page.get_by_role("button", name="Bring back passed cards").click()
     page.wait_for_function(f"!!document.querySelector('.card[data-id=\"{top_id}\"]')")
     assert cards(page).count() == 3
+
+
+def test_my_bets_lists_remove_and_clear(page, market, server):
+    # save two cards and mock-bet a third
+    cards(page).first.get_by_role("button", name="Save").click()
+    page.wait_for_function("document.querySelectorAll('.reel .card').length === 2")
+    cards(page).first.get_by_role("button", name="Save").click()
+    page.wait_for_function("document.querySelectorAll('.reel .card').length === 1")
+    cards(page).first.get_by_role("button", name="Mock bet").click()
+    page.locator(".sheet input").fill("25")
+    page.locator(".sheet").get_by_role("button", name="Place mock bet").click()
+    page.wait_for_selector(".sheet", state="detached")
+    page.locator(".tabbar a[data-tab=bets]").click()
+    page.wait_for_selector(".seg.three")
+    assert page.locator(".tabbar a").count() == 6
+    tabs = page.get_by_role("tab")
+    assert [t.inner_text().split()[0] for t in tabs.all()] == ["Saved", "Open", "Settled"]
+    assert page.locator("[data-list=saved] .count").inner_text() == "2" and page.locator("[data-list=open] .count").inner_text() == "1"
+    # remove one saved card
+    page.locator(".item").first.get_by_role("button", name="Remove").click()
+    page.wait_for_function("document.querySelectorAll('.item').length === 1")
+    # clear the rest, after a confirm
+    page.get_by_role("button", name="Clear saved").click()
+    assert "still count as saves" in page.locator(".sheet").inner_text()
+    page.locator(".sheet").get_by_role("button", name="Clear all").click()
+    page.wait_for_selector(".empty")
+    assert "Nothing saved yet" in page.locator(".page").inner_text()
+    # the open bet can be cancelled before its game
+    page.get_by_role("tab", name="Open").click()
+    assert "#/bets?tab=open" in page.url
+    page.get_by_role("button", name="Cancel bet").click()
+    page.wait_for_selector(".empty")
+    assert page.request.get(server + "/api/mock-bets").json()["bets"] == []
+    page.get_by_role("tab", name="Settled").click()
+    assert "Nothing settled yet" in page.locator(".page").inner_text()
+    # a "?" explains a term
+    page.get_by_role("tab", name="Open").click()
+    page.get_by_role("button", name="What is a mock bet?").click()
+    assert "play-money" in page.locator(".sheet").inner_text().lower()
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+
+
+def test_question_marks_are_small_and_explain_terms(page, market):
+    first = cards(page).first
+    q = first.locator(".front .q").first
+    box = q.bounding_box()
+    assert box["width"] <= 16 and box["height"] <= 16
+    labels = [b.get_attribute("aria-label") for b in first.locator(".front .q").all()]
+    assert "What is a moneyline bet?" in labels and "How do American odds work?" in labels
+    assert "How fresh are these prices?" in labels
+    first.get_by_role("button", name="How do American odds work?").click()
+    assert "+120 wins $120" in page.locator(".sheet").inner_text()
+    page.keyboard.press("Escape")
+    assert cards(page).first.get_attribute("class").find("flipped") < 0   # a "?" never flips the card
+
+
+NEWS_NBA = """Here is the injury report:
+
+### **Golden State Warriors**
+* **Stephen Curry:** Questionable (oblique) — expected to return on a minutes limit.
+* **Jimmy Butler III:** Out (knee / ACL recovery).
+* **Lineup note:** If Curry plays, he starts.
+
+**New Orleans Pelicans**
+* **Jalen Green:** Day-to-day (illness) — cleared to debut.
+* No other players listed."""
+
+NEWS_NFL = """### San Francisco 49ers
+
+**Out**
+* **WR Deebo Samuel Sr.** (shoulder) – Ruled out after not practicing all week.
+
+**Questionable**
+* **QB Brock Purdy** (ankle) – Full practice Friday.
+
+**Lineup / Other Notes**
+* **LB Dre Greenlaw** (neck) is cleared.
+
+**Buffalo Bills**
+* **Out:** None listed.
+* **Questionable / IR:** CB Christian Benford, DT T.J. Sanders."""
+
+
+def test_injury_news_is_parsed_into_teams_and_statuses(page):
+    got = page.evaluate("""async ([a, b]) => { const m = await import('/static/js/feed.js');
+        return [m.parseNews(a), m.parseNews(b)]; }""", [NEWS_NBA, NEWS_NFL])
+    nba, nfl = got
+    assert [t["name"] for t in nba["teams"]] == ["Golden State Warriors", "New Orleans Pelicans"]
+    gsw = nba["teams"][0]
+    assert [(p["name"], p["status"], p["kind"]) for p in gsw["players"]] == [
+        ("Stephen Curry", "Questionable", "warn"), ("Jimmy Butler III", "Out", "bad")]
+    assert gsw["players"][0]["detail"] == "Oblique. Expected to return on a minutes limit."
+    assert gsw["notes"] == [{"label": "Lineup note", "text": "If Curry plays, he starts."}]
+    nop = nba["teams"][1]
+    assert nop["players"][0]["status"] == "Day-to-day" and nop["notes"][0]["text"] == "No other players listed."
+    assert nba["loose"] == []                                   # "Here is the injury report" is dropped
+    sf, buf = nfl["teams"]
+    assert [(p["name"], p["status"]) for p in sf["players"]] == [("WR Deebo Samuel Sr.", "Out"), ("QB Brock Purdy", "Questionable")]
+    assert sf["players"][0]["detail"] == "Shoulder. Ruled out after not practicing all week."
+    assert sf["notes"][0]["text"].startswith("LB Dre Greenlaw")
+    assert buf["notes"] == [{"label": "Out", "text": "None listed."}]
+    assert buf["players"] == [{"name": "CB Christian Benford, DT T.J. Sanders", "status": "Questionable / IR",
+                               "kind": "warn", "detail": ""}]

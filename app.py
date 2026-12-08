@@ -200,7 +200,8 @@ def saved(request: Request):
     now = now_utc()
     settings = users.get_settings(user)
     sw = users.swipes(user)
-    started = [s["card"] for s in sw if s["action"] == "save" and parse(s["card"]["commence_time"]) <= now]
+    started = [s["card"] for s in sw if s["action"] == "save" and not s.get("removed_at")
+               and parse(s["card"]["commence_time"]) <= now]
     results = {}
     window = [now - timedelta(days=4), now - timedelta(days=1)]     # score files from 4 days ago to today
     settlements = {}
@@ -339,10 +340,41 @@ def place_mock_entry(body: MockEntryRequest, request: Request):
         raise HTTPException(400, str(exc)) from None
 
 
+class RemoveSavedRequest(BaseModel):
+    card_ids: list[str] | None = None
+    all: bool = False
+
+
+@app.post("/api/saved/remove")
+def remove_saved(body: RemoveSavedRequest, request: Request):
+    """Take cards off Saved (some, or all). They stay on record as saves for the Scoreboard."""
+    if body.card_ids is None and not body.all:
+        raise HTTPException(400, "Say which saved cards to remove.")
+    return {"removed": users.remove_saves(current_user(request), None if body.all else body.card_ids, now_utc())}
+
+
 @app.get("/api/mock-bets")
 def my_mock_bets(request: Request):
-    bets = mockbets.list_for(current_user(request))
-    return {"bets": bets, "summary": mockbets.summary(bets)}
+    """The user's open and settled mock bets (not the ones they removed), and their record over every bet they
+    placed, removed ones included."""
+    bets = [b for b in mockbets.list_for(current_user(request)) if b["status"] != "cancelled"]
+    shown = [b for b in bets if not b.get("hidden")]
+    return {"bets": shown, "summary": mockbets.summary(bets), "removed": len(bets) - len(shown)}
+
+
+class RemoveBetsRequest(BaseModel):
+    ids: list[str] | None = None
+    status: str | None = None
+
+
+@app.post("/api/mock-bets/remove")
+def remove_mock_bets(body: RemoveBetsRequest, request: Request):
+    """Take mock bets off the lists: some by id, or every open or settled one. Open bets before the start are
+    cancelled too. The rest stay on record and are still graded."""
+    try:
+        return mockbets.remove(current_user(request), now_utc(), bet_ids=body.ids, status=body.status)
+    except mockbets.MockBetError as exc:
+        raise HTTPException(400, str(exc)) from None
 
 
 @app.post("/api/mock-bets/{bet_id}/cancel")

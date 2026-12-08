@@ -85,7 +85,7 @@ function statsTable(rows) {
     <td>${r.beat_close == null ? "n/a" : pct(r.beat_close)}</td></tr>`).join("");
   return `<details class="table-view"><summary>Show as a table</summary><div class="table-scroll"><table class="num">
     <thead><tr><th scope="col">Strategy</th><th scope="col">Bets</th><th scope="col">Won–lost</th><th scope="col">Return per $100</th>
-    <th scope="col">95% range</th><th scope="col">Closing line value</th><th scope="col">Beat the close</th></tr></thead>
+    <th scope="col">95% range</th><th scope="col">Closing line value <button class="q" type="button" data-explain="clv" aria-label="What is closing line value?">?</button></th><th scope="col">Beat the close</th></tr></thead>
     <tbody>${tr}</tbody></table></div></details>`;
 }
 
@@ -331,7 +331,7 @@ export async function render(view, { isCurrent }) {
         `<button type="button" data-sport="${esc(o.key)}" aria-pressed="${o.key === sport}">${esc(o.name)}</button>`).join("")}</div>
       ${ledgerLine(data.ledger)}
 
-      <h2 class="sb-h">Return per $100 bet</h2>
+      <h2 class="sb-h">Return per $100 bet <button class="q" type="button" data-explain="roi" aria-label="What is return?">?</button></h2>
       <p class="small muted">The dot is the average. The line is the 95% range <button class="q" type="button" data-explain="range" aria-label="What is the 95% range?">?</button>.
         Zero means breaking even. A range that crosses zero can't be told apart from luck.</p>
       ${noPicks ? `<div class="notice warn">No agent picks yet. Since the first price check, no price has cleared the risk rules. That's the honest result so far: the main lines have been efficient. The baselines below show what simple strategies did on the same games.</div>` : ""}

@@ -3,7 +3,6 @@ import { closeSheet } from "./sheet.js";
 
 const PAGES = {
   feed: () => import("./feed.js"),
-  saved: () => import("./saved.js"),
   bets: () => import("./bets.js"),
   pickem: () => import("./pickem.js"),
   scoreboard: () => import("./scoreboard.js"),
@@ -17,7 +16,11 @@ let cleanup = null;
 let token = 0;
 
 async function route() {
-  const name = (location.hash.replace(/^#\/?/, "").split("?")[0] || "feed");
+  let name = (location.hash.replace(/^#\/?/, "").split("?")[0] || "feed");
+  if (name === "saved") {                    // Saved is now a list inside My bets
+    history.replaceState(null, "", "#/bets?tab=saved");
+    name = "bets";
+  }
   const page = PAGES[name] ? name : "feed";
   const mine = ++token;
   closeSheet();

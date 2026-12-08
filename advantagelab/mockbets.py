@@ -7,6 +7,8 @@ Rules:
   confirming. If it differs from the price the user saw, nothing is placed and the new price is returned,
   like a sportsbook's "odds changed" prompt.
 - Refused once the game has started. Can be cancelled until the start; after that it stands.
+- The user can remove any bet from their lists (remove): before the start that also cancels it. After that it
+  is only hidden (`hidden`), still graded, and still counted in their record and on the Scoreboard.
 - Graded after the game with the referee's own settle(): win, loss, push, or void if no final score
   arrives within 4 days. Settled bets never change again.
 
@@ -246,6 +248,30 @@ def cancel(user: str, bet_id: str, now: datetime, backend=None) -> dict:
         raise MockBetError("The game has started, so this mock bet stands.")
     backend.update(bet_id, {"status": "cancelled", "cancelled_at": iso(now)})
     return backend.get(bet_id)
+
+
+def remove(user: str, now: datetime, bet_ids: list[str] | None = None, status: str | None = None,
+           backend=None) -> dict:
+    """Take mock bets off the user's lists: the ones in `bet_ids`, or every bet with `status` ("open" or
+    "settled"). An open bet whose game hasn't started is cancelled as well. Anything else stays on record and is
+    still graded (the user's record and the Scoreboard count it), it's only hidden from the lists."""
+    if bet_ids is None and status not in ("open", "settled"):
+        raise MockBetError("Say which mock bets to remove.")
+    backend = backend or default_backend()
+    wanted = None if bet_ids is None else set(bet_ids)
+    out = {"removed": 0, "cancelled": 0}
+    for b in backend.by_user(user):
+        if b.get("hidden") or b["status"] == "cancelled":
+            continue
+        if (wanted is not None and b["id"] not in wanted) or (status and b["status"] != status):
+            continue
+        fields = {"hidden": True, "hidden_at": iso(now)}
+        if b["status"] == "open" and parse(b["commence_time"]) > now:
+            fields.update(status="cancelled", cancelled_at=iso(now))
+            out["cancelled"] += 1
+        backend.update(b["id"], fields)
+        out["removed"] += 1
+    return out
 
 
 def list_for(user: str, backend=None) -> list[dict]:

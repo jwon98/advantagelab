@@ -113,8 +113,11 @@ Scout** (added Dec 5).
                Two card types: "Edge found" (agent picks, first) and "Best price" (every upcoming
                game and market at the user's books, with its honest expected value, usually a small
                loss: the books' cut). Every card can be mock-bet, so the feed is never empty.
-   Saved       live status of saved cards, with a "Mock bet" button there too
-   My bets     the user's mock bets: open ones with live status, settled ones with result and profit
+   My bets     three lists: Saved (live status of saved cards, with a "Mock bet" button), Open (mock
+               bets waiting for their games) and Settled (graded mock bets, with the user's record).
+               Any item can be removed and any list cleared. Removing hides, it doesn't rewrite
+               history: saves and bets stay on record for the Scoreboard, and only open bets whose
+               games haven't started are cancelled.
    Scoreboard  the referee's grades by scout and sport, next to baselines on the same games, a
                calibration check of the fair chance, the user's saves vs passes and mock bets, and a
                live check of the ledger's hash chain

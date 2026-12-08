@@ -24,6 +24,10 @@ const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)")
 const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const clock = (iso) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase();
 const decOf = (a) => (a > 0 ? 1 + a / 100 : 1 + 100 / -a);
+// A "?" that opens a plain explanation (sheet.js GLOSSARY).
+const q = (key, label) => `<button class="q" type="button" data-explain="${key}" aria-label="${esc(label)}">?</button>`;
+const marketQ = (m) => (m === "h2h" ? q("moneyline", "What is a moneyline bet?") : m === "spreads" ? q("spread", "What is a spread?")
+  : m === "totals" ? q("total", "What is a total?") : String(m || "").startsWith("player_") ? q("props", "What is a player prop?") : "");
 
 let state = null;   // { cards, settings, book_options, sport_options, sportsbook_prices_at, passed }
 
@@ -99,15 +103,15 @@ function frontHtml(c) {
   const line = explainLine(c);
   return `<div class="face front">
     <div class="card-head">
-      <div class="meta">${esc(c.league)} · ${esc(MARKET_NAMES[c.market] || c.market)} · ${esc(startTime(c.commence_time))} · <span data-countdown="${esc(c.commence_time)}">${esc(countdown(c.commence_time))}</span></div>
+      <div class="meta">${esc(c.league)} · ${esc(MARKET_NAMES[c.market] || c.market)} ${marketQ(c.market)} · ${esc(startTime(c.commence_time))} · <span data-countdown="${esc(c.commence_time)}">${esc(countdown(c.commence_time))}</span></div>
       <button class="tag ${tag.cls}" type="button" data-explain="${tag.explain}">${esc(tag.text)}</button>
     </div>
     <div>
       <div class="matchup">${esc(c.away_team)} at ${esc(c.home_team)}</div>
       <div class="bet">${esc(c.bet)}</div>
-      <div class="where">at <b>${esc(c.venue_name)}</b>, <b class="num">${american(c.price_american)}</b></div>
+      <div class="where">at <b>${esc(c.venue_name)}</b>, <b class="num">${american(c.price_american)}</b> ${c.venue === "kalshi" ? q("kalshi", "What is Kalshi?") : q("american", "How do American odds work?")}</div>
     </div>
-    ${c.edge_gone ? `<div class="edge-note">${esc(c.edge_note || "Edge gone")}</div>` : ""}
+    ${c.edge_gone ? `<div class="edge-note">${esc(c.edge_note || "Edge gone")} ${q("edgegone", "What does edge gone mean?")}</div>` : ""}
     <div>
       <div class="label">${edge && !c.edge_gone ? "Estimated edge" : "Expected value"} <button class="q" type="button" data-explain="ev" aria-label="What is expected value?">?</button></div>
       <div class="big"><span class="value ${evClass(ev)}">${ev == null ? "n/a" : money(ev, { sign: true })}</span><span class="unit">per $100</span></div>
@@ -123,7 +127,7 @@ function frontHtml(c) {
       <span>Chance this loses: <b>${pct(c.prob_lose)}</b></span>
       ${c.stake ? `<span>Paper stake: <b>${money(c.stake)}</b></span>` : `<span>${esc(bestAmong)}</span>`}
     </div>
-    <div class="facts tiny"><span>Odds checked ${esc(ago(c.age_minutes))}</span><button class="btn ghost small more" type="button" data-flip aria-label="More about this bet: flip the card">More <span aria-hidden="true">↻</span></button></div>
+    <div class="facts tiny"><span>Odds checked ${esc(ago(c.age_minutes))} ${q("checked", "How fresh are these prices?")}</span><button class="btn ghost small more" type="button" data-flip aria-label="More about this bet: flip the card">More <span aria-hidden="true">↻</span></button></div>
     <div class="card-actions">
       <button class="btn" type="button" data-act="pass" aria-label="Pass">Pass</button>
       <button class="btn primary" type="button" data-act="mock">Mock bet</button>
@@ -155,14 +159,14 @@ function priceBlock(c) {
       <span class="pbar-fill ${good ? "good" : ""}" style="width:${(100 * f).toFixed(1)}%"></span>
       <span class="pbar-tick" style="left:${(100 * imp).toFixed(1)}%"></span></div>
     <div class="pbar-key"><span><i class="key-fill ${good ? "good" : ""}"></i>${fairName} <b class="num">${pct(f, 1)}</b></span>
-      <span><i class="key-tick"></i>Break-even for this price <b class="num">${pct(imp, 1)}</b></span></div>`;
+      <span><i class="key-tick"></i>Break-even for this price <b class="num">${pct(imp, 1)}</b> ${q("implied", "What is the break-even chance?")}</span></div>`;
   const win = 100 * (c.price_decimal - 1);
   return `${bar}
     <div class="kv">
-      <div><span>Expected value</span><b class="num ${evClass(ev)}">${ev == null ? "n/a" : money(ev, { sign: true })} per $100</b></div>
-      <div><span>A $100 bet</span><b class="num">wins ${money(win)}, or loses $100</b></div>
-      <div><span>Chance this loses</span><b class="num">${pct(c.prob_lose)}</b></div>
-      ${c.stake ? `<div><span>Paper stake (quarter Kelly, capped)</span><b class="num">${money(c.stake)}</b></div>` : ""}
+      <div><span>Expected value ${q("ev", "What is expected value?")}</span><b class="num ${evClass(ev)}">${ev == null ? "n/a" : money(ev, { sign: true })} per $100</b></div>
+      <div><span>A $100 bet ${q("american", "How do American odds work?")}</span><b class="num">wins ${money(win)}, or loses $100</b></div>
+      <div><span>Chance this loses ${q("chancelose", "Why does a good bet still lose?")}</span><b class="num">${pct(c.prob_lose)}</b></div>
+      ${c.stake ? `<div><span>Paper stake (quarter Kelly, capped) ${q("stake", "How is the paper stake set?")}</span><b class="num">${money(c.stake)}</b></div>` : ""}
     </div>
     <p class="tiny muted">${good ? "The bar passes the tick: the fair chance is higher than this price needs, so it's worth more than it costs on average."
       : "The bar stops short of the tick: this price needs a higher chance than the fair chance, so it loses a little on average."}</p>`;
@@ -286,7 +290,7 @@ function pickHtml(c) {
 function kalshiHtml(c) {
   const r = c.venue_ref;
   if (!r || c.venue !== "kalshi") return "";
-  return sec("On Kalshi", `<p class="small">Buy ${esc(r.contract.toUpperCase())} on <span class="num">${esc(r.ticker)}</span> at ${Math.round(r.ask * 100)}¢.
+  return sec(`On Kalshi ${q("kalshi", "What is Kalshi?")}`, `<p class="small">Buy ${esc(r.contract.toUpperCase())} on <span class="num">${esc(r.ticker)}</span> at ${Math.round(r.ask * 100)}¢.
        The price above includes the taker fee${r.fee_per_100 != null ? ` of $${r.fee_per_100.toFixed(2)} per 100 contracts` : ""}.
        ${r.maker_price ? `A limit order at ${Math.round(r.maker_price * 100)}¢ would pay a lower fee, but it might not fill.` : ""}</p>`);
 }
@@ -299,18 +303,18 @@ function howMadeHtml(c) {
 function backHtml(c) {
   const head = `<div class="back-head">
       <button class="btn small" type="button" data-flip aria-label="Flip back to the front"><span aria-hidden="true">↺</span> Back</button>
-      <div class="back-title"><div class="meta">${esc(c.league)} · ${esc(MARKET_NAMES[c.market] || c.market)} · ${esc(startTime(c.commence_time))}</div>
+      <div class="back-title"><div class="meta">${esc(c.league)} · ${esc(MARKET_NAMES[c.market] || c.market)} ${marketQ(c.market)} · ${esc(startTime(c.commence_time))}</div>
         <div class="bt">${esc(c.bet)} <span class="muted">${esc(c.venue_name)} ${american(c.price_american)}</span></div></div>
     </div>`;
   const agents = `${pickHtml(c)}<div data-info="forecast"></div>${wordsBackHtml(c)}`;
   const body = [
     sec("The price", priceBlock(c)),
-    isProp(c) ? sec(`Every line for ${esc(c.player)}`, `<div data-info="player"><p class="small muted">Loading the books' lines…</p></div>`) : "",
+    isProp(c) ? sec(`Every line for ${esc(c.player)} ${q("props", "What is a player prop?")}`, `<div data-info="player"><p class="small muted">Loading the books' lines…</p></div>`) : "",
     sec("What the agents think", agents),
     sec(isProp(c) ? "The two teams" : "Team form", `<div data-info="form"><p class="small muted">Loading this season's results…</p></div>`),
     `<div data-info="news"></div>`,
-    sec("Prices at your books", booksBlock(c)),
-    (c.history || []).filter((h) => h.best_american != null).length >= 2 ? sec("How the line moved", moveChart(c)) : "",
+    sec(`Prices at your books ${q("vig", "Why do prices differ between books?")}`, booksBlock(c)),
+    (c.history || []).filter((h) => h.best_american != null).length >= 2 ? sec(`How the line moved ${q("linemove", "What is line movement?")}`, moveChart(c)) : "",
     kalshiHtml(c),
     howMadeHtml(c),
     `<p class="card-foot" style="margin:6px 0 2px">Paper bets only. 21+. Gambling problem? Call ${HELP}.</p>`,
@@ -349,7 +353,7 @@ function formHtml(form) {
         ${row("Last 5, oldest first", strip)}
         ${row("Streak", (t) => esc(t.streak || "n/a"))}
         ${row("Days of rest", (t) => String(t.rest_days))}
-        ${nfl ? row("Against the spread", (t) => `${t.ats.cover}-${t.ats.miss}${t.ats.push ? `-${t.ats.push}` : ""}`) : ""}
+        ${nfl ? row(`Against the spread ${q("ats", "What does against the spread mean?")}`, (t) => `${t.ats.cover}-${t.ats.miss}${t.ats.push ? `-${t.ats.push}` : ""}`) : ""}
         ${nfl ? row("Over, under the total", (t) => `${t.ou.over}-${t.ou.under}${t.ou.push ? `-${t.ou.push}` : ""}`) : ""}
       </tbody></table></div>
     <details class="table-view"><summary>Last five games, with scores</summary>
@@ -426,12 +430,104 @@ function forecastHtml(f, c) {
     <p class="tiny muted">Logged in the ledger (#${f.seq} · <span class="num">${esc(f.hash)}</span>) at ${esc(when(f.forecast_at))}, before the game. Confidence: ${esc(f.confidence || "n/a")}. It never saw the odds. Code checked every number in its reasons against its facts.</p>`;
 }
 
+// The Forecaster's news comes back as a short Markdown report: a heading per team, then one bullet per player
+// ("**Name:** Out (knee) — note") and a few notes ("**Lineup note:** ..."). Parse it into teams, players with a
+// status, and notes. Anything that doesn't fit is kept as a plain note, so no text is ever dropped.
+const NEWS_STATUS = /\b(out for the season|out indefinitely|out|doubtful|questionable|day-to-day|game-time decision|probable|available|cleared|active|suspended|inactive|returning)\b/i;
+const plainMd = (t) => String(t || "").replace(/\*\*|__|`/g, "").replace(/^\s*[*_]\s*|\s*[*_]\s*$/g, "").trim();
+const capFirst = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
+const fmtStatus = (t) => capFirst(t.toLowerCase()).replace(/\bir\b/g, "IR").replace(/\bgtd\b/g, "GTD");
+
+function statusKind(st) {
+  const s = st.toLowerCase();
+  if (/out|doubtful|suspended|inactive/.test(s)) return "bad";
+  if (/questionable|day-to-day|game-time/.test(s)) return "warn";
+  return "good";
+}
+
+export function parseNews(text) {
+  const out = { teams: [], loose: [] };
+  let cur = null;
+  const team = (name) => { cur = { name, players: [], notes: [], group: null }; out.teams.push(cur); };
+  const isStatus = (t) => { const m = t.match(NEWS_STATUS); return !!m && t.replace(/\s*\/\s*/g, " ").length <= 24 && m.index <= 1; };
+  const isNotes = (t) => /lineup|note|update|news|outlook|other/i.test(t);
+  for (const raw of String(text || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean)) {
+    if (/^([-*_]\s*){3,}$/.test(raw)) continue;                                      // a rule
+    const head = raw.match(/^#{1,6}\s*(.+)$/) || raw.match(/^\*\*([^*]+)\*\*:?$/);
+    if (head) {
+      const h = plainMd(head[1]).replace(/:$/, "");
+      // inside a team, "**Out**" or "**Lineup notes**" starts a group, not a new team
+      if (cur && !raw.startsWith("#") && isStatus(h)) cur.group = h;
+      else if (cur && !raw.startsWith("#") && isNotes(h)) cur.group = "notes";
+      else team(h);
+      continue;
+    }
+    const bullet = raw.match(/^(?:[*\-•]|\d+[.)])\s+(.*)$/);
+    if (!bullet) {
+      if (!/^here('s| is| are)\b/i.test(raw)) (cur ? cur.notes : out.loose).push({ text: plainMd(raw) });
+      continue;
+    }
+    if (!cur) team("");
+    const m = bullet[1].match(/^\*\*([^*]+?)\*\*\s*[:\-–—]?\s*(.*)$/);
+    if (!m || cur.group === "notes") { cur.notes.push({ text: plainMd(bullet[1]) }); continue; }
+    const name = m[1].trim().replace(/\s*[:\-–—]\s*$/, "");
+    const rest = plainMd(m[2]).replace(/^[:\-–—]\s*/, "");
+    if (isStatus(name)) {                                   // "**Questionable:** CB A, DT B" or "**Out:** None"
+      if (/^none\b/i.test(rest) || !rest) cur.notes.push({ label: name, text: rest || "None" });
+      else cur.players.push({ name: rest.replace(/\.$/, ""), status: fmtStatus(name), kind: statusKind(name), detail: "" });
+      continue;
+    }
+    if (/lineup|note|starting|rotation|update|outlook|rest of/i.test(name) || !rest) {
+      cur.notes.push({ label: name, text: rest });
+      continue;
+    }
+    if (cur.group) {                                        // under an "**Out**" heading: the heading is the status
+      const paren = rest.match(/^\(([^)]*)\)/);
+      const after = (paren ? rest.slice(paren[0].length) : rest).replace(/^[\s.,;:—–-]+/, "").trim();
+      cur.players.push({ name, status: fmtStatus(cur.group), kind: statusKind(cur.group),
+                         detail: [capFirst(paren ? paren[1].trim() : ""), capFirst(after)].filter(Boolean).join(". ") });
+      continue;
+    }
+    // The status is the words before the first "(" or spaced dash ("Day-to-day" keeps its own hyphens).
+    const cut = rest.search(/\(|\s[—–-]\s/);
+    let status = (cut >= 0 ? rest.slice(0, cut) : rest).replace(/^ruled\s+/i, "").replace(/[.;,:]+$/, "").trim();
+    let tail = cut >= 0 ? rest.slice(cut) : "";
+    if (!NEWS_STATUS.test(status) || status.length > 32) {
+      const sm = rest.match(NEWS_STATUS);
+      status = sm ? sm[0] : "";
+      tail = rest;
+    }
+    const paren = tail.match(/\(([^)]*)\)/);
+    const why = paren && tail.trim().startsWith("(") ? paren[1].trim() : "";
+    const after = (why ? tail.replace(/\([^)]*\)/, "") : tail).replace(/^[\s.,;:—–-]+/, "").trim();
+    cur.players.push({ name, status: status ? fmtStatus(status) : "", kind: status ? statusKind(status) : "",
+                       detail: [capFirst(why), capFirst(after)].filter(Boolean).join(". ").replace(/\.\.$/, ".") });
+  }
+  return out;
+}
+
 function newsHtml(f) {
   if (!f || !f.news || !f.news.text) return "";
-  const sources = (f.news.sources || []).map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a>`).join(", ");
-  return sec("Latest injury news", `<p class="tiny muted" style="margin-top:0">From a web search the Forecaster ran at ${esc(when(f.forecast_at))}. Not checked by code, so treat it as a lead, and check the team's own report.</p>
-    <div class="news small pre">${esc(f.news.text)}</div>
-    ${sources ? `<p class="tiny muted">Sources: ${sources}.</p>` : ""}
+  const parsed = parseNews(f.news.text);
+  const side = (name) => (name === f.home_team ? "home" : name === f.away_team ? "away" : "");
+  const note = (n) => `<p class="inote">${n.label ? `<b>${esc(n.label)}</b> ` : ""}${esc(n.text)}</p>`;
+  const teams = parsed.teams.filter((t) => t.players.length || t.notes.length);
+  const body = teams.length ? `<div class="nteams">${teams.map((t) => {
+      const out = t.players.filter((p) => p.kind === "bad").length;
+      const maybe = t.players.filter((p) => p.kind === "warn").length;
+      const counts = [out && `${out} out`, maybe && `${maybe} questionable`].filter(Boolean).join(" · ");
+      return `<div class="nteam">
+        ${t.name ? `<div class="nteam-head"><span class="nteam-name">${esc(t.name)}${side(t.name) ? ` <span class="muted">(${side(t.name)})</span>` : ""}</span>${counts ? `<span class="tiny muted">${counts}</span>` : ""}</div>` : ""}
+        ${t.players.length ? `<ul class="inj">${t.players.map((p) => `<li>
+            <span class="ipl">${esc(p.name)}</span>${p.status ? `<span class="ist ${p.kind}">${esc(p.status)}</span>` : ""}
+            ${p.detail ? `<span class="idt">${esc(p.detail)}</span>` : ""}</li>`).join("")}</ul>` : ""}
+        ${t.notes.map(note).join("")}
+      </div>`;
+    }).join("")}</div>` : parsed.loose.length ? "" : `<div class="news small pre">${esc(f.news.text)}</div>`;
+  const sources = (f.news.sources || []).filter((s) => s.url);
+  return sec("Latest injury news", `<p class="tiny muted" style="margin-top:0">Found by the Forecaster's web search, ${esc(when(f.forecast_at))}. Not checked by code: check the team's own report before you rely on it.</p>
+    ${parsed.loose.map(note).join("")}${body}
+    ${sources.length ? `<div class="srcs"><span class="tiny muted">Sources ${q("sources", "Where does the news come from?")}</span>${sources.map((s) => `<a class="src" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || "source")}</a>`).join("")}</div>` : ""}
     ${f.news.search_html ? `<iframe class="search-chip" sandbox="allow-popups allow-popups-to-escape-sandbox" title="Google Search suggestions" srcdoc="${esc(f.news.search_html)}"></iframe>` : ""}`);
 }
 
@@ -500,8 +596,8 @@ function openSettings(onSaved) {
     <fieldset><legend>Best price cards</legend>
       <div class="seg" role="group" aria-label="Best price cards"><button type="button" data-best="1" aria-pressed="${s.show_best}">Show them</button><button type="button" data-best="0" aria-pressed="${!s.show_best}">Edges only</button></div></fieldset>
     <fieldset><legend>Passed cards</legend>
-      <p class="small muted" style="margin:0 0 8px">${passed ? `You passed on ${passed} card${passed === 1 ? "" : "s"} for games that haven't started.` : "No passed cards waiting for games that haven't started."} Your passes stay on the Scoreboard either way.</p>
-      <button class="btn small" type="button" data-reset ${passed ? "" : "disabled"}>Bring back passed cards</button></fieldset>
+      <p class="small muted" style="margin:0 0 8px">${passed ? `You passed on ${passed} card${passed === 1 ? "" : "s"} for games that haven't started.` : "Cards you pass on leave the feed."} Bring them back any time. Your passes stay on the Scoreboard either way.</p>
+      <button class="btn small" type="button" data-reset>Bring back passed cards</button></fieldset>
     <div data-f="notice"></div>
     <div class="actions"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" data-save>Save</button></div>`,
   { label: "Feed settings" });
@@ -554,6 +650,7 @@ export async function render(view, { actions, isCurrent }) {
   const reel = view.querySelector("#reel");
   const byId = new Map(cards.map((c) => [c.id, c]));
   let history = [];          // swipes for undo: {card, index, action}
+  let selAtDown = "";        // the text selection when the pointer went down: a tap that ends with a new one is a selection
   let lastDrag = 0;          // a click right after a drag is the end of the drag, not a tap
 
   function slideFor(c) {
@@ -630,6 +727,7 @@ export async function render(view, { actions, isCurrent }) {
     }
     try {
       await api.swipe(card, action);
+      if (action === "pass") state.passed = (state.passed || 0) + 1;
     } catch (err) {
       toast(`That ${action} wasn't recorded: ${err.message}`);
     }
@@ -639,6 +737,7 @@ export async function render(view, { actions, isCurrent }) {
     const last = history.pop();
     if (!last) return;
     const { card, index } = last;
+    if (last.action === "pass") state.passed = Math.max(0, (state.passed || 0) - 1);
     const at = Math.min(index, cards.length);
     cards.splice(at, 0, card);
     const slides = reel.querySelectorAll(".slide");
@@ -650,6 +749,7 @@ export async function render(view, { actions, isCurrent }) {
   // --- drag to swipe (the front only: the back scrolls) ---
   let drag = null;
   function onDown(e) {
+    selAtDown = String(window.getSelection() || "");
     if (e.button !== 0 && e.pointerType === "mouse") return;
     const el = e.target.closest(".card");
     if (!el || el.classList.contains("flipped") || e.target.closest("button, a, input, summary")) return;
@@ -700,9 +800,13 @@ export async function render(view, { actions, isCurrent }) {
     const el = e.target.closest(".card");
     const card = el && byId.get(el.dataset.id);
     if (!t) {
-      // a tap on the front flips the card (not the end of a drag, and not a link or a text selection)
-      if (card && e.target.closest(".front") && !e.target.closest("a, summary") && Date.now() - lastDrag > 350
-          && !String(window.getSelection() || "")) flip(el, card, true);
+      // A tap flips the card: the front to the back, and the back to the front. Not the end of a drag, a text
+      // selection, a link, or a part of the back you interact with (an open table, a chart, the search chip).
+      const sel = String(window.getSelection() || "");
+      if (!card || Date.now() - lastDrag <= 350 || (sel && sel !== selAtDown)) return;     // selecting text, not tapping
+      if (e.target.closest(".front") && !e.target.closest("a, summary")) flip(el, card, true);
+      else if (el.classList.contains("flipped") && e.target.closest(".back")
+               && !e.target.closest("a, summary, details[open], svg, iframe, input, table, .mread")) flip(el, card, false);
       return;
     }
     if (t.dataset.reset !== undefined) return bringBack(rerender);

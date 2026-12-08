@@ -425,7 +425,7 @@ def saved_status(swipes: list[dict], book: QuoteBook, settings: dict, now: datet
     out = []
     entry_index = None
     for s in swipes:
-        if s["action"] != "save":
+        if s["action"] != "save" or s.get("removed_at"):
             continue
         c = dict(s["card"])
         if c.get("market") == pickem.MARKET:

@@ -30,7 +30,7 @@ function pairHtml(p, i, be, label) {
     <div class="top"><span class="pill">${esc(label || `#${i + 1}`)}</span>
       <span class="pair-ev"><b class="num ${evClass(p.ev_per_100)}">${money(p.ev_per_100, { sign: true })}</b> <span class="muted small">per $100</span></span></div>
     <ul class="legs">${p.legs.map((l) => legHtml(l, be)).join("")}</ul>
-    <div class="sub">Both hit: <b class="num">${pct(p.hit_prob, 1)}</b> · Pays ${p.payout}x · Flex instead: <b class="num ${evClass(p.flex_ev_per_100)}">${money(p.flex_ev_per_100, { sign: true })}</b></div>
+    <div class="sub">Both hit: <b class="num">${pct(p.hit_prob, 1)}</b> · Pays ${p.payout}x <button class="q" type="button" data-explain="power" aria-label="What is a Power Play?">?</button> · Flex instead <button class="q" type="button" data-explain="flex" aria-label="What is Flex?">?</button>: <b class="num ${evClass(p.flex_ev_per_100)}">${money(p.flex_ev_per_100, { sign: true })}</b></div>
     ${p.edge_note ? `<div class="edge-note" style="margin-top:8px">${esc(p.edge_note)}</div>` : ""}
     <div class="acts">${p.gradeable === false
       ? `<span class="small muted">Kalshi doesn't list one of these players, so a mock entry couldn't be graded.</span>`
@@ -93,7 +93,7 @@ export async function render(view, { isCurrent }) {
     return `<div class="tray-legs">${names}</div>
       <div class="tray-sum"><span>Both hit <b class="num">${pct(a.fair_prob * b.fair_prob, 1)}</b></span>
         <span>Worth <b class="num ${evClass(ev)}">${money(ev, { sign: true })}</b> per $100</span>
-        <span class="muted">Flex ${money(flex(a.fair_prob, b.fair_prob), { sign: true })}</span></div>
+        <span class="muted">Flex <button class="q" type="button" data-explain="flex" aria-label="What is Flex?">?</button> ${money(flex(a.fair_prob, b.fair_prob), { sign: true })}</span></div>
       ${warn ? `<p class="small down" style="margin:4px 0 0">${esc(warn)}</p>` : ""}
       <div class="acts"><button class="btn small primary" type="button" data-mock-mine ${warn ? "disabled" : ""}>Mock entry</button>
         <button class="btn small" type="button" data-clear>Clear</button></div>`;
@@ -120,11 +120,11 @@ export async function render(view, { isCurrent }) {
         <div class="stat"><b class="num">${pct(be, 1)}</b><span>Each pick needs <button class="q" type="button" data-explain="breakeven" aria-label="Why 57.7%?">?</button></span></div>
         <div class="stat"><b class="num">${counts.over} of ${legs.length}</b><span>Lines over ${pct(be, 1)}</span></div>
         <div class="stat"><b class="num ${best ? evClass(best.ev_per_100) : ""}">${best ? money(best.ev_per_100, { sign: true }) : "n/a"}</b><span>Best pair, per $100</span></div>
-        <div class="stat"><b class="num down">${money(data.random_per_100, { sign: true })}</b><span>Two coin flips, per $100</span></div>
+        <div class="stat"><b class="num down">${money(data.random_per_100, { sign: true })}</b><span>Two coin flips, per $100 <button class="q" type="button" data-explain="coinflip" aria-label="Why do two coin flips lose?">?</button></span></div>
       </div>
       ${agent.length ? `<h2 class="sb-h">The agent's entries</h2><p class="small muted">Logged before the games by the pick'em agent, after its checks. Re-priced with the newest lines.</p>${agent.map((c, i) => agentHtml(c, i, be)).join("")}` : ""}
       <h2 class="sb-h">Best pairs right now</h2>
-      <p class="small muted">The likeliest picks, paired across different games. ${best && best.ev_per_100 < 0 ? "Even the best pair loses on average right now: PrizePicks' lines sit close to the sportsbooks'." : ""}</p>
+      <p class="small muted">The likeliest picks, paired across different games, as 2-pick Power Plays <button class="q" type="button" data-explain="power" aria-label="What is a Power Play?">?</button>. ${best && best.ev_per_100 < 0 ? "Even the best pair loses on average right now: PrizePicks' lines sit close to the sportsbooks'." : ""}</p>
       ${pairs.length ? pairs.map((p, i) => pairHtml(p, data.pairs.indexOf(p), be, `#${i + 1}`)).join("") : `<p class="small muted">Pairs need lines from at least two games.</p>`}
       <h2 class="sb-h">Build your own</h2>
       <p class="small muted">Every PrizePicks line on the board, likeliest first. Each shows the side the sportsbooks favor. Tap two.</p>
