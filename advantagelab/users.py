@@ -3,6 +3,9 @@
 
 Firestore: "advantagelab_users/{email}" for settings, "advantagelab_swipes/{hash of email + card}" for
 swipes. Tests use memory. A swipe can be undone (deleted) right after it's made, as in the feed.
+
+"Bring back passed cards" doesn't delete anything: it stores the time of the reset, and the feed then ignores
+passes made before it. The passes stay on record, so the Scoreboard's "your saves vs your passes" is unchanged.
 """
 
 from __future__ import annotations
@@ -18,11 +21,13 @@ FIRST_MARKETS = ["h2h", "spreads", "totals"]          # what settings saved befo
 # Where the user plays: the sportsbooks and Kalshi, plus pick'em apps (PrizePicks: 2-pick entry cards).
 BOOK_CHOICES = list(config.BETTABLE_BOOKS) + sorted(config.DFS_BOOKS)
 FIRST_BOOKS = list(config.BETTABLE_BOOKS)             # what settings saved before PrizePicks existed knew about
+DEFAULTS_VERSION = 2                   # 2: the default minimum edge went from $2 to $1 per $100 (Dec 7)
+OLD_DEFAULT_MIN_EDGE = 0.02
 DEFAULT_SETTINGS = {
     "books": list(BOOK_CHOICES),
     "sports": list(config.SPORTS),
     "markets": list(MARKETS),
-    "min_edge": config.MIN_EDGE,        # for "Edge found" cards
+    "min_edge": config.FEED_MIN_EDGE,   # for "Edge found" cards, and "Above your minimum" on the rest
     "show_best": True,                  # also show "Best price" cards
 }
 
@@ -64,6 +69,7 @@ def clean_settings(raw: dict) -> dict:
         if not 0 <= v <= config.MAX_EDGE:
             raise SettingsError(f"The minimum edge must be between $0 and ${config.MAX_EDGE * 100:.0f} per $100.")
         out["min_edge"] = v
+        out["defaults_v"] = DEFAULTS_VERSION          # a choice made with today's default in view: kept as is
     if "show_best" in raw:
         out["show_best"] = bool(raw["show_best"])
     return out
@@ -168,9 +174,31 @@ def get_settings(user: str, backend=None) -> dict:
     known = stored.get("markets_known") or FIRST_MARKETS
     merged["markets"] = ([m for m in merged["markets"] if m in MARKETS]
                          + [m for m in MARKETS if m not in known and m not in merged["markets"]]) or list(MARKETS)
-    merged.pop("markets_known", None)
-    merged.pop("books_known", None)
+    # a minimum edge saved before Dec 7 that equals the old default was most likely never chosen: use the new one
+    if stored.get("defaults_v", 1) < DEFAULTS_VERSION and stored.get("min_edge") == OLD_DEFAULT_MIN_EDGE:
+        merged["min_edge"] = DEFAULT_SETTINGS["min_edge"]
+    for k in ("markets_known", "books_known", "defaults_v"):
+        merged.pop(k, None)
     return merged
+
+
+def reset_passes(user: str, now, backend=None) -> str:
+    """Bring back every card the user passed on (their passes stay on record)."""
+    at = iso(now)
+    (backend or default_backend()).put_settings(user, {"feed_reset_at": at})
+    return at
+
+
+def hidden_cards(swipe_docs: list[dict], reset_at: str | None) -> set[str]:
+    """Card ids the feed leaves out: every saved card (it's in Saved), and passes made after the last reset."""
+    return {s["card_id"] for s in swipe_docs
+            if s["action"] == "save" or not reset_at or s["at"] > reset_at}
+
+
+def passes_since_reset(swipe_docs: list[dict], reset_at: str | None, now_iso: str) -> int:
+    """Passed cards whose game hasn't started: what "Bring back passed cards" would return."""
+    return sum(1 for s in swipe_docs if s["action"] == "pass" and (not reset_at or s["at"] > reset_at)
+               and (s.get("card") or {}).get("commence_time", "") > now_iso)
 
 
 def update_settings(user: str, raw: dict, backend=None) -> dict:

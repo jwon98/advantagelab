@@ -22,10 +22,10 @@ from fastapi.staticfiles import StaticFiles
 
 from pydantic import BaseModel, Field
 
-from advantagelab import (ask, cardbuilder, config, feed, logicwatch, mockbets, pickem, propsfix, quotes, referee,
-                          scoreboard, snapshots, stats, tracing, users)
+from advantagelab import (ask, cardbuilder, cardinfo, config, feed, logicwatch, mockbets, pickem, pickemboard, propsfix,
+                          quotes, referee, scoreboard, snapshots, stats, tracing, users)
 from advantagelab.candidates import is_prop
-from advantagelab.timeutil import parse
+from advantagelab.timeutil import iso, parse
 from advantagelab.timeutil import now_utc
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -104,7 +104,9 @@ def get_feed(request: Request):
     now = now_utc()
     settings = users.get_settings(user)
     book = quotes.current(now)
-    swiped = {s["card_id"] for s in users.swipes(user)}
+    swipe_docs = users.swipes(user)
+    reset_at = settings.get("feed_reset_at")
+    swiped = users.hidden_cards(swipe_docs, reset_at)
     history = feed.cached("history", lambda: feed.load_history(now))
     cards = feed.build(book, feed.ledger_picks(), settings, now, swiped, history, feed.ledger_entries())
     feed.attach_writeups(cards, feed.cached("writeups", lambda: _writeups(now)))
@@ -114,6 +116,7 @@ def get_feed(request: Request):
         if r["book"] != "kalshi" and r["book"] not in config.DFS_BOOKS:
             as_of[r["sport"]] = max(as_of.get(r["sport"], ""), r["ts"])
     return {"user": user, "settings": settings, "cards": cards, "generated_at": now.isoformat(),
+            "passed": users.passes_since_reset(swipe_docs, reset_at, iso(now)),
             "sportsbook_prices_at": as_of, "book_options": _book_options(),
             "sport_options": [{"key": k, "name": v["label"]} for k, v in config.SPORTS.items()]}
 
@@ -124,6 +127,40 @@ def _writeups(now) -> dict:
         return cardbuilder.load_upcoming(now)
     except Exception as exc:  # noqa: BLE001
         log.warning("Could not load card words: %s", exc.__class__.__name__)
+        return {}
+
+
+@app.post("/api/feed/reset")
+def reset_feed(request: Request):
+    """Bring back every card the user passed on. The passes stay on record (the Scoreboard still counts them)."""
+    return {"reset_at": users.reset_passes(current_user(request), now_utc())}
+
+
+@app.get("/api/card-info")
+def get_card_info(request: Request, event_id: str, market: str, side: str | None = None, point: float | None = None,
+                  player: str | None = None):
+    """The back of a feed card: both teams' season, a player's lines at every book, and the Forecaster's view."""
+    current_user(request)
+    now = now_utc()
+    results = (feed.cached("baselines", scoreboard.load) or {}).get("results", {})
+    return cardinfo.card_info(quotes.current(now), feed.ledger_entries(), results, event_id, market, side, point, player)
+
+
+@app.get("/api/pickem")
+def get_pickem(request: Request):
+    """The PrizePicks tab: every line priced by the sportsbooks, the best 2-pick pairs, and the agents' entries."""
+    user = current_user(request)
+    now = now_utc()
+    settings = users.get_settings(user)
+    state = feed.cached("state", _state)
+    return pickemboard.board(quotes.current(now), feed.ledger_entries(), settings, now, state)
+
+
+def _state() -> dict:
+    try:
+        return snapshots.load_state()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Could not read collector state: %s", exc.__class__.__name__)
         return {}
 
 

@@ -5,6 +5,7 @@ const PAGES = {
   feed: () => import("./feed.js"),
   saved: () => import("./saved.js"),
   bets: () => import("./bets.js"),
+  pickem: () => import("./pickem.js"),
   scoreboard: () => import("./scoreboard.js"),
   ask: () => import("./ask.js"),
   how: () => import("./how.js"),

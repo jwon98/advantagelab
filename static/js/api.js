@@ -29,6 +29,11 @@ export const api = {
   cancelMockBet: (id) => call("POST", `/api/mock-bets/${encodeURIComponent(id)}/cancel`),
   askInfo: () => call("GET", "/api/ask"),
   forecast: (eventId) => call("GET", `/api/forecasts/${encodeURIComponent(eventId)}`),
+  resetFeed: () => call("POST", "/api/feed/reset"),
+  cardInfo: (c) => call("GET", "/api/card-info?" + new URLSearchParams(Object.entries({
+    event_id: c.event_id, market: c.market, side: c.side, point: c.point, player: c.player,
+  }).filter(([, v]) => v != null && v !== "")).toString()),
+  pickem: () => call("GET", "/api/pickem"),
 };
 
 // Ask streams one JSON object per line as each step finishes.

@@ -14,7 +14,8 @@ on each new pull: three in plain code, plus a Forecaster that makes its own fore
 model, without seeing the odds. A fifth, the Props Scout, prices Kalshi's player-prop ladders from the
 sportsbooks' prop lines, one game at a time, about 3 hours before each start. On the same prop pull, the
 Pick'em Scout prices every PrizePicks pick from the sportsbooks' lines and looks for 2-pick entries worth
-more than PrizePicks' fixed 3x payout assumes. A Risk Manager keeps only bets with a positive expected value after fees,
+more than PrizePicks' fixed 3x payout assumes. The **PrizePicks** tab shows every PrizePicks line priced
+that way and the best 2-pick pairs right now. A Risk Manager keeps only bets with a positive expected value after fees,
 and logs them in a hash-chained ledger. Language-model agents write each card (a Trend agent with SQL,
 an Advocate, a Skeptic and an Editor), and code checks every number they write. After the game a
 referee (code, not a model) grades every pick and compares it with simple baselines on the same games.
@@ -34,15 +35,18 @@ The app is built for a phone but works on a desktop. The first page load after a
 3. Scroll down through five cards (scroll, swipe up, or press ↓). On each card, read the big number:
    the estimated value per $100 at the best of your books, the fair chance vs the chance the price
    implies, and the "chance this loses".
-   - "Edge found" cards are the agents' picks. "Best price" cards cover every other upcoming game and
-     usually show a small negative value, which is the books' cut. That is the honest normal case.
-   - On days with player-prop prices, you may also see a **2-pick Power Play** card (PrizePicks is on by
-     default under **Pick'em apps**). It shows two player picks from different games, each with its fair
-     chance against the 57.7% each pick needs, and the entry's value per $100.
+   - "Edge found" cards are the agents' picks. "Above your minimum" cards are best prices worth more
+     than your minimum edge ($1 per $100 unless you change it). "Best price" cards cover every other
+     upcoming game and player prop and usually show a small negative value, which is the books' cut.
+     That is the honest normal case.
 4. Save two cards: swipe a card to the right, or tap **Save** (or press →). Pass one card: swipe left,
    tap **Pass**, or press ←. Tap **Undo** in the message at the bottom to take back the last swipe.
-5. Tap **Details** on any card to see the pros and cons, each with the facts it cites, and the stat
-   trend. Tap **How we got this** under a trend to see its SQL and the result row.
+5. Tap a card (or **More**) to flip it. The back shows everything about that one bet: the price against
+   the fair chance, what the agents think (the agent's pick if there is one, the Forecaster's view, and
+   every pro and con with the facts it cites), both teams' form this season, the latest injury news the
+   Forecaster found, the price at each of your books, and how the line moved. Player prop cards show
+   every sportsbook's line for that player on one chart, with the props model's curve. Tap **Back** to
+   flip it again. Tap **How we got this** under a trend to see its SQL and the result row.
 6. Optional: tap **Mock bet**, pick an amount, and tap **Place mock bet**. It appears under **My bets**.
 7. Open the **Saved** tab.
    - You should see: your two saved cards, each with a countdown to the start, the price you saved,
@@ -50,7 +54,13 @@ The app is built for a phone but works on a desktop. The first page load after a
      After the game, the card shows the final score and what $100 would have made or lost.
 
 Close the tab and open the app again: your books, saves and swipes are still there (they're stored per
-signed-in account).
+signed-in account). To see passed cards again, open **Feed settings** and tap **Bring back passed cards**.
+The passes stay on record for the Scoreboard's "your saves vs your passes".
+
+Optional: open the **PrizePicks** tab. It lists every PrizePicks line with the chance the sportsbooks give
+it, against the 57.7% each pick needs, and the best 2-pick pairs from different games. Tap two lines under
+**Build your own** to price your own pair. Lines arrive with the morning prop pull (about 11 am ET) and
+the pull 3 hours before each game. Before that the tab says when the next lines are due.
 
 ### 2. Check the agents' record on the Scoreboard
 
@@ -100,7 +110,7 @@ says so rather than claiming a result.
 | Group | Concept | Where to see it | File |
 |---|---|---|---|
 | Multi-agent | Parallel fan-out | The Price, Market, Logic and Forecaster scouts run in parallel on each pull, and the Props Scout on each prop pull. Each card shows which scout found it ("Outlier price", "Longshot bias", "Model", "Player prop"). The collector logs each scout's candidates, and the trace shows the four scouts side by side. | [advantagelab/scouts/\_\_init\_\_.py](advantagelab/scouts/__init__.py), [advantagelab/forecaster.py](advantagelab/forecaster.py), [advantagelab/scouts/props.py](advantagelab/scouts/props.py) |
-| Multi-agent | Generator/critic | The Advocate writes pros, the Skeptic writes cons and critiques the pros, and the Editor writes the card. Shown in a card's **Details**. | [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py) |
+| Multi-agent | Generator/critic | The Advocate writes pros, the Skeptic writes cons and critiques the pros, and the Editor writes the card. Shown on the back of a card (tap it to flip). | [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py) |
 | Text2SQL | Named entity matching | Kalshi spells players its own way ("Michael Porter Jr.") and the sportsbooks theirs. Code matches the two by normalized name (accents, punctuation and suffixes removed), then by a unique last name with the same first initial, and never guesses. Unmatched names are counted in each collector run ("players matched to Kalshi"). Teams are matched the same way from Kalshi's ticker codes. On the first real pull, 53 of 54 Kalshi players matched. The one miss had no sportsbook line. | [advantagelab/props.py](advantagelab/props.py), [advantagelab/kalshi_venue.py](advantagelab/kalshi_venue.py) |
 | Tools and harnesses | Human-in-the-loop approval | Nothing is bet without the user: swipe to save or pass (with undo), and a mock bet needs a confirm step. If the price changed since the user saw it, they must confirm the new price. | [static/js/feed.js](static/js/feed.js), [static/js/mockbet.js](static/js/mockbet.js), [advantagelab/mockbets.py](advantagelab/mockbets.py) |
 | Tools and harnesses | Guardrails | The Risk Manager's rules (rejections are logged with reasons). The Pick'em Scout's own rules: each pick 55–75%, 3+ books, a fresh line, gradeable, different games, no player twice, and the entry worth +$4 per $100. No number on a card unless code verified it against the cited facts or a re-run query. For game totals, no pro that rests on a trend pointing the other way. Read-only SQL with no file or network access. Banned words ("lock", "guaranteed"). Paper bets only. | [advantagelab/risk.py](advantagelab/risk.py), [advantagelab/pickem.py](advantagelab/pickem.py), [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py), [advantagelab/stats.py](advantagelab/stats.py) |
@@ -144,7 +154,9 @@ uv run app.py                    # http://localhost:8080
 Records Kalshi prices (free, every run) and sportsbook odds from The Odds API. Sportsbook pulls happen
 only in a few daily "pick windows" and just before games start, to stay inside the free plan's 500
 credits a month. Player props cost 1 credit per game per prop type, so each game gets one prop pull
-about 3 hours before it starts (and a second just before the start only if it got a prop pick), with
+about 3 hours before it starts, an earlier one around 11 am ET for the feed and the PrizePicks tab (no
+scout runs on it, and it's skipped if it would crowd out the 3-hour pull), and a pull just before the
+start only if it got a prop pick, with
 their own daily cap (`PROPS_DAILY_CAP`) and a reserve (`PROPS_RESERVE`) so they never use the credits
 the game lines need. `PROPS=off` turns them off. PrizePicks' lines come in the same prop pull (it's one of
 the 10 books), so the Pick'em Scout costs no extra credits. `PICKEM=off` turns it off.
@@ -233,11 +245,16 @@ advantagelab/propsfix.py    props picks before and after the Dec 6 model fix, ea
 advantagelab/cardbuilder.py card builder: fact sheet, Trend agent (SQL), Advocate, Skeptic, Editor, number checks
 advantagelab/stats.py       results data for trends: the team_games table, read-only SQL (DuckDB), daily refresh
 advantagelab/llm.py         Gemini calls on Vertex AI: JSON with a schema, retries, a cap on parallel calls
-advantagelab/feed.py        feed cards ("Edge found" picks re-priced at your books, "Best price" cards), Saved status
-advantagelab/users.py       per-user settings (books, sports, bet types), swipes, saved cards (Firestore)
+advantagelab/feed.py        feed cards ("Edge found" picks re-priced at your books, "Above your minimum" and
+                            "Best price" cards, incl. player props), Saved status
+advantagelab/cardinfo.py    the back of a card: team form, every line for a player, the Forecaster's view (code only)
+advantagelab/pickemboard.py the PrizePicks tab: every line priced from the books, best 2-pick pairs, next lines due
+advantagelab/users.py       per-user settings (books, sports, bet types, minimum edge), swipes, saved cards,
+                            bringing back passed cards (Firestore)
 advantagelab/ask.py         Ask tab: per-user read-only database, SQL writer, answer writer, number and chart checks
 static/                the web page: plain HTML, CSS and JavaScript modules, no build step
-static/js/feed.js      the swipe feed (scroll-snap reel, drag to save or pass, keys, undo)
+static/js/feed.js      the swipe feed (scroll-snap reel, drag to save or pass, keys, undo, flip a card)
+static/js/pickem.js    the PrizePicks tab (lines, best pairs, build your own pair, mock entries)
 static/js/ask.js       the Ask tab (streamed steps, answer, chart, "How we got this")
 evals/                 evals that use real Gemini and real data, their gold sets and saved results
 scripts/               collector loop for a laptop, collector job update

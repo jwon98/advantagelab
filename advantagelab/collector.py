@@ -15,7 +15,8 @@ Each run:
    One /odds call returns every upcoming game in the window, so a sport never needs two calls in one run.
 4. The budget guard: pick-window pulls stop when credits left would fall under ODDS_RESERVE or today's spend
    would pass ODDS_DAILY_CAP. Closing pulls matter most for grading, so they only stop under a small floor.
-5. Player props (paid, one call per game): a pick pull PROPS_PICK_MINUTES before each start, then the Props
+5. Player props (paid, one call per game): a morning pull (display only, no scouts) for the day's later games, a
+   pick pull PROPS_PICK_MINUTES before each start, then the Props
    Scout and the Pick'em Scout (PrizePicks 2-pick entries, priced by the same pull's sportsbook lines). A closing pull PROPS_CLOSE_MINUTES before the start only for games that got a prop pick or entry. Props have
    their own daily cap and stop at PROPS_RESERVE, so they never take credits from the game lines. Kalshi's
    prop ladders (free) are snapshotted with the other Kalshi markets, for games today and tomorrow.
@@ -128,6 +129,9 @@ def plan_run(now: datetime, starts: dict[str, list[datetime]], state: dict, budg
 def plan_props(now: datetime, games: dict[str, list[dict]], state: dict) -> tuple[list[dict], list[dict]]:
     """Which prop pulls (one paid call per game) are due now. `games`: sport → [{id, commence_time}].
 
+    early:   the first run at or after PROPS_EARLY_HOUR_ET (US Eastern) on the game's day, for games more than
+             PROPS_PICK_MINUTES away. Display only (feed prop cards, the PrizePicks tab): no scout runs on it. It
+             only goes ahead if today's cap still has room for every pick pull today still needs.
     pick:    the first run within PROPS_PICK_MINUTES of the start (once per game).
     closing: the first run within PROPS_CLOSE_MINUTES of the start, only for games that got a prop pick.
     The cost is counted as one credit per prop type (the most it can be: types with no data cost nothing).
@@ -140,6 +144,11 @@ def plan_props(now: datetime, games: dict[str, list[dict]], state: dict) -> tupl
     spent = (state.get("props_spent") or {}).get(day, 0)
     seen = state.get("props") or {}
     planned = 0
+    early_open = config.PROPS_EARLY == "on" and now.astimezone(ET).hour >= config.PROPS_EARLY_HOUR_ET
+    # credits today's pick pulls will still need: early pulls never take them
+    pick_owed = sum(len(config.PROP_MARKETS.get(sport) or []) for sport, gs in games.items() for g in gs
+                    if _parse(g["commence_time"]) > now and et_day(_parse(g["commence_time"])) == day
+                    and not (seen.get(g["id"]) or {}).get("pick_at"))
     for sport, gs in games.items():
         markets = list(config.PROP_MARKETS.get(sport) or [])
         if not markets:
@@ -157,6 +166,8 @@ def plan_props(now: datetime, games: dict[str, list[dict]], state: dict) -> tupl
                 if st.get("pick_at"):
                     continue
                 stage = "pick"
+            elif early_open and et_day(_parse(g["commence_time"])) == day and not st.get("early_at"):
+                stage = "early"
             else:
                 continue
             cost = len(markets)
@@ -167,6 +178,9 @@ def plan_props(now: datetime, games: dict[str, list[dict]], state: dict) -> tupl
                 skipped.append({**item, "why": f"credits left would fall under the props reserve ({config.PROPS_RESERVE})"})
             elif spent + planned + cost > config.PROPS_DAILY_CAP:
                 skipped.append({**item, "why": f"today's prop spend would pass the props daily cap ({config.PROPS_DAILY_CAP})"})
+            elif stage == "early" and spent + planned + cost + pick_owed > config.PROPS_DAILY_CAP:
+                skipped.append({**item, "why": "the morning pull would leave too little of today's props cap for the "
+                                               "pulls 3 hours before each game"})
             else:
                 pulls.append(item)
                 planned += cost
@@ -190,7 +204,7 @@ def pull_props(api: odds_api.OddsAPI, state: dict, now: datetime, pulls: list[di
         rows = odds_api.normalize_odds([payload] if payload else [], _iso(now), f"props_{pull['stage']}")
         snapshots.save("odds_api", pull["sport"], f"props_{pull['stage']}_{pull['event_id']}", now, payload, rows)
         st = state.setdefault("props", {}).setdefault(pull["event_id"], {"start": pull["commence_time"]})
-        st["pick_at" if pull["stage"] == "pick" else "close_at"] = _iso(now)
+        st[{"pick": "pick_at", "early": "early_at"}.get(pull["stage"], "close_at")] = _iso(now)
         props_spent = state.setdefault("props_spent", {})
         props_spent[day] = props_spent.get(day, 0) + spent
         snapshots.save_state(state)            # paid for: never buy the same pull twice
@@ -226,7 +240,8 @@ def pickem_safely(state: dict, now: datetime, kalshi_open: list[dict]) -> dict:
 
         rows = []
         for sport in config.SPORTS:
-            rows += quotes.latest_prop_rows(sport, now)
+            # the morning pulls are for display: agent entries only use the pulls 3 hours before each game
+            rows += quotes.latest_prop_rows(sport, now, skip_pulls=("props_early",))
         venue, _match = kalshi_venue.prop_rows(rows, kalshi_venue.latest_by_market(kalshi_open))
         ledger = Ledger()
         rep = pickem.scout(rows, now, pickem.logged_leg_keys(ledger.entries()), pickem.kalshi_listed(venue))

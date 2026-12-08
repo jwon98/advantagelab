@@ -206,6 +206,7 @@ def games(start=START):
 
 def test_prop_pick_pull_once_within_three_hours(monkeypatch):
     monkeypatch.setattr(config, "PROPS", "on")
+    monkeypatch.setattr(config, "PROPS_EARLY", "off")
     assert collector.plan_props(START - timedelta(hours=4), games(), {})[0] == []
     (pull,), _ = collector.plan_props(START - timedelta(minutes=170), games(), {})
     assert (pull["stage"], pull["event_id"], pull["cost"]) == ("pick", EV, len(config.PROP_MARKETS[NBA]))
@@ -290,6 +291,36 @@ def test_pull_props_saves_marks_and_runs_the_props_scout(monkeypatch):
     assert state["props"][EV]["picks"] == 1
     (entry,) = ledger.picks()
     assert entry["body"]["player"] == TATUM and entry["body"]["bet_key"].endswith("|Over|22.5")
+
+
+def test_morning_prop_pull_is_display_only_and_leaves_room_for_the_pick_pull(monkeypatch):
+    monkeypatch.setattr(config, "PROPS", "on")
+    monkeypatch.setattr(config, "PROPS_EARLY", "on")
+    monkeypatch.setattr(config, "PROPS_EARLY_HOUR_ET", 11)
+    nine_am = datetime(2026, 12, 5, 14, 0, tzinfo=timezone.utc)
+    assert collector.plan_props(nine_am, games(), {})[0] == []                    # before 11 am ET
+    eleven = datetime(2026, 12, 5, 16, 5, tzinfo=timezone.utc)
+    (pull,), _ = collector.plan_props(eleven, games(), {})
+    assert pull["stage"] == "early"
+    # tomorrow's games wait for their own morning
+    assert collector.plan_props(eleven, games(START + timedelta(days=1)), {})[0] == []
+    # done once: nothing more until the pick pull 3 hours before the start
+    state = {"props": {EV: {"start": iso(START), "early_at": iso(eleven)}}}
+    assert collector.plan_props(eleven + timedelta(minutes=5), games(), state)[0] == []
+    (pick,), _ = collector.plan_props(START - timedelta(minutes=170), games(), state)
+    assert pick["stage"] == "pick"
+    # the morning pull never takes credits today's pick pull still needs
+    cost = len(config.PROP_MARKETS[NBA])
+    tight = {"props_spent": {"2026-12-05": config.PROPS_DAILY_CAP - cost - 1}}
+    pulls, skipped = collector.plan_props(eleven, games(), tight)
+    assert pulls == [] and "too little" in skipped[0]["why"]
+
+    # pulling it records early_at and runs no scout (the graded picks keep their timing)
+    api = FakeAPI(odds_payload())
+    st = {}
+    out = collector.pull_props(api, st, eleven, [pull], collector.Budget(), [kalshi_row(23, 0.58, 0.44)])
+    assert [o.get("stage") for o in out] == ["early"] and out[0]["done"]
+    assert st["props"][EV]["early_at"] == iso(eleven) and "pick_at" not in st["props"][EV]
 
 
 # --- grading from Kalshi's settlement ----------------------------------------------------------------------------
@@ -400,5 +431,9 @@ def test_prop_pick_becomes_an_edge_card_under_the_props_switch():
     assert card["fair_note"] and "model" in card["fair_note"]
     assert feed.edge_cards(book, ledger.picks(), {**settings, "markets": ["h2h", "spreads", "totals"]},
                            T_PICK + timedelta(minutes=6)) == []
-    # game-line best cards never include props
-    assert all(not c["market"].startswith("player_") for c in feed.best_cards(book, settings, T_PICK, set()))
+    # props best cards only under the props switch, one per player and stat, at the line most books offer
+    no_props = {**settings, "markets": ["h2h", "spreads", "totals"]}
+    assert all(not c["market"].startswith("player_") for c in feed.best_cards(book, no_props, T_PICK, set()))
+    props_cards = [c for c in feed.best_cards(book, settings, T_PICK, set()) if c["market"].startswith("player_")]
+    assert props_cards and len({(c["event_id"], c["market"], c["player"]) for c in props_cards}) == len(props_cards)
+    assert all(c["ev_per_100"] is not None and c["kind"] == "best" for c in props_cards)

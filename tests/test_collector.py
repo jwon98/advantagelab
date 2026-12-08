@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 
-from advantagelab import collector, snapshots
+from advantagelab import collector, config, snapshots
 from advantagelab.collector import Budget, plan_run
 from advantagelab.sources import kalshi as kalshi_src
 from advantagelab.sources import odds_api
@@ -175,6 +175,12 @@ def test_normalize_kalshi():
 
 
 # --- a full run against mocked APIs ---
+
+@pytest.fixture(autouse=True)
+def _no_morning_props(monkeypatch):
+    """These runs test the game lines. The morning prop pull has its own tests (test_props.py)."""
+    monkeypatch.setattr(config, "PROPS_EARLY", "off")
+
 
 def mock_apis(odds_status=200, events_cost=0):
     calls = []

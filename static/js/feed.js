@@ -1,9 +1,10 @@
 // The feed: one full-height card per screen that snaps like Reels. Scroll up and down to move.
 // Drag a card right to save, left to pass (the card follows the finger, 30% of the width commits).
-// Buttons and keys do the same: ← pass, → save, ↑ ↓ move. Every swipe can be undone from the toast.
+// Tap a card (or "More") to flip it: the back has everything we know about that bet.
+// Buttons and keys do the same: ← pass, → save, ↑ ↓ move, Enter flips. Every swipe can be undone from the toast.
 import { api } from "./api.js";
 import { american, ago, countdown, esc, evClass, money, pct, startTime } from "./format.js";
-import { openMockBet, openMockEntry } from "./mockbet.js";
+import { openMockBet } from "./mockbet.js";
 import { closeSheet, explain, openSheet, sheetOpen, toast } from "./sheet.js";
 
 const THRESHOLD = 0.3;          // share of the card width that commits a swipe
@@ -20,13 +21,16 @@ const BET_TYPES = { h2h: "Moneyline", spreads: "Spread", totals: "Total", props:
 const isProp = (c) => String(c.market || "").startsWith("player_");
 const HELP = `<a href="https://www.ncpgambling.org/help-treatment/national-problem-gambling-helpline/" target="_blank" rel="noopener">1-800-MY-RESET</a>`;
 const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const clock = (iso) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase();
+const decOf = (a) => (a > 0 ? 1 + a / 100 : 1 + 100 / -a);
 
-let state = null;   // { cards, settings, book_options, sport_options, sportsbook_prices_at }
+let state = null;   // { cards, settings, book_options, sport_options, sportsbook_prices_at, passed }
 
-// --- card markup ------------------------------------------------------------------------------------------
+// --- the front of a card -------------------------------------------------------------------------------------
 
 // The agents' words: a trend from the results data and one pro and one con. Every number in them was
-// checked by code against the card's facts or re-run SQL. The full list is in Details.
+// checked by code against the card's facts or re-run SQL. The full list is on the back.
 function wordsHtml(c) {
   const w = c.writeup;
   if (!w) return "";
@@ -34,7 +38,7 @@ function wordsHtml(c) {
   // The link sits outside the clamped sentence, so a short screen never cuts it off.
   const trend = t ? `<div class="trend"><p class="tq"><span class="wlabel">Trend</span> ${esc(t.sentence)}</p>
       <button class="link" type="button" data-trend>How we got this</button></div>` : "";
-  // On the card, skip a point that only restates the trend shown just above it (Details shows every point).
+  // On the card, skip a point that only restates the trend shown just above it (the back shows every point).
   const repeats = (p) => t && p.facts.length && p.facts.every((f) => (f.text || "").startsWith(t.sentence));
   const pro = (w.pros || []).find((p) => !repeats(p)), con = (w.cons || []).find((p) => !repeats(p));
   const pc = (p, kind) => p ? `<p class="pc ${kind}"><span class="mark" aria-hidden="true">${kind === "pro" ? "+" : "−"}</span>
@@ -43,49 +47,16 @@ function wordsHtml(c) {
   return `<div class="words">${trend}${pc(pro, "pro")}${pc(con, "con")}</div>`;
 }
 
-function trendHtml(t) {
-  const cells = t.columns.map((col, i) => `<div class="row"><span class="num">${esc(col)}</span><b class="num">${esc(String(t.row[i]))}</b></div>`).join("");
-  return `<h2>How we got this trend</h2>
-    <p class="trend-quote">${esc(t.sentence)}</p>
-    <p class="small"><b>Context, not a prediction.</b> Past results describe past games. They don't tell you what happens next, and the price may already reflect them.</p>
-    <p class="section-title">The query</p>
-    <pre class="sql">${esc(t.sql)}</pre>
-    <p class="section-title">What it returned</p>${cells}
-    <p class="tiny muted">The Trend agent (a language model) wrote this query and the sentence with blanks. Code checked that the query only reads the results table, ran it, filled the blanks from the result, ran it again to confirm the same answer, and required at least ${esc(String(t.min_n || 6))} games. The model never types a number into the sentence.</p>
-    <div class="actions"><button class="btn" type="button" data-close>Close</button></div>`;
-}
-
-function pointsHtml(points, kind) {
-  return points.map((p) => `<li class="pc ${kind}"><span class="mark" aria-hidden="true">${kind === "pro" ? "+" : "−"}</span><div>${esc(p.text)}
-      <div class="cites">${p.facts.map((f) => `<span>${esc(f.text)}</span>`).join("")}</div></div></li>`).join("");
-}
-
-function wordsDetailsHtml(c) {
-  const w = c.writeup;
-  if (!w) return `<p class="section-title">What the agents said</p><p class="small muted">No write-up for this bet yet. The agents write cards after each price check, so it should appear soon.</p>`;
-  const when = w.written_at ? new Date(w.written_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : null;
-  const op = w.other_price;
-  const other = op
-    ? `<p class="small muted">The agents wrote about this bet at ${esc(op.venue_name || "another book")} ${american(op.price_american)}. Your best price is different, so only the game's trend is shown. New notes come after the next sportsbook price check.</p>`
-    : (w.other_side ? `<p class="small muted">The agents wrote about another side or line of this bet, so only the game's trend is shown here.</p>` : "");
-  return `<p class="section-title">What the agents said</p>
-    ${w.summary ? `<p class="small">${esc(w.summary)}</p>` : ""}${other}
-    ${w.trend ? `<p class="small"><b>Trend:</b> ${esc(w.trend.sentence)} <button class="link" type="button" data-trend>How we got this</button></p>` : ""}
-    ${w.pros.length ? `<p class="label">For</p><ul class="points">${pointsHtml(w.pros, "pro")}</ul>` : ""}
-    ${w.cons.length ? `<p class="label">Against</p><ul class="points">${pointsHtml(w.cons, "con")}</ul>` : ""}
-    <p class="tiny muted">An Advocate agent argues for the bet, a Skeptic argues against it, and an Editor trims both. Each point must cite the facts under it, and code drops any point with a number those facts don't contain.${when ? ` Written from prices at ${esc(when)}.` : ""}</p>`;
-}
-
 function sparkline(history, c) {
   const pts = (history || []).filter((h) => h.best_american != null);
   if (pts.length < 2) {
-    const why = isProp(c) ? "Player prop prices are checked once, about 3 hours before the start, so there's no line chart."
+    const why = isProp(c) ? "Player prop prices are checked in the morning and about 3 hours before the start, so there's no line chart. Flip the card for every book's line."
       : pts.length ? "One sportsbook price check so far. The line chart fills in as we record more."
       : c.venue === "kalshi" ? "No sportsbook offers this line, so there's no price history to chart." : "";
     return `<p class="tiny muted" style="margin:0">${why}</p>`;
   }
   // american odds are not continuous across ±100, so chart the decimal price
-  const dec = pts.map((p) => (p.best_american > 0 ? 1 + p.best_american / 100 : 1 + 100 / -p.best_american));
+  const dec = pts.map((p) => decOf(p.best_american));
   const lo = Math.min(...dec), hi = Math.max(...dec), span = hi - lo || 1;
   const W = 300, H = 40, pad = 4;
   const xy = dec.map((d, i) => [pad + (i * (W - 2 * pad)) / (dec.length - 1), H - pad - ((d - lo) / span) * (H - 2 * pad)]);
@@ -99,26 +70,37 @@ function sparkline(history, c) {
     <path d="${path}" vector-effect="non-scaling-stroke"/></svg></div>`;
 }
 
-function cardHtml(c) {
+function tagFor(c) {
+  if (c.kind === "edge") return { text: c.tag, cls: "edge", explain: c.scout === "props" ? "props" : "edgecard" };
+  if (c.above_min) return { text: "Above your minimum", cls: "above", explain: "abovemin" };
+  return { text: "Best price", cls: "", explain: "best" };
+}
+
+function explainLine(c) {
+  const ev = c.ev_per_100;
+  if (c.kind === "edge") {
+    if (c.edge_gone) return "";
+    if (c.fair_source === "forecaster") return `The Forecaster rates this bet at ${pct(c.fair_prob)}. The sportsbooks say ${pct(c.market_fair_prob)}. An experiment: see the Scoreboard.`;
+    if (c.scout === "props") return "Kalshi's price for this player pays more than the sportsbooks' lines say it should. Picked by the props scout.";
+    return `This price pays more than the fair chance says it should. Picked by the ${esc(c.tag.toLowerCase())} agent.`;
+  }
+  if (c.too_big) return "This looks like a big edge, but edges over $12 per $100 are almost always a stale price or news the books already know. The agents skip these.";
+  if (c.above_min) return `Not an agent pick. This price clears your minimum of ${money(100 * state.settings.min_edge)} per $100. The agents log a pick only at $2 or more, after more checks.`;
+  if (ev != null && ev >= 0) return "No agent pick here, but the best price at your books is worth about break-even or better.";
+  return "No edge found. This is the best price at your books, and on average it loses a little: the books' cut.";
+}
+
+function frontHtml(c) {
   const edge = c.kind === "edge";
   const ev = c.ev_per_100;
   const n = c.books.length;
   const bestAmong = n > 1 ? `Best of ${n} of your books` : "Only at this book among yours";
-  const explainLine = edge
-    ? (c.edge_gone ? "" : c.fair_source === "forecaster"
-      ? `The Forecaster rates this bet at ${pct(c.fair_prob)}. The sportsbooks say ${pct(c.market_fair_prob)}. An experiment: see the Scoreboard.`
-      : c.scout === "props"
-        ? "Kalshi's price for this player pays more than the sportsbooks' lines say it should. Picked by the props scout."
-        : `This price pays more than the fair chance says it should. Picked by the ${esc(c.tag.toLowerCase())} agent.`)
-    : (ev != null && ev >= 0
-      ? "No agent pick here, but the best price at your books is worth about break-even or better."
-      : "No edge found. This is the best price at your books, and on average it loses a little: the books' cut.");
-  return `
-  <article class="card ${edge ? "edge" : ""} ${c.edge_gone ? "gone" : ""}" data-id="${esc(c.id)}" aria-label="${esc(c.bet)}, ${esc(c.venue_name)} ${american(c.price_american)}">
-    <div class="stamp save" aria-hidden="true">Save</div><div class="stamp pass" aria-hidden="true">Pass</div>
+  const tag = tagFor(c);
+  const line = explainLine(c);
+  return `<div class="face front">
     <div class="card-head">
       <div class="meta">${esc(c.league)} · ${esc(MARKET_NAMES[c.market] || c.market)} · ${esc(startTime(c.commence_time))} · <span data-countdown="${esc(c.commence_time)}">${esc(countdown(c.commence_time))}</span></div>
-      <button class="tag ${edge ? "edge" : ""}" type="button" data-explain="${edge ? (c.scout === "props" ? "props" : "edgecard") : "best"}">${esc(edge ? c.tag : "Best price")}</button>
+      <button class="tag ${tag.cls}" type="button" data-explain="${tag.explain}">${esc(tag.text)}</button>
     </div>
     <div>
       <div class="matchup">${esc(c.away_team)} at ${esc(c.home_team)}</div>
@@ -134,146 +116,286 @@ function cardHtml(c) {
       <div class="prob"><b>${pct(c.fair_prob)}</b><span>${c.fair_source === "forecaster" ? `Forecaster's chance <button class="q" type="button" data-explain="forecaster" aria-label="What is the Forecaster?">?</button>` : `Fair chance <button class="q" type="button" data-explain="fair" aria-label="What is fair chance?">?</button>`}</span></div>
       <div class="prob"><b>${pct(c.implied_prob)}</b><span>Chance the price implies <button class="q" type="button" data-explain="implied" aria-label="What is implied chance?">?</button></span></div>
     </div>
-    ${explainLine ? `<p class="explain">${explainLine}</p>` : ""}
+    ${line ? `<p class="explain">${line}</p>` : ""}
     ${wordsHtml(c)}
     <div class="grow">${sparkline(c.history, c)}</div>
     <div class="facts">
       <span>Chance this loses: <b>${pct(c.prob_lose)}</b></span>
       ${c.stake ? `<span>Paper stake: <b>${money(c.stake)}</b></span>` : `<span>${esc(bestAmong)}</span>`}
     </div>
-    <div class="facts tiny"><span>Odds checked ${esc(ago(c.age_minutes))}</span><button class="btn ghost small" type="button" data-details>Details</button></div>
+    <div class="facts tiny"><span>Odds checked ${esc(ago(c.age_minutes))}</span><button class="btn ghost small more" type="button" data-flip aria-label="More about this bet: flip the card">More <span aria-hidden="true">↻</span></button></div>
     <div class="card-actions">
       <button class="btn" type="button" data-act="pass" aria-label="Pass">Pass</button>
       <button class="btn primary" type="button" data-act="mock">Mock bet</button>
       <button class="btn" type="button" data-act="save" aria-label="Save">Save</button>
     </div>
     <div class="card-foot">Paper bets only. 21+. Gambling problem? Call ${HELP}.</div>
-  </article>`;
+  </div>`;
 }
 
-// --- pick'em entries (PrizePicks 2-pick) -----------------------------------------------------------------------
-
-const isEntry = (c) => c.market === "pickem";
-
-// One pick of an entry: the pick, its game, and its fair chance on a small meter with the break-even marked.
-function legHtml(leg, c) {
-  const p = leg.fair_prob, be = c.break_even;
-  const good = p >= be;
-  return `<li class="leg">
-    <div class="leg-top"><b>${esc(leg.pick)}</b><span class="leg-p ${good ? "up" : ""}">${pct(p)}</span></div>
-    <div class="leg-sub">${esc(leg.league)} · ${esc(leg.away_team)} at ${esc(leg.home_team)} · ${esc(startTime(leg.commence_time))}</div>
-    <div class="meter" role="img" aria-label="Fair chance ${pct(p)}. Each pick needs ${pct(be, 1)} to break even.">
-      <span class="fill ${good ? "good" : ""}" style="width:${(100 * p).toFixed(1)}%"></span>
-      <span class="tick" style="left:${(100 * be).toFixed(1)}%"></span></div>
-  </li>`;
-}
-
-function entryCardHtml(c) {
-  const edge = c.kind === "edge";
-  const ev = c.ev_per_100;
-  const explainLine = edge
-    ? (c.edge_gone ? "" : `Both picks are more likely than the ${pct(c.break_even, 1)} each one needs, by the sportsbooks' own lines. Picked by the pick'em agent.`)
-    : (ev != null && ev >= 0
-      ? "No agent entry here, but this pair is worth about break-even or better."
-      : `No edge found. Each pick needs a ${pct(c.break_even, 1)} chance, and PrizePicks' lines sit close to the sportsbooks'. This is the best pair on the board now.`);
+function cardHtml(c) {
   return `
-  <article class="card entry ${edge ? "edge" : ""} ${c.edge_gone ? "gone" : ""}" data-id="${esc(c.id)}" aria-label="PrizePicks 2-pick: ${esc(c.bet)}">
+  <article class="card ${c.kind === "edge" ? "edge" : ""} ${c.above_min ? "above" : ""} ${c.edge_gone ? "gone" : ""}" data-id="${esc(c.id)}" aria-label="${esc(c.bet)}, ${esc(c.venue_name)} ${american(c.price_american)}">
+    <div class="flip">${frontHtml(c)}<div class="face back" inert></div></div>
     <div class="stamp save" aria-hidden="true">Save</div><div class="stamp pass" aria-hidden="true">Pass</div>
-    <div class="card-head">
-      <div class="meta">${esc(c.league)} · ${esc(startTime(c.commence_time))} · <span data-countdown="${esc(c.commence_time)}">${esc(countdown(c.commence_time))}</span></div>
-      <button class="tag ${edge ? "edge" : ""}" type="button" data-explain="pickem">${edge ? "PrizePicks 2-pick" : "Best 2-pick"}</button>
-    </div>
-    <div>
-      <div class="bet">2-pick Power Play</div>
-      <div class="where">at <b>PrizePicks</b>, pays <b class="num">${c.payout}x</b> if both picks hit</div>
-    </div>
-    <ul class="legs">${c.legs.map((leg) => legHtml(leg, c)).join("")}</ul>
-    ${c.edge_gone ? `<div class="edge-note">${esc(c.edge_note || "Edge gone")}</div>` : ""}
-    <div>
-      <div class="label">${edge && !c.edge_gone ? "Estimated edge" : "Expected value"} <button class="q" type="button" data-explain="ev" aria-label="What is expected value?">?</button></div>
-      <div class="big"><span class="value ${evClass(ev)}">${ev == null ? "n/a" : money(ev, { sign: true })}</span><span class="unit">per $100 entry</span></div>
-    </div>
-    <div class="probs">
-      <div class="prob"><b>${pct(c.hit_prob)}</b><span>Chance both hit <button class="q" type="button" data-explain="fair" aria-label="What is fair chance?">?</button></span></div>
-      <div class="prob"><b>${pct(c.break_even, 1)}</b><span>Each pick needs <button class="q" type="button" data-explain="breakeven" aria-label="Why 57.7%?">?</button></span></div>
-    </div>
-    ${explainLine ? `<p class="explain">${explainLine}</p>` : ""}
-    <div class="grow"></div>
-    <div class="facts">
-      <span>Chance this loses: <b>${pct(c.prob_lose)}</b></span>
-      ${c.stake ? `<span>Paper stake: <b>${money(c.stake)}</b></span>` : `<span>Flex play: <b class="${evClass(c.flex_ev_per_100)}">${money(c.flex_ev_per_100, { sign: true })}</b></span>`}
-    </div>
-    <div class="facts tiny"><span>Lines checked ${esc(ago(c.age_minutes))}</span><button class="btn ghost small" type="button" data-details>Details</button></div>
-    <div class="card-actions">
-      <button class="btn" type="button" data-act="pass" aria-label="Pass">Pass</button>
-      <button class="btn primary" type="button" data-act="mock">Mock entry</button>
-      <button class="btn" type="button" data-act="save" aria-label="Save">Save</button>
-    </div>
-    <div class="card-foot">Paper bets only. 21+. Gambling problem? Call ${HELP}.</div>
   </article>`;
 }
 
-function entryDetailsHtml(c) {
-  const p = c.pick;
-  const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  const pick = p ? `<p class="section-title">The agent's entry</p>
-      <div class="row"><span>Logged</span><b>${esc(when(p.logged_at))}</b></div>
-      ${p.legs.map((l) => `<div class="row"><span>${esc(l.pick)}</span><b>${pct(l.fair_prob, 1)} then</b></div>`).join("")}
-      <div class="row"><span>Estimated edge then</span><b class="${evClass(p.ev_per_100)}">${money(p.ev_per_100, { sign: true })} per $100</b></div>
-      <div class="row"><span>Ledger entry</span><b class="num">#${p.seq} · ${esc(p.hash)}</b></div>
-      <p class="tiny muted">Logged before the first game started, in the same fingerprinted ledger as every other pick. The referee grades it after both games, whether or not anyone plays it.</p>` : "";
-  const legs = c.legs.map((l) => `<div class="leg-detail">
-      <p class="small"><b>${esc(l.pick)}</b>: fair chance <b>${pct(l.fair_prob, 1)}</b></p>
-      <p class="tiny muted">${esc(l.away_team)} at ${esc(l.home_team)} · ${esc(startTime(l.commence_time))}. Line checked ${esc(ago(l.age_minutes))}.
-        ${l.fair_source === "model" ? esc(l.fair_note || "") : `The average no-vig chance at ${l.books.length} sportsbooks that offer this exact line.`}</p></div>`).join("");
-  const [a, b] = c.legs;
-  return `<h2>2-pick Power Play at PrizePicks</h2><p class="muted small">${esc(c.bet)}</p>
-    ${pick}
-    <p class="section-title">The picks</p>${legs}
-    <p class="section-title">The math</p>
-    <p class="small">Both picks must hit. They're in different games, so their chances multiply: ${pct(a.fair_prob, 1)} × ${pct(b.fair_prob, 1)} = <b>${pct(c.hit_prob, 1)}</b>.
-      A Power Play pays ${c.payout}x, so it's worth ${c.payout} × ${pct(c.hit_prob, 1)} − 1 = <b class="${evClass(c.ev_per_100)}">${money(c.ev_per_100, { sign: true })} per $100</b>.
-      With two equal picks, each needs ${pct(c.break_even, 1)} to break even. Picking at random (50% each) loses $25 per $100.</p>
-    <p class="small">A Flex play (2x if both hit, 0.5x if one does) would be worth <b class="${evClass(c.flex_ev_per_100)}">${money(c.flex_ev_per_100, { sign: true })} per $100</b>, and needs ${pct(c.flex_break_even, 1)} per pick. Power is worth more whenever both picks are over 50%.</p>
-    <p class="section-title">How it's graded</p>
-    <p class="small">By PrizePicks' standard rules. If a player doesn't play, a 2-pick entry is refunded. A hit and a tie pay 1.5x, a miss and a tie pay nothing.
-      Kalshi's settled market for each player reports the final stat, and code grades each pick from it. Payouts can differ by state and promotion, so check the app.</p>
-    <p class="tiny muted">PrizePicks has no odds, so every chance here comes from the sportsbooks' over/under prices for the same player, stat and line, with each book's cut removed. Computed by code, not a language model.</p>
-    <div class="actions"><button class="btn" type="button" data-close>Close</button></div>`;
+// --- the back of a card --------------------------------------------------------------------------------------
+
+const sec = (title, body, extra = "") => `<section class="bsec" ${extra}><h3>${title}</h3>${body}</section>`;
+
+// The price in one picture: the fair chance as a bar, the price's break-even chance as a tick.
+function priceBlock(c) {
+  const f = c.fair_prob, imp = c.implied_prob;
+  const good = f != null && f > imp;
+  const ev = c.ev_per_100;
+  const fairName = c.fair_source === "forecaster" ? "Forecaster's chance" : "Fair chance";
+  const bar = f == null ? "" : `<div class="pbar" role="img" aria-label="${fairName} ${pct(f, 1)}. The price needs ${pct(imp, 1)} to break even.">
+      <span class="pbar-fill ${good ? "good" : ""}" style="width:${(100 * f).toFixed(1)}%"></span>
+      <span class="pbar-tick" style="left:${(100 * imp).toFixed(1)}%"></span></div>
+    <div class="pbar-key"><span><i class="key-fill ${good ? "good" : ""}"></i>${fairName} <b class="num">${pct(f, 1)}</b></span>
+      <span><i class="key-tick"></i>Break-even for this price <b class="num">${pct(imp, 1)}</b></span></div>`;
+  const win = 100 * (c.price_decimal - 1);
+  return `${bar}
+    <div class="kv">
+      <div><span>Expected value</span><b class="num ${evClass(ev)}">${ev == null ? "n/a" : money(ev, { sign: true })} per $100</b></div>
+      <div><span>A $100 bet</span><b class="num">wins ${money(win)}, or loses $100</b></div>
+      <div><span>Chance this loses</span><b class="num">${pct(c.prob_lose)}</b></div>
+      ${c.stake ? `<div><span>Paper stake (quarter Kelly, capped)</span><b class="num">${money(c.stake)}</b></div>` : ""}
+    </div>
+    <p class="tiny muted">${good ? "The bar passes the tick: the fair chance is higher than this price needs, so it's worth more than it costs on average."
+      : "The bar stops short of the tick: this price needs a higher chance than the fair chance, so it loses a little on average."}</p>`;
 }
 
-function detailsHtml(c) {
-  const books = c.books.map((b) => `<div class="row"><span>${esc(b.venue_name)}</span><b>${american(b.price_american)} <span class="tiny muted">${esc(ago(b.age_minutes))}</span></b></div>`).join("");
+// What each of the user's books pays on a $100 win, best first. One series, so no legend; every bar is labeled.
+function booksBlock(c) {
+  if (!c.books.length) return `<p class="small muted">None of your books offers this bet right now.</p>`;
+  const wins = c.books.map((b) => 100 * (b.price_decimal - 1));
+  const max = Math.max(...wins);
+  return `<div class="hbars">${c.books.map((b, i) => `<div class="hbar ${i === 0 ? "best" : ""}">
+      <span class="hb-name">${esc(b.venue_name)}</span>
+      <span class="hb-track"><span class="hb-fill" style="width:${(100 * wins[i] / max).toFixed(1)}%"></span></span>
+      <span class="hb-val num">${american(b.price_american)}</span></div>`).join("")}</div>
+    <p class="tiny muted">Bar length: what a $100 bet wins at each book. ${c.books.length > 1 ? `The top one is the best price, the one this card uses.` : ""} Checked ${esc(ago(c.books[0].age_minutes))}.</p>`;
+}
+
+// How the line moved: the fair chance and the chance the best price implies, both in percent on one axis.
+function moveChart(c) {
+  const pts = (c.history || []).filter((h) => h.best_american != null && h.fair_prob != null);
+  if (pts.length < 2) return "";
+  const W = 320, H = 150, L = 34, R = 12, T = 12, B = 24;
+  const imp = pts.map((p) => 1 / decOf(p.best_american)), fair = pts.map((p) => p.fair_prob);
+  let lo = Math.min(...imp, ...fair), hi = Math.max(...imp, ...fair);
+  const padY = Math.max(0.01, (hi - lo) * 0.25);
+  lo = Math.max(0, lo - padY); hi = Math.min(1, hi + padY);
+  const x = (i) => L + (i * (W - L - R)) / (pts.length - 1);
+  const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const path = (vs) => vs.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(" ");
+  const ticks = [lo, (lo + hi) / 2, hi].map((v) => `<line class="mg" x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/>
+      <text class="mt" x="${L - 5}" y="${(y(v) + 3.5).toFixed(1)}" text-anchor="end">${(100 * v).toFixed(0)}%</text>`).join("");
+  const last = pts.length - 1;
+  const data = JSON.stringify(pts.map((p, i) => [p.at, fair[i], imp[i], p.best_american]));
+  return `<div class="mchart" data-points='${esc(data)}'>
+    <div class="mkey"><span><i class="key-line fair"></i>Fair chance</span><span><i class="key-line imp"></i>Chance the best price implies</span></div>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Fair chance from ${pct(fair[0])} to ${pct(fair[last])}, and the best price's chance from ${pct(imp[0])} to ${pct(imp[last])}, over ${pts.length} price checks">
+      ${ticks}
+      <path class="ml imp" d="${path(imp)}"/><path class="ml fair" d="${path(fair)}"/>
+      <line class="mx" x1="${x(last)}" x2="${x(last)}" y1="${T}" y2="${H - B}"/>
+      <circle class="md imp" cx="${x(last)}" cy="${y(imp[last])}" r="4"/><circle class="md fair" cx="${x(last)}" cy="${y(fair[last])}" r="4"/>
+      <text class="mt" x="${L}" y="${H - 6}">${esc(clock(pts[0].at))}</text>
+      <text class="mt" x="${W - R}" y="${H - 6}" text-anchor="end">${esc(clock(pts[last].at))}</text>
+      <rect class="mhit" x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" tabindex="0" aria-label="Move along the chart to read each price check"/>
+    </svg>
+    <p class="mread small" aria-live="polite"></p>
+  </div>
+  <p class="tiny muted">When the fair line sits above the price line, the price pays more than it should. Sportsbook price checks only${c.venue === "kalshi" ? ", so Kalshi isn't charted" : ""}.</p>`;
+}
+
+function wireMoveChart(root) {
+  const box = root.querySelector(".mchart");
+  if (!box) return;
+  const pts = JSON.parse(box.dataset.points);
+  const svg = box.querySelector("svg"), hit = box.querySelector(".mhit"), read = box.querySelector(".mread");
+  const [L, R, W] = [34, 12, 320];
+  const mx = box.querySelector(".mx"), dots = box.querySelectorAll(".md");
+  const T = 12, B = 24, H = 150;
+  const ys = (v, lo, hi) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const all = pts.flatMap((p) => [p[1], p[2]]);
+  let lo = Math.min(...all), hi = Math.max(...all);
+  const padY = Math.max(0.01, (hi - lo) * 0.25);
+  lo = Math.max(0, lo - padY); hi = Math.min(1, hi + padY);
+  const show = (i) => {
+    const p = pts[i];
+    const xx = L + (i * (W - L - R)) / (pts.length - 1);
+    mx.setAttribute("x1", xx); mx.setAttribute("x2", xx);
+    dots[0].setAttribute("cx", xx); dots[0].setAttribute("cy", ys(p[2], lo, hi));
+    dots[1].setAttribute("cx", xx); dots[1].setAttribute("cy", ys(p[1], lo, hi));
+    read.innerHTML = `${esc(when(p[0]))}: fair chance <b>${pct(p[1], 1)}</b>, best price ${american(p[3])} implies <b>${pct(p[2], 1)}</b>`;
+  };
+  let cur = pts.length - 1;
+  show(cur);
+  const fromEvent = (e) => {
+    const r = svg.getBoundingClientRect();
+    const sx = ((e.clientX - r.left) / r.width) * W;
+    return Math.max(0, Math.min(pts.length - 1, Math.round(((sx - L) / (W - L - R)) * (pts.length - 1))));
+  };
+  hit.addEventListener("pointermove", (e) => { cur = fromEvent(e); show(cur); });
+  hit.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault(); e.stopPropagation();
+    cur = Math.max(0, Math.min(pts.length - 1, cur + (e.key === "ArrowRight" ? 1 : -1)));
+    show(cur);
+  });
+}
+
+function pointsHtml(points, kind) {
+  return points.map((p) => `<li class="pc ${kind}"><span class="mark" aria-hidden="true">${kind === "pro" ? "+" : "−"}</span><div>${esc(p.text)}
+      <div class="cites">${p.facts.map((f) => `<span>${esc(f.text)}</span>`).join("")}</div></div></li>`).join("");
+}
+
+function wordsBackHtml(c) {
+  const w = c.writeup;
+  if (!w) return `<p class="small muted">No write-up for this bet yet. The agents write cards after each sportsbook price check${isProp(c) ? ", except player props" : ""}.</p>`;
+  const op = w.other_price;
+  const other = op
+    ? `<p class="small muted">The agents wrote about this bet at ${esc(op.venue_name || "another book")} ${american(op.price_american)}. Your best price is different, so only the game's trend is shown.</p>`
+    : (w.other_side ? `<p class="small muted">The agents wrote about another side or line of this game, so only its trend is shown here.</p>` : "");
+  return `${w.summary ? `<p class="small">${esc(w.summary)}</p>` : ""}${other}
+    ${w.trend ? `<div class="trend"><p class="small" style="margin:0"><span class="wlabel">Trend</span> ${esc(w.trend.sentence)}</p><button class="link small" type="button" data-trend>How we got this</button></div>` : ""}
+    ${w.pros.length ? `<p class="label">For</p><ul class="points">${pointsHtml(w.pros, "pro")}</ul>` : ""}
+    ${w.cons.length ? `<p class="label">Against</p><ul class="points">${pointsHtml(w.cons, "con")}</ul>` : ""}
+    <p class="tiny muted">An Advocate agent argues for the bet, a Skeptic argues against it, and an Editor trims both. Each point cites the facts under it, and code drops any point with a number those facts don't contain.${w.written_at ? ` Written from prices at ${esc(when(w.written_at))}.` : ""}</p>`;
+}
+
+function pickHtml(c) {
+  const p = c.pick;
+  if (!p) return "";
+  return `<p class="label" style="margin-top:0">The agent's pick</p><div class="ledger-box">
+      <div class="kv">
+        <div><span>Logged</span><b>${esc(when(p.logged_at))}</b></div>
+        <div><span>Price then</span><b>${esc(p.venue_name)} ${american(p.price_american)}</b></div>
+        <div><span>Estimated edge then</span><b class="num ${evClass(p.ev_per_100)}">${money(p.ev_per_100, { sign: true })} per $100</b></div>
+        <div><span>Fair chance then</span><b class="num">${pct(p.fair_prob, 1)}</b></div>
+        <div><span>Ledger entry</span><b class="num">#${p.seq} · ${esc(p.hash)}</b></div>
+      </div>
+      <p class="tiny muted">Written to the ledger before the game. Each entry carries a fingerprint of the one before it, so a pick can't be changed or removed later without it showing. The referee grades it after the game, whether or not anyone bets it.</p>
+    </div>`;
+}
+
+function kalshiHtml(c) {
   const r = c.venue_ref;
-  const kalshi = r && c.venue === "kalshi"
-    ? `<p class="section-title">On Kalshi</p><p class="small">Buy ${esc(r.contract.toUpperCase())} on <span class="num">${esc(r.ticker)}</span> at ${Math.round(r.ask * 100)}¢.
+  if (!r || c.venue !== "kalshi") return "";
+  return sec("On Kalshi", `<p class="small">Buy ${esc(r.contract.toUpperCase())} on <span class="num">${esc(r.ticker)}</span> at ${Math.round(r.ask * 100)}¢.
        The price above includes the taker fee${r.fee_per_100 != null ? ` of $${r.fee_per_100.toFixed(2)} per 100 contracts` : ""}.
-       ${r.maker_price ? `A limit order at ${Math.round(r.maker_price * 100)}¢ would pay a lower fee, but it might not fill.` : ""}</p>` : "";
-  const p = c.pick;
-  const pick = p ? `<p class="section-title">The agent's pick</p>
-      <div class="row"><span>Logged</span><b>${esc(new Date(p.logged_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</b></div>
-      <div class="row"><span>Price then</span><b>${esc(p.venue_name)} ${american(p.price_american)}</b></div>
-      <div class="row"><span>Estimated edge then</span><b class="${evClass(p.ev_per_100)}">${money(p.ev_per_100, { sign: true })} per $100</b></div>
-      <div class="row"><span>Fair chance then</span><b>${pct(p.fair_prob, 1)}</b></div>
-      <div class="row"><span>Ledger entry</span><b class="num">#${p.seq} · ${esc(p.hash)}</b></div>
-      <p class="tiny muted">Every pick is written to a ledger before the game starts. Each entry carries a fingerprint of the one before it, so a pick can't be changed or removed later without it showing. The referee grades it after the game, whether or not anyone bets it.</p>` : "";
-  return `<h2>${esc(c.bet)}</h2><p class="muted small">${esc(c.away_team)} at ${esc(c.home_team)} · ${esc(startTime(c.commence_time))}</p>
-    ${pick}
-    <p class="section-title">Prices at your books</p>${books || `<p class="small muted">None of your books offers this bet right now.</p>`}
-    ${kalshi}
-    ${wordsDetailsHtml(c)}
-    ${c.forecast ? `<div data-forecast><p class="section-title">The Forecaster's view</p><p class="small muted">Loading…</p></div>` : ""}
-    <p class="section-title">How the numbers are made</p>
-    ${c.fair_note ? `<p class="small"><b>${c.fair_source === "forecaster" ? "This card's chance is the Forecaster's own estimate." : "This line's fair chance is from a model."}</b> ${esc(c.fair_note)}</p>` : ""}
-    <p class="small">The fair chance removes each sportsbook's cut and averages the books, including Pinnacle and the offshore books. Kalshi is never in that average. Expected value compares that chance with the price. All of these numbers are computed by code from recorded prices, not by a language model.</p>
-    <div class="actions"><button class="btn" type="button" data-close>Close</button></div>`;
+       ${r.maker_price ? `A limit order at ${Math.round(r.maker_price * 100)}¢ would pay a lower fee, but it might not fill.` : ""}</p>`);
 }
 
-function openTrend(card) {
-  const t = card.writeup && card.writeup.trend;
-  if (!t) return;
-  const sheet = openSheet(trendHtml(t), { label: "How we got this trend" });
-  sheet.querySelector("[data-close]").addEventListener("click", closeSheet);
+function howMadeHtml(c) {
+  return sec("How these numbers are made", `${c.fair_note ? `<p class="small"><b>${c.fair_source === "forecaster" ? "This card's chance is the Forecaster's own estimate." : "This line's fair chance is from a model."}</b> ${esc(c.fair_note)}</p>` : ""}
+    <p class="small">The fair chance removes each sportsbook's cut and averages the books, including Pinnacle and the offshore books. Kalshi is never in that average. Expected value compares that chance with the price. Every number on this card is computed by code from recorded prices and results, not by a language model. Only the agents' sentences are written by one, and code checks their numbers.</p>`);
+}
+
+function backHtml(c) {
+  const head = `<div class="back-head">
+      <button class="btn small" type="button" data-flip aria-label="Flip back to the front"><span aria-hidden="true">↺</span> Back</button>
+      <div class="back-title"><div class="meta">${esc(c.league)} · ${esc(MARKET_NAMES[c.market] || c.market)} · ${esc(startTime(c.commence_time))}</div>
+        <div class="bt">${esc(c.bet)} <span class="muted">${esc(c.venue_name)} ${american(c.price_american)}</span></div></div>
+    </div>`;
+  const agents = `${pickHtml(c)}<div data-info="forecast"></div>${wordsBackHtml(c)}`;
+  const body = [
+    sec("The price", priceBlock(c)),
+    isProp(c) ? sec(`Every line for ${esc(c.player)}`, `<div data-info="player"><p class="small muted">Loading the books' lines…</p></div>`) : "",
+    sec("What the agents think", agents),
+    sec(isProp(c) ? "The two teams" : "Team form", `<div data-info="form"><p class="small muted">Loading this season's results…</p></div>`),
+    `<div data-info="news"></div>`,
+    sec("Prices at your books", booksBlock(c)),
+    (c.history || []).filter((h) => h.best_american != null).length >= 2 ? sec("How the line moved", moveChart(c)) : "",
+    kalshiHtml(c),
+    howMadeHtml(c),
+    `<p class="card-foot" style="margin:6px 0 2px">Paper bets only. 21+. Gambling problem? Call ${HELP}.</p>`,
+  ].join("");
+  return `${head}<div class="back-body">${body}</div>
+    <div class="back-actions card-actions">
+      <button class="btn" type="button" data-act="pass" aria-label="Pass">Pass</button>
+      <button class="btn primary" type="button" data-act="mock">Mock bet</button>
+      <button class="btn" type="button" data-act="save" aria-label="Save">Save</button>
+    </div>`;
+}
+
+// --- the parts the back loads from /api/card-info ---------------------------------------------------------------
+
+const rec = (r) => (r && r.n ? `${r.w}-${r.l}${r.t ? `-${r.t}` : ""}` : "n/a");
+const signed = (v) => (v == null ? "n/a" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}`);
+const ordinal = (n) => `${n}${["th", "st", "nd", "rd"][(n % 100 - 20) % 10] || ["th", "st", "nd", "rd"][n % 100] || "th"}`;
+
+function formHtml(form) {
+  if (!form) return `<p class="small muted">No results for these teams in our results table yet.</p>`;
+  const [a, h] = form.teams;
+  const cell = (t, f) => (t ? f(t) : "n/a");
+  const row = (label, f, hint = "") => `<tr><th scope="row">${label}${hint}</th><td>${cell(a, f)}</td><td>${cell(h, f)}</td></tr>`;
+  const strip = (t) => (t ? `<span class="strip">${t.last.slice().reverse().map((g) => `<span class="wl ${g.result === "W" ? "w" : g.result === "L" ? "l" : ""}"
+        title="${esc(when(g.date + "T17:00:00Z").split(",")[0])}: ${g.home ? "vs" : "at"} ${esc(g.opponent)}, ${g.pf}-${g.pa}">${g.result}</span>`).join("")}</span>` : "n/a");
+  const nfl = a && a.ats;
+  const short = (t) => (t ? esc(t.team.split(" ").slice(-1)[0]) : "");
+  const lastLines = (t) => (t ? t.last.map((g) => `<li><span class="wl ${g.result === "W" ? "w" : g.result === "L" ? "l" : ""}">${g.result}</span> ${g.home ? "vs" : "at"} ${esc(g.opponent)} <b class="num">${g.pf}-${g.pa}</b> <span class="muted">${esc(new Date(g.date + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" }))}</span></li>`).join("") : "");
+  return `<div class="table-scroll"><table class="form-table num small">
+      <thead><tr><th scope="col"></th><th scope="col">${short(a)} <span class="muted">(away)</span></th><th scope="col">${short(h)} <span class="muted">(home)</span></th></tr></thead>
+      <tbody>
+        ${row("Record", (t) => rec(t.record))}
+        ${row("Home or road", (t) => `${rec(t.venue_record)} ${t.home ? "home" : "road"}`)}
+        ${row("Average margin", (t) => `${signed(t.avg_margin)}${t.margin_rank ? ` <span class="muted">(${ordinal(t.margin_rank)} of ${t.teams})</span>` : ""}`)}
+        ${row("Points for, against", (t) => `${t.points_for.toFixed(1)}, ${t.points_against.toFixed(1)}`)}
+        ${row("Last 5, oldest first", strip)}
+        ${row("Streak", (t) => esc(t.streak || "n/a"))}
+        ${row("Days of rest", (t) => String(t.rest_days))}
+        ${nfl ? row("Against the spread", (t) => `${t.ats.cover}-${t.ats.miss}${t.ats.push ? `-${t.ats.push}` : ""}`) : ""}
+        ${nfl ? row("Over, under the total", (t) => `${t.ou.over}-${t.ou.under}${t.ou.push ? `-${t.ou.push}` : ""}`) : ""}
+      </tbody></table></div>
+    <details class="table-view"><summary>Last five games, with scores</summary>
+      <div class="two-col"><div><p class="label">${a ? esc(a.team) : ""}</p><ul class="games">${lastLines(a)}</ul></div>
+      <div><p class="label">${h ? esc(h.team) : ""}</p><ul class="games">${lastLines(h)}</ul></div></div></details>
+    ${form.h2h.length ? `<p class="small"><b>Head to head since last season:</b> ${form.h2h.map((g) => `${esc(g.winner || "Tie")} won ${g.score} (${esc(new Date(g.date + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }))})`).join(". ")}.</p>` : ""}
+    <p class="tiny muted">This season, before this game, from the final scores in our results table${nfl ? " (nflverse, with closing lines)" : ""}. Context, not a prediction: the price may already reflect all of it.</p>`;
+}
+
+// Every line for one player: the props model's curve (chance of the over at each line) and each sportsbook's own
+// no-vig chance as dots, with PrizePicks' line and this bet's line marked. One y axis: chance of the over.
+function playerHtml(p, c) {
+  if (!p) return `<p class="small muted">No sportsbook lines for this player right now.</p>`;
+  const dots = p.books.filter((b) => b.over_fair != null);
+  const xs = [...dots.map((b) => b.point), ...(p.model ? [p.model.points[0].x, p.model.points[p.model.points.length - 1].x] : []),
+    ...(p.prizepicks != null ? [p.prizepicks] : []), ...(p.point != null ? [p.point] : [])];
+  let chart = "";
+  if (xs.length >= 2 && (dots.length || p.model)) {
+    const W = 320, H = 170, L = 34, R = 12, T = 14, B = 26;
+    let x0 = Math.min(...xs), x1 = Math.max(...xs);
+    if (x1 === x0) { x0 -= 1; x1 += 1; }
+    const padX = (x1 - x0) * 0.06; x0 -= padX; x1 += padX;
+    const X = (v) => L + ((v - x0) / (x1 - x0)) * (W - L - R);
+    const Y = (v) => T + (1 - v) * (H - T - B);
+    const grid = [0, 0.5, 1].map((v) => `<line class="mg" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text class="mt" x="${L - 5}" y="${Y(v) + 3.5}" text-anchor="end">${100 * v}%</text>`).join("");
+    const curve = p.model ? `<path class="ml fair" d="${p.model.points.map((q, i) => `${i ? "L" : "M"}${X(q.x).toFixed(1)} ${Y(q.over).toFixed(1)}`).join(" ")}"/>` : "";
+    const pts = dots.map((b) => `<circle class="pdot" cx="${X(b.point).toFixed(1)}" cy="${Y(b.over_fair).toFixed(1)}" r="4.5"><title>${esc(b.name)} ${b.point}: over ${pct(b.over_fair, 1)} without the book's cut</title></circle>`).join("");
+    const vline = (v, cls, label, anchor) => `<line class="${cls}" x1="${X(v)}" x2="${X(v)}" y1="${T}" y2="${H - B}"/><text class="mt strong" x="${X(v) + (anchor === "end" ? -4 : 4)}" y="${T + 9}" text-anchor="${anchor}">${label}</text>`;
+    const thisLine = p.point != null ? vline(p.point, "mx solid", `This bet ${p.point}`, X(p.point) > W * 0.6 ? "end" : "start") : "";
+    const ppLine = p.prizepicks != null && p.prizepicks !== p.point ? vline(p.prizepicks, "mx", `PrizePicks ${p.prizepicks}`, X(p.prizepicks) > W * 0.6 ? "end" : "start").replace(`y="${T + 9}"`, `y="${T + 22}"`) : "";
+    const xt = [x0 + padX, (x0 + x1) / 2, x1 - padX].map((v) => `<text class="mt" x="${X(v)}" y="${H - 8}" text-anchor="middle">${(Math.round(v * 2) / 2).toFixed(1)}</text>`).join("");
+    chart = `<div class="mkey">${p.model ? `<span><i class="key-line fair"></i>Props model</span>` : ""}<span><i class="key-dot"></i>A sportsbook's line, cut removed</span></div>
+      <svg class="pchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Chance ${esc(p.player)} goes over each line of ${esc(p.stat)}: ${dots.length} sportsbook lines${p.model ? " and the props model's curve" : ""}">
+        ${grid}${curve}${ppLine}${thisLine}${pts}${xt}</svg>
+      <p class="tiny muted" style="margin-top:0">Across: the line (${esc(p.stat)}). Up: the chance of the over.${p.point != null && p.point % 1 ? ` This bet is the ${p.point} line: ${p.side === "Over" ? `${Math.ceil(p.point)} or more` : `${Math.floor(p.point)} or fewer`}.` : ""}${p.prizepicks != null ? ` PrizePicks lists ${p.prizepicks}.` : ""}</p>`;
+  }
+  const rows = p.books.map((b) => `<tr><th scope="row">${esc(b.name)}</th><td>${b.point}</td><td>${b.over_american != null ? american(b.over_american) : ""}</td><td>${b.under_american != null ? american(b.under_american) : ""}</td><td>${pct(b.over_fair, 1)}</td></tr>`).join("");
+  const kal = p.kalshi.length ? `<details class="table-view"><summary>Kalshi's ladder (${p.kalshi.length} lines)</summary><div class="table-scroll"><table class="num small form-table"><thead><tr><th scope="col">Line</th><th scope="col">Over</th><th scope="col">Under</th></tr></thead>
+      <tbody>${p.kalshi.map((k) => `<tr><th scope="row">${k.point}</th><td>${k.over_american != null ? american(k.over_american) : ""}</td><td>${k.under_american != null ? american(k.under_american) : ""}</td></tr>`).join("")}</tbody></table></div>
+      <p class="tiny muted">Kalshi's prices include its fee. They're compared against the books, never averaged in.</p></details>` : "";
+  const model = p.model ? `<p class="small">The props model centers ${esc(p.player)} at <b class="num">${p.model.mu.toFixed(1)}</b> ${esc(p.stat)}, give or take <b class="num">${p.model.sd.toFixed(1)}</b> (${esc(p.model.width_from)}).</p>` : "";
+  const fairLine = p.fair ? `<p class="small">This bet's fair chance: <b class="num">${pct(p.fair.fair, 1)}</b>, ${p.fair.source === "consensus" ? `the average of ${p.fair.n_books} sportsbooks that offer this exact line` : "from the props model"}.</p>` : "";
+  return `${chart}${fairLine}${model}
+    <details class="table-view"><summary>Every sportsbook line (${p.books.length})</summary><div class="table-scroll"><table class="num small form-table">
+      <thead><tr><th scope="col">Book</th><th scope="col">Line</th><th scope="col">Over</th><th scope="col">Under</th><th scope="col">Over, no cut</th></tr></thead>
+      <tbody>${rows}</tbody></table></div></details>${kal}`;
 }
 
 function forecastHtml(f, c) {
@@ -284,73 +406,102 @@ function forecastHtml(f, c) {
   byId.N1 = "Injury news from a web search (below)";
   const reasons = (f.reasons || []).map((r) => `<li class="pc"><span class="mark" aria-hidden="true">·</span><div>${esc(r.text)}
       <div class="cites">${r.facts.map((id) => `<span>${esc(byId[id] || id)}</span>`).join("")}</div></div></li>`).join("");
-  const facts = (f.facts || []).map((x) => `<li>${esc(x.text)}</li>`).join("");
-  const sources = (f.news.sources || []).map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a>`).join(", ");
   const res = f.result;
   const resultLine = res ? `<p class="small"><b>Final:</b> ${esc(f.home_team)} by ${res.margin} (total ${res.total}).
       ${res.brier != null && res.market_brier != null ? `Brier score <button class="q" type="button" data-explain="brier" aria-label="What is a Brier score?">?</button>: Forecaster ${res.brier.toFixed(3)}, market ${res.market_brier.toFixed(3)} (lower is better).` : ""}</p>` : "";
-  return `<p class="section-title">The Forecaster's view <button class="q" type="button" data-explain="forecaster" aria-label="What is the Forecaster?">?</button></p>
-    <p class="small">For this bet: <b>${pct(c.forecast.bet_chance)}</b>. The sportsbooks' fair chance: <b>${pct(c.market_fair_prob)}</b>.
-      ${f.consistent ? "" : "Its chance and its margin disagree, so it makes no picks from this forecast."}</p>
+  const mine = c.forecast && !isProp(c) ? c.forecast.bet_chance : null;
+  const vs = mine != null ? `<div class="vs">
+      <div class="vs-row"><span>Forecaster</span><span class="vs-track"><span class="vs-fill pen" style="width:${(100 * mine).toFixed(1)}%"></span></span><b class="num">${pct(mine)}</b></div>
+      <div class="vs-row"><span>Sportsbooks</span><span class="vs-track"><span class="vs-fill gray" style="width:${(100 * c.market_fair_prob).toFixed(1)}%"></span></span><b class="num">${pct(c.market_fair_prob)}</b></div>
+      <p class="tiny muted" style="margin:2px 0 0">The chance each gives this exact bet.</p></div>` : "";
+  return `<p class="label">The Forecaster <button class="q" type="button" data-explain="forecaster" aria-label="What is the Forecaster?">?</button></p>
+    ${vs}
+    ${f.consistent ? "" : `<p class="small muted">Its chance and its margin disagree, so it makes no picks from this forecast.</p>`}
     <div class="table-scroll"><table class="num small fc-table"><thead><tr><th scope="col"></th><th scope="col">Forecaster</th><th scope="col">Sportsbooks</th></tr></thead>
       <tbody>${row(`${esc(f.home_team)} win`, pct(f.home_win_prob), pct(mk.home_win_prob))}
       ${row("Home margin", fmtM(f.home_margin), fmtM(mk.home_margin))}
       ${row("Total points", f.total_points.toFixed(1), mk.total_points == null ? "n/a" : mk.total_points.toFixed(1))}</tbody></table></div>
     ${resultLine}
-    ${reasons ? `<p class="label">Its reasons</p><ul class="points">${reasons}</ul>` : ""}
-    <p class="tiny muted">Logged in the ledger (#${f.seq} · <span class="num">${esc(f.hash)}</span>) at ${esc(new Date(f.forecast_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}, before the game.
-      Confidence: ${esc(f.confidence || "n/a")}. It never saw the odds. Code checked every number in its reasons against the facts below.</p>
-    <details class="table-view"><summary>The facts it read</summary><ul class="facts-list small">${facts}</ul></details>
-    ${f.news.text ? `<details class="table-view"><summary>Injury news from a web search</summary>
-      <p class="small pre">${esc(f.news.text)}</p>
-      ${sources ? `<p class="tiny muted">Sources: ${sources}. Not checked by code.</p>` : ""}
-      ${f.news.search_html ? `<iframe class="search-chip" sandbox="allow-popups allow-popups-to-escape-sandbox" title="Google Search suggestions" srcdoc="${esc(f.news.search_html)}"></iframe>` : ""}
-    </details>` : ""}`;
+    ${reasons ? `<details class="table-view"><summary>Its reasons (${f.reasons.length})</summary><ul class="points">${reasons}</ul></details>` : ""}
+    <p class="tiny muted">Logged in the ledger (#${f.seq} · <span class="num">${esc(f.hash)}</span>) at ${esc(when(f.forecast_at))}, before the game. Confidence: ${esc(f.confidence || "n/a")}. It never saw the odds. Code checked every number in its reasons against its facts.</p>`;
 }
 
-async function loadForecast(sheet, card) {
-  const box = sheet.querySelector("[data-forecast]");
-  if (!box) return;
+function newsHtml(f) {
+  if (!f || !f.news || !f.news.text) return "";
+  const sources = (f.news.sources || []).map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a>`).join(", ");
+  return sec("Latest injury news", `<p class="tiny muted" style="margin-top:0">From a web search the Forecaster ran at ${esc(when(f.forecast_at))}. Not checked by code, so treat it as a lead, and check the team's own report.</p>
+    <div class="news small pre">${esc(f.news.text)}</div>
+    ${sources ? `<p class="tiny muted">Sources: ${sources}.</p>` : ""}
+    ${f.news.search_html ? `<iframe class="search-chip" sandbox="allow-popups allow-popups-to-escape-sandbox" title="Google Search suggestions" srcdoc="${esc(f.news.search_html)}"></iframe>` : ""}`);
+}
+
+const infoCache = new Map();
+
+async function loadInfo(back, c) {
+  const put = (k, html) => { const el = back.querySelector(`[data-info="${k}"]`); if (el) el.innerHTML = html; };
   try {
-    const f = await api.forecast(card.event_id);
-    box.innerHTML = forecastHtml(f, card);
+    let info = infoCache.get(c.id);
+    if (!info) {
+      info = await api.cardInfo(c);
+      infoCache.set(c.id, info);
+    }
+    put("form", formHtml(info.form));
+    if (isProp(c)) put("player", playerHtml(info.player, c));
+    if (info.forecast) put("forecast", forecastHtml(info.forecast, c));
+    put("news", newsHtml(info.forecast));
   } catch (err) {
-    box.innerHTML = `<p class="section-title">The Forecaster's view</p><p class="small muted">${esc(err.message)}</p>`;
+    put("form", `<p class="small muted">${esc(err.message)}</p>`);
+    put("player", "");
   }
 }
 
-function openDetails(card) {
-  const sheet = openSheet(isEntry(card) ? entryDetailsHtml(card) : detailsHtml(card), { label: "Card details" });
+function openTrend(card) {
+  const t = card.writeup && card.writeup.trend;
+  if (!t) return;
+  const cells = t.columns.map((col, i) => `<div class="row"><span class="num">${esc(col)}</span><b class="num">${esc(String(t.row[i]))}</b></div>`).join("");
+  const sheet = openSheet(`<h2>How we got this trend</h2>
+    <p class="trend-quote">${esc(t.sentence)}</p>
+    <p class="small"><b>Context, not a prediction.</b> Past results describe past games. They don't tell you what happens next, and the price may already reflect them.</p>
+    <p class="section-title">The query</p>
+    <pre class="sql">${esc(t.sql)}</pre>
+    <p class="section-title">What it returned</p>${cells}
+    <p class="tiny muted">The Trend agent (a language model) wrote this query and the sentence with blanks. Code checked that the query only reads the results table, ran it, filled the blanks from the result, ran it again to confirm the same answer, and required at least ${esc(String(t.min_n || 6))} games. The model never types a number into the sentence.</p>
+    <div class="actions"><button class="btn" type="button" data-close>Close</button></div>`, { label: "How we got this trend" });
   sheet.querySelector("[data-close]").addEventListener("click", closeSheet);
-  sheet.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-explain]");
-    if (t) explain(t.dataset.explain);
-  });
-  loadForecast(sheet, card);
-  const link = sheet.querySelector("[data-trend]");
-  if (link) link.addEventListener("click", () => openTrend(card));
 }
 
 // --- settings sheet ---------------------------------------------------------------------------------------
+
+async function bringBack(onDone) {
+  try {
+    await api.resetFeed();
+    toast("Passed cards are back");
+    onDone();
+  } catch (err) {
+    toast(`That didn't work: ${err.message}`);
+  }
+}
 
 function openSettings(onSaved) {
   const s = structuredClone(state.settings);
   const chips = (group, options, chosen) => options.map((o) =>
     `<button class="chip" type="button" data-group="${group}" data-key="${esc(o.key)}" aria-pressed="${chosen.includes(o.key)}">${esc(o.name)}</button>`).join("");
   const markets = Object.entries(BET_TYPES).map(([key, name]) => ({ key, name }));
+  const passed = state.passed || 0;
   const sheet = openSheet(`
     <h2>Your feed</h2>
-    <p class="muted small">The feed only shows bets at the books you pick, and prices each card at the best of them.</p>
+    <p class="muted small">The feed only shows bets at the books you pick, and prices each card at the best of them. PrizePicks has its own tab.</p>
     <fieldset><legend>Sportsbooks</legend><div class="chips">${chips("books", state.book_options.filter((o) => o.group !== "dfs"), s.books)}</div></fieldset>
-    ${state.book_options.some((o) => o.group === "dfs") ? `<fieldset><legend>Pick'em apps</legend>
-      <div class="chips">${chips("books", state.book_options.filter((o) => o.group === "dfs"), s.books)}</div>
-      <p class="tiny muted" style="margin:6px 0 0">Shows 2-pick PrizePicks entries, priced from the sportsbooks' player prop lines. Needs the player props bet type below.</p></fieldset>` : ""}
     <fieldset><legend>Sports</legend><div class="chips">${chips("sports", state.sport_options, s.sports)}</div></fieldset>
     <fieldset><legend>Bet types</legend><div class="chips">${chips("markets", markets, s.markets)}</div></fieldset>
-    <fieldset><legend>Minimum edge for "Edge found" cards: <span data-f="min"></span></legend>
-      <input type="range" min="0" max="12" step="0.5" value="${(s.min_edge * 100).toFixed(1)}" aria-label="Minimum edge in dollars per $100"></fieldset>
+    <fieldset><legend>Your minimum edge: <span data-f="min"></span></legend>
+      <input type="range" min="0" max="12" step="0.5" value="${(s.min_edge * 100).toFixed(1)}" aria-label="Minimum edge in dollars per $100">
+      <p class="tiny muted" style="margin:4px 0 0">Cards worth at least this get "Above your minimum" and move up the feed. The agents log a pick only at $2 or more, whatever you choose here.</p></fieldset>
     <fieldset><legend>Best price cards</legend>
       <div class="seg" role="group" aria-label="Best price cards"><button type="button" data-best="1" aria-pressed="${s.show_best}">Show them</button><button type="button" data-best="0" aria-pressed="${!s.show_best}">Edges only</button></div></fieldset>
+    <fieldset><legend>Passed cards</legend>
+      <p class="small muted" style="margin:0 0 8px">${passed ? `You passed on ${passed} card${passed === 1 ? "" : "s"} for games that haven't started.` : "No passed cards waiting for games that haven't started."} Your passes stay on the Scoreboard either way.</p>
+      <button class="btn small" type="button" data-reset ${passed ? "" : "disabled"}>Bring back passed cards</button></fieldset>
     <div data-f="notice"></div>
     <div class="actions"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" data-save>Save</button></div>`,
   { label: "Feed settings" });
@@ -369,6 +520,9 @@ function openSettings(onSaved) {
     } else if (t.dataset.best) {
       s.show_best = t.dataset.best === "1";
       for (const b of sheet.querySelectorAll("[data-best]")) b.setAttribute("aria-pressed", String((b.dataset.best === "1") === s.show_best));
+    } else if ("reset" in t.dataset) {
+      closeSheet();
+      bringBack(onSaved);
     } else if ("close" in t.dataset) {
       closeSheet();
     } else if ("save" in t.dataset) {
@@ -390,34 +544,36 @@ export async function render(view, { actions, isCurrent }) {
   const data = await api.feed();
   if (!isCurrent()) return;
   state = data;
-  actions.innerHTML = `<button class="icon-btn" type="button" id="open-settings" aria-label="Feed settings: books, sports, bet types">
+  const rerender = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
+  actions.innerHTML = `<button class="icon-btn" type="button" id="open-settings" aria-label="Feed settings: books, sports, bet types, passed cards">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>`;
-  actions.querySelector("#open-settings").addEventListener("click", () => openSettings(() => {
-    window.dispatchEvent(new HashChangeEvent("hashchange"));     // re-render the feed with the new settings
-  }));
+  actions.querySelector("#open-settings").addEventListener("click", () => openSettings(rerender));
 
   const cards = data.cards.slice();
-  view.innerHTML = `<div class="reel" id="reel" tabindex="0" aria-label="Bet cards. Scroll for the next card."></div>`;
+  view.innerHTML = `<div class="reel" id="reel" tabindex="0" aria-label="Bet cards. Scroll for the next card. Tap a card for more."></div>`;
   const reel = view.querySelector("#reel");
   const byId = new Map(cards.map((c) => [c.id, c]));
   let history = [];          // swipes for undo: {card, index, action}
+  let lastDrag = 0;          // a click right after a drag is the end of the drag, not a tap
 
   function slideFor(c) {
     const s = document.createElement("section");
     s.className = "slide";
-    s.innerHTML = isEntry(c) ? entryCardHtml(c) : cardHtml(c);
+    s.innerHTML = cardHtml(c);
     return s;
   }
 
   function emptySlide() {
-    const books = data.settings.books.length;
+    const books = data.settings.books.filter((b) => b !== "prizepicks").length;
+    const passed = data.passed || 0;
     const s = document.createElement("section");
     s.className = "slide";
     s.dataset.empty = "1";
     s.innerHTML = `<div class="empty" style="align-self:center"><h2>${cards.length ? "That's every card" : "No cards right now"}</h2>
       <p>${cards.length ? "You've seen every bet at your books." : "There are no upcoming games at your " + books + " book" + (books === 1 ? "" : "s") + " with the sports and bet types you picked."}
-      New prices arrive at 11 am, 3 pm and 6 pm Eastern, and before each game.</p>
-      <button class="btn" type="button" data-open-settings>Change books and sports</button></div>`;
+      Game lines arrive at 11 am, 3 pm and 6 pm Eastern, and before each game. Player props arrive in the morning and about 3 hours before each game.</p>
+      <div class="empty-acts">${passed ? `<button class="btn primary" type="button" data-reset>Bring back ${passed} passed card${passed === 1 ? "" : "s"}</button>` : ""}
+      <button class="btn" type="button" data-open-settings>Change books and sports</button></div></div>`;
     return s;
   }
 
@@ -430,9 +586,27 @@ export async function render(view, { actions, isCurrent }) {
 
   const currentIndex = () => Math.round(reel.scrollTop / Math.max(1, reel.clientHeight));
   const currentCard = () => cards[currentIndex()] || null;
+  const elFor = (card) => reel.querySelector(`.card[data-id="${CSS.escape(card.id)}"]`);
   const scrollToIndex = (i, smooth = true) => {
     reel.scrollTo({ top: i * reel.clientHeight, behavior: smooth && !reduceMotion() ? "smooth" : "auto" });
   };
+
+  // `focus`: move focus to the other face's flip button (keyboard use). A tap leaves focus alone.
+  function flip(el, card, on = !el.classList.contains("flipped"), focus = false) {
+    const front = el.querySelector(".front"), back = el.querySelector(".back");
+    if (on && !back.dataset.built) {
+      back.innerHTML = backHtml(card);
+      back.dataset.built = "1";
+      wireMoveChart(back);
+      loadInfo(back, card);
+    }
+    el.classList.toggle("flipped", on);
+    front.inert = on;
+    back.inert = !on;
+    const target = on ? back.querySelector("[data-flip]") : front.querySelector("[data-flip]");
+    if (focus && target) target.focus({ preventScroll: true });
+    else if (!on) reel.focus({ preventScroll: true });
+  }
 
   async function act(card, action, el) {
     const index = cards.indexOf(card);
@@ -473,12 +647,12 @@ export async function render(view, { actions, isCurrent }) {
     try { await api.undo(card.id); } catch { /* the server may not have it yet; nothing else to do */ }
   }
 
-  // --- drag to swipe ---
+  // --- drag to swipe (the front only: the back scrolls) ---
   let drag = null;
   function onDown(e) {
     if (e.button !== 0 && e.pointerType === "mouse") return;
     const el = e.target.closest(".card");
-    if (!el || e.target.closest("button, a, input")) return;
+    if (!el || el.classList.contains("flipped") || e.target.closest("button, a, input, summary")) return;
     drag = { el, id: el.dataset.id, x: e.clientX, y: e.clientY, dx: 0, axis: null, pointer: e.pointerId };
   }
   function onMove(e) {
@@ -505,6 +679,7 @@ export async function render(view, { actions, isCurrent }) {
     const { el, dx, id, axis } = drag;
     drag = null;
     if (axis !== "x") return;
+    lastDrag = Date.now();
     const card = byId.get(id);
     if (card && Math.abs(dx) >= el.offsetWidth * THRESHOLD) {
       act(card, dx > 0 ? "save" : "pass", el);
@@ -522,19 +697,24 @@ export async function render(view, { actions, isCurrent }) {
 
   reel.addEventListener("click", (e) => {
     const t = e.target.closest("button");
-    if (!t) return;
-    if (t.dataset.openSettings !== undefined) return openSettings(() => window.dispatchEvent(new HashChangeEvent("hashchange")));
-    if (t.dataset.explain) return explain(t.dataset.explain);
-    const el = t.closest(".card");
+    const el = e.target.closest(".card");
     const card = el && byId.get(el.dataset.id);
+    if (!t) {
+      // a tap on the front flips the card (not the end of a drag, and not a link or a text selection)
+      if (card && e.target.closest(".front") && !e.target.closest("a, summary") && Date.now() - lastDrag > 350
+          && !String(window.getSelection() || "")) flip(el, card, true);
+      return;
+    }
+    if (t.dataset.reset !== undefined) return bringBack(rerender);
+    if (t.dataset.openSettings !== undefined) return openSettings(rerender);
+    if (t.dataset.explain) return explain(t.dataset.explain);
     if (!card) return;
-    if (t.dataset.details !== undefined) {
-      openDetails(card);
+    if (t.dataset.flip !== undefined) {
+      flip(el, card, !el.classList.contains("flipped"), e.detail === 0);      // detail 0: Enter or Space on the button
     } else if (t.dataset.trend !== undefined) {
       openTrend(card);
     } else if (t.dataset.act === "mock") {
-      if (isEntry(card)) openMockEntry(card, { pickSeq: card.pick_seq });
-      else openMockBet(card, { books: card.books, other: card.other_side, pickSeq: card.pick_seq });
+      openMockBet(card, { books: card.books, other: card.other_side, pickSeq: card.pick_seq });
     } else if (t.dataset.act) {
       act(card, t.dataset.act, el);
     }
@@ -542,17 +722,27 @@ export async function render(view, { actions, isCurrent }) {
 
   function onKey(e) {
     if (sheetOpen() || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.target.closest && e.target.closest("input, textarea, select")) return;
+    if (e.target.closest && e.target.closest("input, textarea, select, .mhit")) return;
     const i = currentIndex();
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (e.target.closest && e.target.closest(".back-body")) return;      // scrolling the back of a card
       e.preventDefault();
       scrollToIndex(Math.max(0, Math.min(cards.length, i + (e.key === "ArrowDown" ? 1 : -1))));
     } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       const card = currentCard();
-      const el = card && reel.querySelector(`.card[data-id="${CSS.escape(card.id)}"]`);
+      const el = card && elFor(card);
       if (!el) return;
       e.preventDefault();
       act(card, e.key === "ArrowRight" ? "save" : "pass", el);
+    } else if ((e.key === "Enter" || e.key === "f") && e.target === reel) {
+      const card = currentCard();
+      const el = card && elFor(card);
+      if (!el) return;
+      e.preventDefault();
+      flip(el, card, !el.classList.contains("flipped"), true);
+    } else if (e.key === "Escape") {
+      const el = reel.querySelector(".card.flipped");
+      if (el) flip(el, byId.get(el.dataset.id), false, true);
     } else if ((e.key === "z" || e.key === "u") && history.length) {
       undo();
     }

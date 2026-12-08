@@ -344,8 +344,55 @@ def test_feed_shows_best_entries_only_to_prizepicks_users():
     assert c["break_even"] == pytest.approx(math.sqrt(1 / 3)) and c["price_decimal"] == 3.0
     assert feed.entry_cards(book, [], {**SETTINGS, "books": ["fanduel"]}, NOW) == ([], [])
     assert feed.entry_cards(book, [], {**SETTINGS, "markets": ["h2h"]}, NOW) == ([], [])
+    # PrizePicks has its own tab now: the feed never shows entries
     cards = feed.build(book, [], SETTINGS, NOW, set(), {}, [])
-    assert any(x["market"] == "pickem" for x in cards)
+    assert not any(x["market"] == "pickem" for x in cards)
+
+
+# --- the PrizePicks tab ---------------------------------------------------------------------------------------
+
+def test_board_prices_every_line_once_and_pairs_across_games():
+    from advantagelab import pickemboard
+
+    book = quotes.QuoteBook(all_rows(), NOW)
+    b = pickemboard.board(book, [], SETTINGS, NOW, {})
+    keys = [(leg["event_id"], leg["player"], leg["point"]) for leg in b["legs"]]
+    assert len(keys) == len(set(keys)) == len(PLAYERS)                 # one side per PrizePicks line
+    assert all(leg["fair_prob"] >= 0.5 for leg in b["legs"])           # the side the books favor
+    assert [leg["fair_prob"] for leg in b["legs"]] == sorted((leg["fair_prob"] for leg in b["legs"]), reverse=True)
+    assert b["pairs"] and all(p["legs"][0]["event_id"] != p["legs"][1]["event_id"] for p in b["pairs"])
+    p = b["pairs"][0]
+    assert p["ev_per_100"] == pytest.approx(100 * (3 * p["legs"][0]["fair_prob"] * p["legs"][1]["fair_prob"] - 1))
+    assert [x["ev_per_100"] for x in b["pairs"]] == sorted((x["ev_per_100"] for x in b["pairs"]), reverse=True)
+    assert b["break_even"] == pytest.approx(math.sqrt(1 / 3)) and b["random_per_100"] == pytest.approx(-25)
+    assert b["counts"]["lines"] == len(PLAYERS) and b["agent_entries"] == []
+    # after both games start, the board is empty
+    assert pickemboard.board(book, [], SETTINGS, START_B + timedelta(minutes=1), {})["legs"] == []
+
+
+def test_board_shows_the_agents_entries():
+    from advantagelab import pickemboard
+
+    ledger = Ledger(MemoryBackend())
+    _e, done = logged_entry(ledger)
+    b = pickemboard.board(quotes.QuoteBook(all_rows(), NOW), ledger.entries(), SETTINGS, NOW, {})
+    (c,) = b["agent_entries"]
+    assert c["pick"]["seq"] == done["seq"] and not c["edge_gone"]
+
+
+def test_board_says_when_the_next_lines_come():
+    from advantagelab import pickemboard
+
+    state = {"events": {NBA: {"games": [{"id": "g1", "commence_time": "2026-12-08T00:10:00Z"},     # 7:10 pm ET Dec 7
+                                        {"id": "g2", "commence_time": "2026-12-08T03:10:00Z"}]}},
+             "props": {"g1": {"early_at": "2026-12-07T16:00:00Z"}}, "credits": {"remaining": 300}}
+    morning = datetime(2026, 12, 7, 13, 0, tzinfo=timezone.utc)          # 8 am ET: g2's morning pull is at 11 am
+    n = pickemboard.next_lines(state, morning)
+    assert n["at"] == "2026-12-07T16:00:00Z" and n["league"] == "NBA"
+    late = datetime(2026, 12, 7, 23, 0, tzinfo=timezone.utc)
+    assert pickemboard.next_lines(state, late)["at"] == "2026-12-07T23:00:00Z"   # due now: the next run pulls it
+    low = {**state, "credits": {"remaining": config.PROPS_RESERVE - 1}}
+    assert pickemboard.next_lines(low, morning)["paused"]
 
 
 def test_feed_agent_entry_and_a_moved_line():

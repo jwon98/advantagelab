@@ -37,12 +37,14 @@ def latest_odds_rows(sport: str, now: datetime, listing: dict[str, list[dict]] |
     return []
 
 
-def latest_prop_rows(sport: str, now: datetime, listing: dict[str, list[dict]] | None = None) -> list[dict]:
-    """Player prop rows: the newest prop pull of each game (one file per game and pull), within 2 days."""
+def latest_prop_rows(sport: str, now: datetime, listing: dict[str, list[dict]] | None = None,
+                     skip_pulls: tuple[str, ...] = ()) -> list[dict]:
+    """Player prop rows: the newest prop pull of each game (one file per game and pull), within 2 days.
+    skip_pulls: label prefixes to leave out (the Pick'em Scout skips the morning "props_early" pulls)."""
     newest: dict[str, dict] = {}
     for day in reversed(_days(now, 2)):                 # oldest day first, so later files win
         for f in _listing(listing, day, sport):
-            if f["label"].startswith("props_"):
+            if f["label"].startswith("props_") and not f["label"].startswith(tuple(skip_pulls)):
                 newest[f["label"].rsplit("_", 1)[-1]] = f
     rows = []
     for f in newest.values():

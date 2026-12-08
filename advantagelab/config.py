@@ -144,6 +144,10 @@ PROP_MARKETS = {
 }
 PROPS_PICK_MINUTES = _int("PROPS_PICK_MINUTES", 180)    # the pick pull: the first run this close to the start
 PROPS_CLOSE_MINUTES = _int("PROPS_CLOSE_MINUTES", 20)   # the closing pull, only for games with a prop pick
+# A morning pull for the day's later games, so the feed's prop cards and the PrizePicks tab have lines most of the
+# day. Display only: the scouts never run on it, so the graded picks keep the same timing.
+PROPS_EARLY = _env("PROPS_EARLY", "on").lower()
+PROPS_EARLY_HOUR_ET = _int("PROPS_EARLY_HOUR_ET", 11)   # the first run at or after this hour (US Eastern)
 PROPS_DAILY_CAP = _int("PROPS_DAILY_CAP", 60)          # prop credits per day (US Eastern), on top of ODDS_DAILY_CAP
 PROPS_RESERVE = _int("PROPS_RESERVE", 100)             # no prop pulls once fewer credits than this are left
 # Prop calls ask for these 10 books (still one "region", so the same credits). PrizePicks takes LowVig's place:
@@ -167,7 +171,11 @@ PICKEM_MIN_LEG = _float("PICKEM_MIN_LEG", 0.55)          # each leg's fair chanc
 PICKEM_MAX_LEG = _float("PICKEM_MAX_LEG", 0.75)          # bigger gaps from the books are almost always stale lines or news
 PICKEM_MIN_BOOKS = _int("PICKEM_MIN_BOOKS", 3)           # sportsbooks behind each leg's fair chance
 PICKEM_MAX_AGE_MINUTES = _int("PICKEM_MAX_AGE_MINUTES", 60)   # both legs' lines recorded this recently
-PICKEM_FEED_ENTRIES = _int("PICKEM_FEED_ENTRIES", 3)     # "Best 2-pick" cards in the feed
+PICKEM_BOARD_PAIRS = _int("PICKEM_BOARD_PAIRS", 12)     # best 2-pick pairs on the PrizePicks tab
+
+# --- the feed ---------------------------------------------------------------------------------------------------
+FEED_MIN_EDGE = _float("FEED_MIN_EDGE", 0.01)            # a new user's minimum edge (the agents still need MIN_EDGE)
+FEED_PROP_CARDS_PER_GAME = _int("FEED_PROP_CARDS_PER_GAME", 10)   # "Best price" player prop cards per game
 
 
 def running_on_cloud_run() -> bool:

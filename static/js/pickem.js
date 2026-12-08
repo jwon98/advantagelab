@@ -1,0 +1,188 @@
+// PrizePicks: every PrizePicks line priced with the sportsbooks' own lines, the best 2-pick Power Plays you
+// could build from them, and a builder for your own pair. All numbers come from the server's code; this page
+// only multiplies two chances the same way (3 x p1 x p2 - 1) so the builder can answer as you tap.
+import { api } from "./api.js";
+import { ago, esc, evClass, money, pct, startTime } from "./format.js";
+import { openMockEntry } from "./mockbet.js";
+import { explain } from "./sheet.js";
+
+const HELP = `<a href="https://www.ncpgambling.org/help-treatment/national-problem-gambling-helpline/" target="_blank" rel="noopener">1-800-MY-RESET</a>`;
+const SHOW = 40;
+
+const power = (p1, p2, pay) => 100 * (pay * p1 * p2 - 1);
+const flex = (p1, p2) => 100 * (2 * p1 * p2 + 0.5 * (p1 * (1 - p2) + p2 * (1 - p1)) - 1);
+const nameKey = (leg) => `${leg.sport}|${String(leg.player).toLowerCase().replace(/[^a-z ]/g, "").trim()}`;
+
+// One pick: what it is, its game, and its fair chance on a meter with the 57.7% break-even marked.
+function legHtml(leg, be) {
+  const good = leg.fair_prob >= be;
+  return `<li class="leg">
+    <div class="leg-top"><b>${esc(leg.pick)}</b><span class="leg-p ${good ? "up" : ""}">${pct(leg.fair_prob, 1)}</span></div>
+    <div class="leg-sub">${esc(leg.league)} · ${esc(leg.away_team)} at ${esc(leg.home_team)} · ${esc(startTime(leg.commence_time))}</div>
+    <div class="meter" role="img" aria-label="Fair chance ${pct(leg.fair_prob, 1)}. Each pick needs ${pct(be, 1)} to break even.">
+      <span class="fill ${good ? "good" : ""}" style="width:${(100 * leg.fair_prob).toFixed(1)}%"></span>
+      <span class="tick" style="left:${(100 * be).toFixed(1)}%"></span></div>
+  </li>`;
+}
+
+function pairHtml(p, i, be, label) {
+  return `<article class="item pair">
+    <div class="top"><span class="pill">${esc(label || `#${i + 1}`)}</span>
+      <span class="pair-ev"><b class="num ${evClass(p.ev_per_100)}">${money(p.ev_per_100, { sign: true })}</b> <span class="muted small">per $100</span></span></div>
+    <ul class="legs">${p.legs.map((l) => legHtml(l, be)).join("")}</ul>
+    <div class="sub">Both hit: <b class="num">${pct(p.hit_prob, 1)}</b> · Pays ${p.payout}x · Flex instead: <b class="num ${evClass(p.flex_ev_per_100)}">${money(p.flex_ev_per_100, { sign: true })}</b></div>
+    ${p.edge_note ? `<div class="edge-note" style="margin-top:8px">${esc(p.edge_note)}</div>` : ""}
+    <div class="acts">${p.gradeable === false
+      ? `<span class="small muted">Kalshi doesn't list one of these players, so a mock entry couldn't be graded.</span>`
+      : `<button class="btn small primary" type="button" data-mock="${i}">Mock entry</button>`}
+      <button class="btn small" type="button" data-use="${i}">Put in the builder</button></div>
+  </article>`;
+}
+
+function agentHtml(c, i, be) {
+  const p = c.pick || {};
+  const when = p.logged_at ? new Date(p.logged_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+  return `<article class="item pair agent ${c.edge_gone ? "gone" : ""}">
+    <div class="top"><span class="pill gold">Agent entry #${esc(String(p.seq))}</span>
+      <span class="pair-ev"><b class="num ${evClass(c.ev_per_100)}">${money(c.ev_per_100, { sign: true })}</b> <span class="muted small">per $100 now</span></span></div>
+    <ul class="legs">${c.legs.map((l) => legHtml(l, be)).join("")}</ul>
+    <div class="sub">Logged ${esc(when)}, at ${money(p.ev_per_100, { sign: true })} per $100. Ledger <span class="num">${esc(p.hash || "")}</span>.</div>
+    ${c.edge_gone ? `<div class="edge-note" style="margin-top:8px">${esc(c.edge_note || "Edge gone")}</div>` : ""}
+    <div class="acts"><button class="btn small primary" type="button" data-agent="${i}">Mock entry</button></div>
+  </article>`;
+}
+
+function emptyHtml(data) {
+  const n = data.next_lines;
+  const next = !n ? "There are no upcoming games in our schedule yet."
+    : n.paused ? n.paused
+    : `The next lines should arrive around <b>${esc(new Date(n.at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" }))}</b> (${esc(n.league)}).`;
+  return `<div class="empty"><h2>No PrizePicks lines right now</h2>
+    <p>PrizePicks lines come with our player prop pulls: one in the morning for the day's games, and one about 3 hours before each game. Once a game starts, its lines leave the board.</p>
+    <p>${next}</p>
+    <a class="btn" href="#/scoreboard">See how past entries did</a></div>`;
+}
+
+export async function render(view, { isCurrent }) {
+  const data = await api.pickem();
+  if (!isCurrent()) return;
+  const be = data.break_even, pay = data.payout;
+  let sport = "all";
+  let picked = [];            // up to two bet_keys in the builder
+  let showAll = false;
+  const legsBy = new Map(data.legs.map((l) => [l.bet_key, l]));
+
+  function filtered() {
+    const legs = data.legs.filter((l) => sport === "all" || l.sport === sport);
+    const pairs = data.pairs.filter((p) => sport === "all" || p.sports.every((s) => s === sport));
+    const agent = data.agent_entries.filter((c) => sport === "all" || (c.sports || []).every((s) => s === sport));
+    return { legs, pairs, agent };
+  }
+
+  function trayHtml() {
+    const legs = picked.map((k) => legsBy.get(k)).filter(Boolean);
+    if (!legs.length) return `<p class="small" style="margin:0">Tap two picks from different games to price your own pair.</p>`;
+    const names = legs.map((l) => `<span class="tray-leg">${esc(l.pick)} <b class="num">${pct(l.fair_prob, 1)}</b></span>`).join("");
+    if (legs.length === 1) return `<div class="tray-legs">${names}</div><p class="small muted" style="margin:4px 0 0">Pick one more.</p>`;
+    const [a, b] = legs;
+    let warn = "";
+    if (a.event_id === b.event_id) warn = "These two are in the same game. Players in one game move together, so the simple math doesn't hold and mock entries need two games.";
+    else if (nameKey(a) === nameKey(b)) warn = "That's the same player twice. Pick two different players.";
+    else if (!a.gradeable || !b.gradeable) warn = "Kalshi doesn't list one of these players, so a mock entry couldn't be graded.";
+    const ev = power(a.fair_prob, b.fair_prob, pay);
+    return `<div class="tray-legs">${names}</div>
+      <div class="tray-sum"><span>Both hit <b class="num">${pct(a.fair_prob * b.fair_prob, 1)}</b></span>
+        <span>Worth <b class="num ${evClass(ev)}">${money(ev, { sign: true })}</b> per $100</span>
+        <span class="muted">Flex ${money(flex(a.fair_prob, b.fair_prob), { sign: true })}</span></div>
+      ${warn ? `<p class="small down" style="margin:4px 0 0">${esc(warn)}</p>` : ""}
+      <div class="acts"><button class="btn small primary" type="button" data-mock-mine ${warn ? "disabled" : ""}>Mock entry</button>
+        <button class="btn small" type="button" data-clear>Clear</button></div>`;
+  }
+
+  function lineRow(l) {
+    const on = picked.includes(l.bet_key);
+    const good = l.fair_prob >= be;
+    return `<li><button type="button" class="line-btn" data-pick="${esc(l.bet_key)}" aria-pressed="${on}">
+      <span class="lb-top"><b>${esc(l.pick)}</b><span class="leg-p ${good ? "up" : ""}">${pct(l.fair_prob, 1)}</span></span>
+      <span class="leg-sub">${esc(l.league)} · ${esc(l.away_team)} at ${esc(l.home_team)} · ${esc(startTime(l.commence_time))} · ${l.fair_source === "model" ? "props model" : `${l.n_books} books`}${l.gradeable ? "" : " · not on Kalshi"}</span>
+      <span class="meter" aria-hidden="true"><span class="fill ${good ? "good" : ""}" style="width:${(100 * l.fair_prob).toFixed(1)}%"></span><span class="tick" style="left:${(100 * be).toFixed(1)}%"></span></span>
+    </button></li>`;
+  }
+
+  function paint() {
+    const { legs, pairs, agent } = filtered();
+    const best = pairs[0];
+    const sports = data.sport_options;
+    const counts = { over: legs.filter((l) => l.fair_prob >= be).length };
+    const body = !data.legs.length ? emptyHtml(data) : `
+      <p class="small muted pp-status">${legs.length} PrizePicks line${legs.length === 1 ? "" : "s"} in ${new Set(legs.map((l) => l.event_id)).size} game${new Set(legs.map((l) => l.event_id)).size === 1 ? "" : "s"}. Lines checked ${esc(ago((Date.now() - new Date(data.lines_at)) / 60000))}.</p>
+      <div class="stats">
+        <div class="stat"><b class="num">${pct(be, 1)}</b><span>Each pick needs <button class="q" type="button" data-explain="breakeven" aria-label="Why 57.7%?">?</button></span></div>
+        <div class="stat"><b class="num">${counts.over} of ${legs.length}</b><span>Lines over ${pct(be, 1)}</span></div>
+        <div class="stat"><b class="num ${best ? evClass(best.ev_per_100) : ""}">${best ? money(best.ev_per_100, { sign: true }) : "n/a"}</b><span>Best pair, per $100</span></div>
+        <div class="stat"><b class="num down">${money(data.random_per_100, { sign: true })}</b><span>Two coin flips, per $100</span></div>
+      </div>
+      ${agent.length ? `<h2 class="sb-h">The agent's entries</h2><p class="small muted">Logged before the games by the pick'em agent, after its checks. Re-priced with the newest lines.</p>${agent.map((c, i) => agentHtml(c, i, be)).join("")}` : ""}
+      <h2 class="sb-h">Best pairs right now</h2>
+      <p class="small muted">The likeliest picks, paired across different games. ${best && best.ev_per_100 < 0 ? "Even the best pair loses on average right now: PrizePicks' lines sit close to the sportsbooks'." : ""}</p>
+      ${pairs.length ? pairs.map((p, i) => pairHtml(p, data.pairs.indexOf(p), be, `#${i + 1}`)).join("") : `<p class="small muted">Pairs need lines from at least two games.</p>`}
+      <h2 class="sb-h">Build your own</h2>
+      <p class="small muted">Every PrizePicks line on the board, likeliest first. Each shows the side the sportsbooks favor. Tap two.</p>
+      <ul class="lines">${(showAll ? legs : legs.slice(0, SHOW)).map(lineRow).join("")}</ul>
+      ${!showAll && legs.length > SHOW ? `<button class="btn small" type="button" data-all>Show all ${legs.length} lines</button>` : ""}
+      <details class="table-view"><summary>How the math works</summary>
+        <p class="small">PrizePicks has no odds. A 2-pick Power Play pays ${pay}x your entry if both picks hit, and nothing otherwise. So a pick is only as good as its chance. We take the sportsbooks' over and under prices for the same player, stat and line, remove each book's cut, and average them (3 or more books on the exact line). Otherwise the props model, fitted to the books' lines, gives the chance.</p>
+        <p class="small">Two picks from different games multiply: ${pay} × chance 1 × chance 2 − 1 is what the entry is worth. With two equal picks, each needs ${pct(be, 1)}. A whole-number line can tie, and a hit plus a tie pays half, so ties count as half a hit. A Flex play (2x if both hit, 0.5x if one does) needs ${pct(data.flex_break_even, 1)} per pick.</p>
+        <p class="small">Computed by code from the newest prop pull of each game, not by a language model. Payouts can differ by state and promotion, so check the app.</p></details>
+      <p class="card-foot" style="margin:14px 0 0">Paper bets only. 21+. Gambling problem? Call ${HELP}.</p>`;
+    view.innerHTML = `<div class="page pp">
+      <h1>PrizePicks 2-pick</h1>
+      <p class="lede">PrizePicks has no odds, so we price each pick with the sportsbooks' own lines for the same player and stat, then pair the best two from different games.</p>
+      ${sports.length > 1 && data.legs.length ? `<div class="seg sb-filter" role="group" aria-label="Sport">${[{ key: "all", name: "All" }, ...sports].map((s) => `<button type="button" data-sport="${esc(s.key)}" aria-pressed="${s.key === sport}">${esc(s.name)}</button>`).join("")}</div>` : ""}
+      ${body}
+    </div>
+    ${data.legs.length ? `<div class="tray" role="region" aria-label="Your pair" aria-live="polite"${picked.length ? "" : " hidden"}>${trayHtml()}</div>` : ""}`;
+  }
+  paint();
+
+  const repaintTray = () => { const t = view.querySelector(".tray"); if (t) { t.innerHTML = trayHtml(); t.hidden = !picked.length; } };
+
+  function onClick(e) {
+    const t = e.target.closest("button");
+    if (!t) return;
+    if (t.dataset.explain) return explain(t.dataset.explain);
+    if (t.dataset.sport) { sport = t.dataset.sport; picked = []; return paint(); }
+    if (t.dataset.all !== undefined) { showAll = true; return paint(); }
+    if (t.dataset.pick) {
+      const k = t.dataset.pick;
+      if (picked.includes(k)) picked = picked.filter((x) => x !== k);
+      else picked = [...picked, k].slice(-2);
+      for (const b of view.querySelectorAll("[data-pick]")) b.setAttribute("aria-pressed", String(picked.includes(b.dataset.pick)));
+      return repaintTray();
+    }
+    if (t.dataset.clear !== undefined) {
+      picked = [];
+      for (const b of view.querySelectorAll("[data-pick]")) b.setAttribute("aria-pressed", "false");
+      return repaintTray();
+    }
+    if (t.dataset.use !== undefined) {
+      const p = data.pairs[Number(t.dataset.use)];
+      picked = p.legs.map((l) => l.bet_key).filter((k) => legsBy.has(k));
+      showAll = true;
+      paint();
+      return;
+    }
+    if (t.dataset.mock !== undefined) return openMockEntry(data.pairs[Number(t.dataset.mock)]);
+    if (t.dataset.agent !== undefined) {
+      const c = filtered().agent[Number(t.dataset.agent)];
+      return openMockEntry(c, { pickSeq: c.pick_seq });
+    }
+    if (t.dataset.mockMine !== undefined) {
+      const legs = picked.map((k) => legsBy.get(k));
+      const [a, b] = legs;
+      return openMockEntry({ legs, payout: pay, hit_prob: a.fair_prob * b.fair_prob, ev_per_100: power(a.fair_prob, b.fair_prob, pay) });
+    }
+  }
+  view.addEventListener("click", onClick);
+  return () => view.removeEventListener("click", onClick);
+}

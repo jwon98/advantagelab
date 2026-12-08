@@ -83,6 +83,14 @@ def test_filters_started_games_and_swiped_cards():
     assert feed.build(book, [], {**SETTINGS, "show_best": False}, NOW, set()) == []
 
 
+def test_a_passed_pick_does_not_come_back_as_a_best_card():
+    rows = market_rows()
+    led, entry = a_pick_entry(rows)
+    book = quotes.QuoteBook(rows, NOW)
+    after = feed.build(book, led.picks(), SETTINGS, NOW, {f"pick-{entry['seq']}"})
+    assert sorted(c["market"] for c in after) == ["spreads", "totals"]          # no moneyline card in its place
+
+
 def test_history_for_the_line_chart():
     earlier = market_rows(fanduel_away=2.30, ts=NOW - timedelta(hours=4))
     hist = {}

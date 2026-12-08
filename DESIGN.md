@@ -191,7 +191,10 @@ type (`one_per_ladder`). The same dry run found 42 candidates and 1 pick (76ers 
 Tatum: 25+ points", "30+", ...; YES = Over 24.5). The Odds API sells sportsbook prop prices one game per
 call, at 1 credit per prop type, so the collector makes one prop pull per game about 3 hours before the
 start (NBA points, rebounds, assists; NFL rushing and receiving yards), and a second just before the start
-only for games that got a prop pick (for CLV). Props have their own daily cap and a reserve, so they never
+only for games that got a prop pick (for CLV). Since Dec 7 there is also a morning pull (the first run
+after 11 am ET on the game's day) so the feed and the PrizePicks tab have prop lines most of the day. It
+is display only: no scout picks from it, and the Pick'em Scout skips it. It is skipped when it would leave
+too little of the day's props cap for the 3-hour pulls. Props have their own daily cap and a reserve, so they never
 use the credits the game lines need. A test pull (Dec 5, 5 credits) found 9 of our 10 books pricing props,
 Pinnacle included, and Bovada listing a ladder of 5 to 9 lines per player.
 
@@ -214,7 +217,7 @@ settles each contract itself, and the referee grades a prop pick from that settl
 CLV has two parts: Kalshi's own last price for the contract before the start (`clv_price`) and the props
 model on the sportsbooks' closing prop pull (`clv_prob`). A mock bet on a prop at a sportsbook settles from
 Kalshi's rung for the same line. Prop cards get no Advocate/Skeptic words: we have no player stats to
-build a fact sheet from, so their Details show the model instead.
+build a fact sheet from, so the back of a prop card shows every book's line and the model instead.
 
 **Pick'em Scout: PrizePicks 2-pick entries (added Dec 5).** PrizePicks has no odds. Every standard pick
 pays the same: a 2-pick Power Play pays 3x if both picks hit. So the entry is worth 3 × p1 × p2 − 1 per
@@ -243,10 +246,13 @@ value is the entry re-priced with the books' closing prop lines. A pick Kalshi d
 so the scout skips it. Each run's tally (lines seen, priced, over 55%, best pick, best pair) is saved to
 `derived/pickem.json`, so the Scoreboard shows a null result instead of an empty box.
 
-In the app, PrizePicks is a "Pick'em apps" choice in the book picker. Entry cards show both picks with a
-meter against the 57.7% mark, the chance both hit, and the expected value. "Best 2-pick" cards show the
-best pair even when it loses money. A mock entry takes both picks at the lines the user saw and is refused
-if either line moved.
+In the app, PrizePicks has its own tab (moved out of the feed on Dec 7, where entry cards were easy to
+miss). It lists every PrizePicks line with the side the books favor and its fair chance against the 57.7%
+mark, the agent's logged entries (re-priced), the best 12 pairs from different games right now (built by
+the same pairing code, even when the best pair loses money), and a builder: tap two lines to price your own
+pair, with warnings for the same game or the same player. When no lines are up, it says when the next prop
+pull is due. A mock entry takes both picks at the lines the user saw and is refused if either line moved
+(`advantagelab/pickemboard.py`, `static/js/pickem.js`).
 
 **Mock bets (human in the loop).** A user can mock-bet the bet on any feed card to see how it would
 turn out, without real money. "Mock bet" opens an amount picker (any stake, no bankroll), shows what
@@ -335,7 +341,22 @@ words.
 **What the feed shows.** Words are written once per bet for all US books. A user with fewer books can see a
 different best price for the same bet, so the feed shows the agents' pros and cons only when the card's
 book and price match what the agents saw. Otherwise it shows only the game's trend, which doesn't depend on
-the price, and Details says why. "How we got this" shows the trend's SQL and the row it returned.
+the price, and the back of the card says why. "How we got this" shows the trend's SQL and the row it
+returned.
+
+**The feed (updated Dec 7).** Order: the agents' live picks, then best prices above the user's minimum
+edge (default $1 per $100, separate from the Risk Manager's $2 for logged picks; anything over 12% is
+flagged as a likely stale price instead), then picks whose edge is gone, then every other best price by
+value. Player props get best-price cards too, one per player and stat at the line most of the user's books
+offer (up to 10 per game). Tapping a card flips it. The back is gathered by code when it's first opened
+(`advantagelab/cardinfo.py`, no model call): the price against the fair chance and break-even, the agent's
+pick and the Forecaster's view, all the pros and cons with their facts, both teams' form this season (record,
+home or road record, margin rank, last five, rest, head-to-head, and for the NFL against-the-spread and
+over/under records), the injury news the Forecaster found, the price at each of the user's books, and the
+line's history against the fair chance. A prop card's back shows every sportsbook's line for that player
+on one chart with the model's curve, Kalshi's ladder and PrizePicks' line. "Bring back passed cards" in the
+settings stores a reset time: passes before it stop hiding cards, but they stay on record for "your saves
+vs your passes".
 
 ### Forecaster: the one LLM scout, run as a measured experiment
 
@@ -630,7 +651,8 @@ card, trends included).
 **Player props cost no tokens** (the Props Scout and its model are code, and prop cards get no LLM
 words). They cost odds-data credits instead: 1 credit per game per prop type, so about 3 credits per NBA
 game and 2 per NFL game, plus the same again for a closing pull on games with a prop pick. A Sunday with
-11 NFL and 6 NBA games is about 40 credits, under the props cap of 60 a day. The Pick'em Scout costs
+11 NFL and 6 NBA games is about 40 credits, under the props cap (60 a day by default, 75 on the collector job since Dec 6). The morning pull (Dec 7)
+adds the same again per game when the cap allows: about 3 credits per NBA game. The Pick'em Scout costs
 nothing extra: PrizePicks took LowVig's place in the same props pull, and the scout is code.
 
 The odds data is the scarcer budget: the free Odds API plan has 500 credits a month (section 2).

@@ -3,13 +3,15 @@
 Two kinds of card:
 - "edge": an agent pick from the ledger whose game hasn't started, re-priced at the user's own books.
   If the best price at their books no longer clears their minimum edge, the card says the edge is gone.
-- "best": one card per upcoming game and bet type: the line most of the user's books offer, and the
-  side with the better expected value at their books. Usually that value is a small loss (the books'
-  cut), and the card says so plainly. Every card can be mock-bet.
+- "best": one card per upcoming game and bet type, and one per player and stat for player props (the best
+  FEED_PROP_CARDS_PER_GAME of each game): the line most of the user's books offer, and the side with the better
+  expected value at their books. Usually that value is a small loss (the books' cut), and the card says so
+  plainly. A best card worth at least the user's minimum edge (and no more than MAX_EDGE, past which an "edge"
+  is almost always a stale price) is marked "above_min" and shown right after the agents' picks. It is not an
+  agent pick: nothing is logged for it. Every card can be mock-bet.
 
-Pick'em cards (kind "entry"): 2-pick PrizePicks entries for users who chose PrizePicks. Agent entries from the
-ledger first, re-priced with the newest sportsbook lines (if a PrizePicks line moved, the card says so), then the
-best entries available now, usually a loss of about 25%, which the card says plainly.
+PrizePicks 2-pick entries have their own tab (pickem_board below), not feed cards. entry_card is still used
+there, and by Saved for entries saved before the tab existed.
 
 Every number on a card comes from code: prices from snapshots, fair chances from the sportsbook
 consensus, stakes from oddsmath. Nothing here is written by an LLM.
@@ -138,7 +140,45 @@ def best_cards(book: QuoteBook, settings: dict, now: datetime, skip_bet_keys: se
                 **_card_base(q, settings["books"], book, now)}
         card["other_side"] = next(({"bet_key": o["bet_key"], "bet": o["bet"]} for o in options if o is not q), None)
         cards.append(card)
+    if "props" in settings["markets"]:
+        cards += prop_best_cards(book, settings, now, skip_bet_keys)
     return cards
+
+
+def prop_best_cards(book: QuoteBook, settings: dict, now: datetime, skip_bet_keys: set[str]) -> list[dict]:
+    """One card per (game, stat, player): the line most of the user's books offer for that player, and the side
+    worth more at their books. Only lines with a fair chance (3+ books on the exact line, or the props model
+    inside the books' range). The best FEED_PROP_CARDS_PER_GAME per game, so one game can't fill the feed."""
+    user_books = set(settings["books"]) - config.DFS_BOOKS
+    lines: dict[tuple, Counter] = defaultdict(Counter)
+    for r in book.rows:
+        if (is_prop(r.get("market")) and r["book"] in user_books and r.get("player") and r.get("point") is not None
+                and r["sport"] in settings["sports"] and parse(r["commence_time"]) > now):
+            lines[(r["event_id"], r["market"], r["player"])][float(r["point"])] += 1
+    per_game: dict[str, list[dict]] = defaultdict(list)
+    for (event_id, market, player), counts in lines.items():
+        options = []
+        for point, _n in counts.most_common():
+            for side in ("Over", "Under"):
+                q = book.best(make_bet_key(event_id, market, side, point, player), settings["books"], now)
+                if q and q["ev_per_100"] is not None:
+                    options.append(q)
+            if options:
+                break                     # the most common line that has a fair chance
+        if not options:
+            continue
+        q = max(options, key=lambda o: o["ev_per_100"])
+        if q["bet_key"] in skip_bet_keys:
+            continue
+        card = {"id": f"best-{event_id}-{market}-{player}", "kind": "best", "tag": "Best price", "scout": None,
+                "pick": None, "pick_seq": None, "edge_gone": False, "stake": None,
+                **_card_base(q, settings["books"], book, now)}
+        card["other_side"] = next(({"bet_key": o["bet_key"], "bet": o["bet"]} for o in options if o is not q), None)
+        per_game[event_id].append(card)
+    out = []
+    for cards in per_game.values():
+        out += sorted(cards, key=lambda c: -c["ev_per_100"])[:config.FEED_PROP_CARDS_PER_GAME]
+    return out
 
 
 # --- pick'em entries (PrizePicks 2-pick) ------------------------------------------------------------------------
@@ -229,24 +269,37 @@ def entry_cards(book: QuoteBook, ledger_entries: list[dict], settings: dict, now
     best = []
     if settings.get("show_best", True):
         shown = [leg for c in edges for leg in c["legs"]]
-        for e in pickem.best_entries(list(current.values()), now, config.PICKEM_FEED_ENTRIES, sorted(sports), shown):
+        for e in pickem.best_entries(list(current.values()), now, config.PICKEM_BOARD_PAIRS, sorted(sports), shown):
             best.append(entry_card(e, "best", e["id"]))
     return edges, best
 
 
+def above_min(card: dict, settings: dict) -> bool:
+    """A best card worth the user's minimum edge or more, but not so much that it's almost surely a stale price."""
+    ev = card.get("ev_per_100")
+    return ev is not None and 100 * settings["min_edge"] <= ev <= 100 * config.MAX_EDGE
+
+
 def build(book: QuoteBook, picks: list[dict], settings: dict, now: datetime, swiped: set[str],
           history: dict | None = None, ledger_entries: list[dict] | None = None) -> list[dict]:
-    edges = [c for c in edge_cards(book, picks, settings, now) if c["id"] not in swiped]
-    entry_edges, entry_best = entry_cards(book, ledger_entries or [], settings, now)
-    edges += [c for c in entry_edges if c["id"] not in swiped]
+    """The feed in order: the agents' live picks, best cards above the user's minimum, picks whose edge is gone,
+    then every other best card, highest expected value first. (ledger_entries: kept for callers, unused.)"""
+    all_edges = edge_cards(book, picks, settings, now)
+    edges = [c for c in all_edges if c["id"] not in swiped]
     best = []
     if settings.get("show_best", True):
-        skip = {c["bet_key"] for c in edges}
+        skip = {c["bet_key"] for c in all_edges}        # a passed pick never comes back as a best card
         best = [c for c in best_cards(book, settings, now, skip) if c["id"] not in swiped]
-        best += [c for c in entry_best if c["id"] not in swiped]
-    edges.sort(key=lambda c: (c["edge_gone"], -(c["ev_per_100"] or -999)))
-    best.sort(key=lambda c: -(c["ev_per_100"] or -999))
-    cards = edges + best
+    for c in best:
+        c["above_min"] = above_min(c, settings)
+        c["too_big"] = c["ev_per_100"] is not None and c["ev_per_100"] > 100 * config.MAX_EDGE
+        if c["above_min"]:
+            c["tag"] = "Above your minimum"
+    by_ev = lambda c: -(c["ev_per_100"] if c["ev_per_100"] is not None else -999)    # noqa: E731
+    live = sorted((c for c in edges if not c["edge_gone"]), key=by_ev)
+    gone = sorted((c for c in edges if c["edge_gone"]), key=by_ev)
+    cards = live + sorted((c for c in best if c["above_min"]), key=by_ev) + gone + sorted(
+        (c for c in best if not c["above_min"]), key=by_ev)
     for c in cards:
         c["history"] = history_for(history or {}, c["bet_key"], settings["books"])
     return cards

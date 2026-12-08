@@ -273,13 +273,19 @@ def test_card_words_trend_sheet_and_details(written, page, browser, server):
     assert sheet.locator("pre.sql").inner_text().startswith("SELECT COUNT(*) AS n, SUM(won) AS hits")
     assert "hits" in sheet.inner_text() and "12" in sheet.inner_text()
     sheet.get_by_role("button", name="Close").click()
-    first.get_by_role("button", name="Details").click()
-    details = page.locator(".sheet")
-    assert "What the agents said" in details.inner_text() and "A small positive value" in details.inner_text()
-    assert details.locator(".points .cites span").count() >= 3
-    assert "61%" not in details.inner_text() and "lock" not in details.inner_text().lower()   # dropped by the checks
-    details.get_by_role("button", name="How we got this").click()
+    # tap the card: it flips, and the back has every point the agents made, with its facts
+    first.locator(".bet").click()
+    page.wait_for_selector(".card.flipped .back .bsec")
+    back = first.locator(".back")
+    text = back.inner_text()
+    assert "What the agents think" in text and "A small positive value" in text
+    assert back.locator(".points .cites span").count() >= 3
+    assert "61%" not in text and "lock" not in text.lower()                  # dropped by the checks
+    back.get_by_role("button", name="How we got this").click()
     assert "The query" in page.locator(".sheet").inner_text()
+    page.locator(".sheet [data-close]").click()
+    back.locator(".back-head [data-flip]").click()
+    page.wait_for_function("!document.querySelector('.card.flipped')")
 
     ctx = browser.new_context(viewport={"width": 360, "height": 640}, is_mobile=True, has_touch=True)
     small = ctx.new_page()
@@ -353,16 +359,17 @@ def forecasted(market, monkeypatch):
 
 
 def test_forecaster_in_card_details_and_on_the_scoreboard(forecasted, page, server, monkeypatch):
-    cards(page).first.get_by_role("button", name="Details").click()
-    sheet = page.locator(".sheet")
-    page.wait_for_function("document.querySelector('.sheet').innerText.includes('Its reasons')")
-    text = sheet.inner_text()
-    assert "The Forecaster's view" in text and "Sportsbooks" in text and "It never saw the odds" in text
+    first = cards(page).first
+    first.get_by_role("button", name="More about this bet: flip the card").click()
+    back = first.locator(".back")
+    page.wait_for_function("document.querySelector('.card.flipped .back').innerText.includes('Its reasons')")
+    back.locator("summary", has_text="Its reasons").click()
+    text = back.inner_text()
+    assert "The Forecaster" in text and "Sportsbooks" in text and "It never saw the odds" in text
     assert "2-1 at home" in text and "62%" in text
-    sheet.locator("summary", has_text="Injury news from a web search").click()
-    assert "one starter questionable" in sheet.inner_text()
-    assert sheet.locator("iframe.search-chip").count() == 1 and sheet.locator("a[href='https://example.com/x']").count() == 1
-    sheet.get_by_role("button", name="What is the Forecaster?").first.click()
+    assert "Latest injury news" in text and "one starter questionable" in text
+    assert back.locator("iframe.search-chip").count() == 1 and back.locator("a[href='https://example.com/x']").count() == 1
+    back.get_by_role("button", name="What is the Forecaster?").first.click()
     assert "never sees the odds" in page.locator(".sheet").inner_text()
     page.keyboard.press("Escape")
 
@@ -395,31 +402,42 @@ def pickem_market(monkeypatch):
 
 
 @pytest.mark.parametrize("size", [PHONE, {**PHONE, "viewport": {"width": 360, "height": 640}}])
-def test_pickem_card_details_and_mock_entry(browser, server, pickem_market, size):
+def test_prizepicks_tab_pairs_builder_and_mock_entry(browser, server, pickem_market, size, monkeypatch):
+    monkeypatch.setattr(app_module, "_state", lambda: {})
     ctx = browser.new_context(**size)
     p = ctx.new_page()
     pin_clock(p)
     errors = []
     p.on("pageerror", lambda e: errors.append(str(e)))
     p.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    # PrizePicks is no longer in the feed
     p.goto(server + "/#/feed")
-    p.wait_for_selector(".card.entry")
-    card = p.locator(".reel .card").first
-    assert "Best 2-pick" in card.locator(".tag").inner_text()
-    assert card.locator(".leg").count() == 2 and card.locator(".meter .tick").count() == 2
-    assert "Jayson Tatum over 22.5 points" in card.inner_text() and "Ja Morant over 17.5 points" in card.inner_text()
-    assert "57.7%" in card.inner_text() and "per $100 entry" in card.inner_text()
-    # the whole card, buttons included, fits the screen, and nothing scrolls sideways
-    box, vh = card.locator(".card-actions").bounding_box(), size["viewport"]["height"]
-    assert box["y"] + box["height"] <= vh - 62
+    p.wait_for_selector(".reel .slide")
+    assert p.locator(".card.entry").count() == 0
+    p.locator(".tabbar a[data-tab=pickem]").click()
+    p.wait_for_selector(".pair")
+    page_text = p.locator(".pp").inner_text()
+    assert "57.7%" in page_text and "Best pairs right now" in page_text and "Build your own" in page_text
+    first = p.locator(".pair").first
+    assert first.locator(".leg").count() == 2 and first.locator(".meter .tick").count() == 2
     assert p.evaluate("document.documentElement.scrollWidth") <= size["viewport"]["width"]
-    # Details: the math, written out
-    card.locator("[data-details]").click()
-    sheet = p.locator(".sheet")
-    assert "Both picks must hit" in sheet.inner_text() and "refunded" in sheet.inner_text()
-    sheet.locator("[data-close]").click()
-    # mock entry, then My bets
-    card.locator("[data-act=mock]").click()
+    # every tab label fits the tab bar
+    for a in p.locator(".tabbar a").all():
+        bb = a.bounding_box()
+        assert bb["width"] > 40 and a.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    # build your own: two picks from different games
+    lines = p.locator(".line-btn")
+    lines.nth(0).click()
+    assert "Pick one more" in p.locator(".tray").inner_text()
+    other = p.locator(".line-btn", has_text="Ja Morant").first
+    if "Jayson Tatum" in lines.nth(0).inner_text() or "Jalen Duren" in lines.nth(0).inner_text():
+        other.click()
+    else:
+        p.locator(".line-btn", has_text="Jayson Tatum").first.click()
+    tray = p.locator(".tray").inner_text()
+    assert "Both hit" in tray and "per $100" in tray
+    # mock entry from the best pair, then My bets
+    first.locator("[data-mock]").click()
     p.locator(".sheet input").fill("20")
     assert "+$40.00" in p.locator(".sheet").inner_text()
     p.locator(".sheet [data-place]").click()
@@ -430,3 +448,42 @@ def test_pickem_card_details_and_mock_entry(browser, server, pickem_market, size
     assert "PrizePicks 2-pick" in p.locator(".item").first.inner_text()
     ctx.close()
     assert not errors, errors
+
+
+def test_flip_card_back_and_bring_back_passed_cards(page, market):
+    first = cards(page).first
+    first.locator(".bet").click()
+    page.wait_for_selector(".card.flipped .back .bsec")
+    back = first.locator(".back")
+    text = back.inner_text()
+    for heading in ("The price", "What the agents think", "The agent's pick", "Team form", "Prices at your books",
+                    "How these numbers are made"):
+        assert heading in text
+    assert back.locator(".pbar .pbar-tick").count() == 1 and back.locator(".hbar").count() >= 1
+    page.wait_for_function("!document.querySelector('.card.flipped [data-info=form]').innerText.includes('Loading')")
+    page.wait_for_timeout(700)                                  # the flip has finished turning
+    # the back scrolls inside the card, and the card still fits the phone
+    body = back.locator(".back-body")
+    assert body.evaluate("el => el.scrollHeight > el.clientHeight")
+    box = back.locator(".back-actions").bounding_box()
+    assert box["y"] + box["height"] <= page.viewport_size["height"] - 62
+    # a horizontal drag on the back doesn't swipe the card away
+    drag(page, first, 260)
+    assert cards(page).count() == 3
+    page.keyboard.press("Escape")
+    page.wait_for_function("!document.querySelector('.card.flipped')")
+
+    # pass the top card, then bring it back from the settings sheet
+    top_id = first.get_attribute("data-id")
+    first.locator(".front [data-act=pass]").click()
+    page.wait_for_function("document.querySelectorAll('.reel .card').length === 2")
+    page.goto(page.url.split("#")[0] + "#/saved")
+    page.wait_for_selector(".page")
+    page.goto(page.url.split("#")[0] + "#/feed")
+    page.wait_for_selector(".reel .card")
+    assert cards(page).count() == 2
+    page.locator("#open-settings").click()
+    assert "You passed on 1 card" in page.locator(".sheet").inner_text()
+    page.get_by_role("button", name="Bring back passed cards").click()
+    page.wait_for_function(f"!!document.querySelector('.card[data-id=\"{top_id}\"]')")
+    assert cards(page).count() == 3
