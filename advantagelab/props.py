@@ -9,7 +9,7 @@ list a ladder of lines. To price any rung:
      slope is sd. A player without a ladder borrows the width of the players that have one in the same pull
      and stat, scaled by the square root of his center (sd = k * sqrt(center)), as counts spread. Scaling in
      proportion to the center made low-count players far too narrow: on the first live pull (Dec 5) it put
-     Kevin Huerter under 3.5 assists at 76% when Bovada's own 3.5 line said 65% (DESIGN.md, round 6). With
+     Kevin Huerter under 3.5 assists at 76% when Bovada's own 3.5 line said 65% (evals/hillclimb.md, round 6). With
      no ladder at all, an assumed ratio, and the card says so.
   2. Center (mu): each book's main line (its line closest to an even chance) gives mu_b = L_b - sd * z(1 - p_b).
      The center is their average, so each book counts once, Pinnacle included.

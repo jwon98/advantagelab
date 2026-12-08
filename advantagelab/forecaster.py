@@ -26,7 +26,7 @@ makes no candidates.
 
 No leakage: these are live games after the model's training data ends, and each forecast is logged
 before the start. The news search could surface a betting line in an article; the prompt says to ignore
-any, but it isn't strictly blind, and DESIGN.md says so.
+any, but it isn't strictly blind, and the How it works page says so.
 """
 
 from __future__ import annotations

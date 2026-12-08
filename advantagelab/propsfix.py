@@ -2,7 +2,7 @@
 
 The first props model gave players without their own ladder of lines a width borrowed from other players
 (a fixed share of their average). For low-count stats that width was too narrow, so it saw edges that
-weren't there. On Dec 6 (DESIGN.md §3, round 6) the borrowed width became k·sqrt(average), and a model price
+weren't there. On Dec 6 (evals/hillclimb.md, round 6) the borrowed width became k·sqrt(average), and a model price
 that disagrees with a sportsbook on the exact line by more than 5 points gives no fair chance at all.
 
 The ledger is append-only, so the picks the first model made stay in it and are graded like any other. This

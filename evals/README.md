@@ -7,7 +7,8 @@ keys: `uv run pytest -q`.
 
 Each script writes its full output (every query, verdict and token count) to
 `evals/results/<name>_<date>.json` and prints a summary. The results from Dec 4 are committed, and
-DESIGN.md section 3 explains them.
+DESIGN.md section 3 sums them up, and [hillclimb.md](hillclimb.md) has the six
+before-and-after rounds.
 
 | Script | Question it answers | Data | Cost per run |
 |---|---|---|---|

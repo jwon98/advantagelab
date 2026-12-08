@@ -34,7 +34,7 @@ from advantagelab.timeutil import parse
 
 log = logging.getLogger("advantagelab.ask")
 ET = ZoneInfo("America/New_York")
-PROMPT_VERSION = "v2"               # prompts + answer check; evals/ask_eval.py records it (v1 → v2: DESIGN.md §3)
+PROMPT_VERSION = "v2"               # prompts + answer check; evals/ask_eval.py records it (v1 → v2: evals/hillclimb.md)
 MAX_QUESTION_CHARS = 300
 MAX_ROWS = 50
 CALL_TIMEOUT_MS = 20_000            # someone is waiting: a stuck model call is retried after 20 s
