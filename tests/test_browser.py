@@ -95,7 +95,7 @@ def page(browser, server, market):
     # the browser logs every non-2xx response; a 409 is the expected "price changed" answer
     p.on("console", lambda m: errors.append(m.text) if m.type == "error" and "409" not in m.text
          and not _clock_noise(m.text) else None)
-    p.goto(server + "/#/feed")
+    p.goto(server + "/?noprefetch#/feed")
     p.wait_for_selector(".card")
     yield p
     ctx.close()
@@ -158,6 +158,8 @@ def test_pass_button_and_arrow_keys(page, market):
 
 
 def test_mock_bet_then_my_bets(page, market, server):
+    before = cards(page).count()
+    first_id = cards(page).first.get_attribute("data-id")
     cards(page).first.get_by_role("button", name="Mock bet").click()
     sheet = page.locator(".sheet")
     sheet.locator("input").fill("50")
@@ -167,10 +169,15 @@ def test_mock_bet_then_my_bets(page, market, server):
     assert "Mock bet placed" in page.locator("#toast").inner_text()
     bets = page.request.get(server + "/api/mock-bets").json()["bets"]
     assert len(bets) == 1 and bets[0]["stake"] == 50 and bets[0]["card"]["pick_seq"] is not None
-    page.goto(server + "/#/bets?tab=open")
-    page.wait_for_selector(".item")
-    assert "Cancel bet" in page.locator(".item").inner_text()
-    assert "Play money only" not in page.locator(".page").inner_text()
+    assert bets[0]["card"]["card_id"] == first_id
+    # the card leaves the feed right away, and stays out after a reload: it lives under My bets > Open now
+    assert cards(page).count() == before - 1
+    assert first_id not in {c["id"] for c in page.request.get(server + "/api/feed").json()["cards"]}
+    page.locator(".toast").get_by_role("button", name="See it").click()
+    page.wait_for_selector("[data-view=bets] .item")
+    assert "#/bets?tab=open" in page.url and page.get_by_role("tab", name="Open").get_attribute("aria-selected") == "true"
+    assert page.get_by_role("button", name="Cancel bet").count() == 0          # no one-by-one removal
+    assert "Play money only" not in page.locator("[data-view=bets]").inner_text()
 
 
 def test_mock_bet_price_change_asks_again(page, market):
@@ -194,12 +201,12 @@ def test_settings_change_the_feed(page, market):
 
 
 def test_other_pages_render(page, market, server):
-    page.goto(f"{server}/#/saved")                         # the old Saved tab lands on My bets, Saved list
+    page.goto(f"{server}/?noprefetch#/saved")                         # the old Saved tab lands on My bets, Saved list
     page.wait_for_function("document.getElementById('view').innerText.includes('Nothing saved yet')")
     assert page.url.endswith("#/bets?tab=saved")
     for tab, text in (("bets", "Nothing saved yet"), ("how", "Log the pick"),
                       ("scoreboard", "Scoreboard"), ("ask", "What you can ask about")):
-        page.goto(f"{server}/#/{tab}")
+        page.goto(f"{server}/?noprefetch#/{tab}")
         page.wait_for_function(f"document.getElementById('view').innerText.includes({text!r})")
         assert page.locator(f'.tabbar a[data-tab="{tab}"]').get_attribute("aria-current") == "page"
 
@@ -227,7 +234,7 @@ def graded(monkeypatch):
 
 
 def test_scoreboard_rows_filter_and_tooltip(page, graded, server):
-    page.goto(server + "/#/scoreboard")
+    page.goto(server + "/?noprefetch#/scoreboard")
     page.wait_for_selector(".rc")
     labels = page.locator(".rc .rc-row:not(.rc-axis) .rc-label b").all_inner_texts()
     assert labels[:4] == ["Price scout (outlier prices)", "Best price card side", "Always the favorite", "Random side"]
@@ -245,9 +252,9 @@ def test_scoreboard_rows_filter_and_tooltip(page, graded, server):
     page.wait_for_function("document.querySelector('[data-sport=americanfootball_nfl]').getAttribute('aria-pressed') === 'true'")
     assert "No agent picks yet" in page.locator(".sb").inner_text()
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
-    page.goto(server + "/#/how")                                   # leaving the page removes the tooltip
+    page.goto(server + "/?noprefetch#/how")                                   # leaving the page hides the tooltip
     page.wait_for_selector(".prose")
-    assert page.locator(".sb-tip").count() == 0
+    assert not page.locator(".sb-tip").is_visible()
 
 
 @pytest.fixture
@@ -294,7 +301,7 @@ def test_card_words_trend_sheet_and_details(written, page, browser, server):
     ctx = browser.new_context(viewport={"width": 360, "height": 640}, is_mobile=True, has_touch=True)
     small = ctx.new_page()
     pin_clock(small)
-    small.goto(server + "/#/feed")
+    small.goto(server + "/?noprefetch#/feed")
     small.wait_for_selector(".card")
     c = small.locator(".reel .card").first
     assert c.locator(".words .trend").is_visible() and not c.locator(".words .pc").first.is_visible()
@@ -315,7 +322,7 @@ def test_ask_streams_steps_answer_chart_and_query(page, graded, server, monkeypa
              q2: [plan("SELECT * FROM read_csv_auto('x.csv')"), plan("SELECT COUNT(*) AS picks FROM picks")]},
             {q1: "Every strategy has too few finished games to tell much yet.", q2: "There is 1 pick."}).install(monkeypatch)
     page.set_viewport_size({"width": 360, "height": 640})
-    page.goto(server + "/#/ask")
+    page.goto(server + "/?noprefetch#/ask")
     page.wait_for_selector(".ask-examples .chip")
     assert page.locator('.tabbar a[data-tab="ask"]').get_attribute("aria-current") == "page"
     page.get_by_role("button", name=q1).click()
@@ -340,8 +347,8 @@ def test_ask_streams_steps_answer_chart_and_query(page, graded, server, monkeypa
     for a in page.locator(".tabbar a").all():                # six tabs fit a small phone without clipping
         assert a.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
 
-    page.goto(server + "/#/feed")                            # the answers stay while the app is open
-    page.goto(server + "/#/ask")
+    page.goto(server + "/?noprefetch#/feed")                            # the answers stay while the app is open
+    page.goto(server + "/?noprefetch#/ask")
     page.wait_for_selector(".ask-run")
     assert page.locator(".ask-run").count() == 2
 
@@ -382,7 +389,7 @@ def test_forecaster_in_card_details_and_on_the_scoreboard(forecasted, page, serv
              "results": {"evt-1": final(110, 104)}, "activity": None}
     monkeypatch.setattr(app_module.scoreboard, "load", lambda: bench)
     app_module.feed.clear_cache()                               # the details sheet cached "no baselines yet"
-    page.goto(server + "/#/scoreboard")
+    page.goto(server + "/?noprefetch#/scoreboard")
     page.wait_for_selector(".sb")
     sb = page.locator(".sb").inner_text()
     assert "Forecaster vs the market" in sb and "Forecasts logged" in sb and "Who wins: Brier" in sb
@@ -415,7 +422,7 @@ def test_prizepicks_tab_pairs_builder_and_mock_entry(browser, server, pickem_mar
     p.on("pageerror", lambda e: errors.append(str(e)))
     p.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
     # PrizePicks is no longer in the feed
-    p.goto(server + "/#/feed")
+    p.goto(server + "/?noprefetch#/feed")
     p.wait_for_selector(".reel .slide")
     assert p.locator(".card.entry").count() == 0
     p.locator(".tabbar a[data-tab=pickem]").click()
@@ -447,9 +454,9 @@ def test_prizepicks_tab_pairs_builder_and_mock_entry(browser, server, pickem_mar
     p.locator(".sheet [data-place]").click()
     p.wait_for_selector("#toast:not([hidden])")
     assert "Mock entry placed" in p.locator("#toast").inner_text()
-    p.goto(server + "/#/bets?tab=open")
-    p.wait_for_selector(".item")
-    assert "PrizePicks 2-pick" in p.locator(".item").first.inner_text()
+    p.goto(server + "/?noprefetch#/bets?tab=open")
+    p.wait_for_selector("[data-view=bets] .item")
+    assert "PrizePicks 2-pick" in p.locator("[data-view=bets] .item").first.inner_text()
     ctx.close()
     assert not errors, errors
 
@@ -496,8 +503,8 @@ def test_flip_card_back_and_bring_back_passed_cards(page, market):
     assert cards(page).count() == 3
 
 
-def test_my_bets_lists_remove_and_clear(page, market, server):
-    # save two cards and mock-bet a third
+def test_my_bets_lists_details_and_clear_all(page, market, server):
+    # save two cards and mock-bet the third
     cards(page).first.get_by_role("button", name="Save").click()
     page.wait_for_function("document.querySelectorAll('.reel .card').length === 2")
     cards(page).first.get_by_role("button", name="Save").click()
@@ -506,34 +513,106 @@ def test_my_bets_lists_remove_and_clear(page, market, server):
     page.locator(".sheet input").fill("25")
     page.locator(".sheet").get_by_role("button", name="Place mock bet").click()
     page.wait_for_selector(".sheet", state="detached")
+    page.wait_for_function("document.querySelectorAll('.reel .card').length === 0")     # the bet card left the feed
     page.locator(".tabbar a[data-tab=bets]").click()
     page.wait_for_selector(".seg.three")
     assert page.locator(".tabbar a").count() == 6
     tabs = page.get_by_role("tab")
     assert [t.inner_text().split()[0] for t in tabs.all()] == ["Saved", "Open", "Settled"]
     assert page.locator("[data-list=saved] .count").inner_text() == "2" and page.locator("[data-list=open] .count").inner_text() == "1"
-    # remove one saved card
-    page.locator(".item").first.get_by_role("button", name="Remove").click()
-    page.wait_for_function("document.querySelectorAll('.item').length === 1")
-    # clear the rest, after a confirm
-    page.get_by_role("button", name="Clear saved").click()
+    assert page.get_by_role("button", name="Remove").count() == 0                  # whole lists only
+    # tapping an upcoming saved card opens the back of the card as a popup
+    page.locator(".item.tap").first.locator(".sub").first.click()
+    pop = page.locator(".sheet .cardpop")
+    pop.locator(".back-body").wait_for()
+    assert "The price" in pop.inner_text() and "Prices at your books" in pop.inner_text()
+    pop.get_by_role("button", name="What is expected value?").click()             # an explanation opens on top of it
+    page.wait_for_function("document.querySelectorAll('.sheet').length === 2")
+    page.locator(".sheet").last.get_by_role("button", name="Got it").click()
+    page.wait_for_function("document.querySelectorAll('.sheet').length === 1")
+    assert page.evaluate("document.querySelector('.sheet').scrollWidth <= document.querySelector('.sheet').clientWidth + 1")
+    pop.get_by_role("button", name="Close").click()
+    page.wait_for_selector(".sheet", state="detached")
+    # clear all, after a confirm
+    page.get_by_role("button", name="Clear all").click()
     assert "still count as saves" in page.locator(".sheet").inner_text()
     page.locator(".sheet").get_by_role("button", name="Clear all").click()
-    page.wait_for_selector(".empty")
-    assert "Nothing saved yet" in page.locator(".page").inner_text()
-    # the open bet can be cancelled before its game
+    page.wait_for_selector("[data-view=bets] .empty")
+    assert "Nothing saved yet" in page.locator("[data-view=bets]").inner_text()
+    # the open list clears too, which cancels a bet whose game hasn't started
     page.get_by_role("tab", name="Open").click()
     assert "#/bets?tab=open" in page.url
-    page.get_by_role("button", name="Cancel bet").click()
-    page.wait_for_selector(".empty")
+    page.get_by_role("button", name="Clear all").click()
+    page.locator(".sheet").get_by_role("button", name="Clear all").click()
+    page.wait_for_selector("[data-view=bets] .empty")
     assert page.request.get(server + "/api/mock-bets").json()["bets"] == []
     page.get_by_role("tab", name="Settled").click()
-    assert "Nothing settled yet" in page.locator(".page").inner_text()
+    assert "Nothing settled yet" in page.locator("[data-view=bets]").inner_text()
     # a "?" explains a term
     page.get_by_role("tab", name="Open").click()
     page.get_by_role("button", name="What is a mock bet?").click()
     assert "play-money" in page.locator(".sheet").inner_text().lower()
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
+
+
+def test_tabs_keep_their_place(browser, market, server, monkeypatch):
+    """Leaving a tab and coming back shows it as it was, with no loading screen, and the feed card on screen stays.
+    The other tabs' data loads in the background, so a first visit shows no loading screen either."""
+    from advantagelab import logicwatch, pickem, propsfix, scoreboard
+    monkeypatch.setattr(app_module.feed, "ledger_entries", lambda: [])
+    for mod in (scoreboard, logicwatch, pickem, propsfix):
+        monkeypatch.setattr(mod, "load", lambda: None)
+    monkeypatch.setattr(app_module, "_state", lambda: {})
+    app_module.feed.clear_cache()
+    ctx = browser.new_context(**PHONE)
+    page = ctx.new_page()
+    pin_clock(page)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" and not _clock_noise(m.text) else None)
+    done = []
+    page.on("requestfinished", lambda r: done.append(r.url))
+    page.goto(server + "/#/feed")
+    page.wait_for_selector(".card")
+    reel = page.locator(".reel")
+    reel.focus()
+    page.keyboard.press("ArrowDown")
+    page.wait_for_function("(r => r.scrollTop > 100 && Math.abs(r.scrollTop - r.clientHeight) < 2)(document.querySelector('.reel'))")
+    top = reel.evaluate("r => r.scrollTop")
+    page.locator(".tabbar a[data-tab=how]").click()
+    page.wait_for_selector("[data-view=how] h1")
+    page.mouse.wheel(0, 600)
+    page.wait_for_function("window.scrollY > 100")
+    how_y = page.evaluate("window.scrollY")
+    page.locator(".tabbar a[data-tab=feed]").click()
+    page.wait_for_selector("[data-view=feed]:not([hidden])", timeout=1000)
+    assert "Loading" not in page.locator("[data-view=feed]").inner_text()
+    assert abs(reel.evaluate("r => r.scrollTop") - top) < 2
+    page.locator(".tabbar a[data-tab=how]").click()
+    page.wait_for_function(f"Math.abs(window.scrollY - {how_y}) < 2")
+    # only one page is ever on screen, and the feed's keys don't act while it's hidden
+    assert page.locator(".tab-page:not([hidden])").count() == 1
+    n = page.locator(".reel .card").count()
+    page.keyboard.press("ArrowLeft")
+    page.locator(".tabbar a[data-tab=feed]").click()
+    page.wait_for_selector("[data-view=feed]:not([hidden])", timeout=1000)
+    assert page.locator(".reel .card").count() == n
+    # the background prefetch already has the Scoreboard's data
+    for _ in range(100):
+        if any("/api/scoreboard" in u for u in done):
+            break
+        page.wait_for_timeout(100)
+    sb_calls = sum("/api/scoreboard" in u for u in done)
+    page.locator(".tabbar a[data-tab=scoreboard]").click()
+    page.wait_for_selector("[data-view=scoreboard] h1", timeout=1500)
+    assert sb_calls == 1 and sum("/api/scoreboard" in u for u in done) == 1        # it used the prefetched copy
+    ctx.close()
+    assert not errors, errors
+
+
+def test_gzip_on_json_but_not_the_ask_stream(server, page):
+    r = page.request.get(server + "/api/feed", headers={"Accept-Encoding": "gzip"})
+    assert r.headers.get("content-encoding") == "gzip"
 
 
 def test_question_marks_are_small_and_explain_terms(page, market):

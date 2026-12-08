@@ -9,7 +9,8 @@ const AMOUNTS = [10, 25, 50, 100];
 function toWin(stake, d) { return stake * (d - 1); }
 
 // q: a quote (bet_key, venue, venue_name, price_decimal, price_american, fair_prob, bet, teams, commence_time,
-// age_minutes). opts: { books: [{venue, venue_name, price_american}], other: {bet_key, bet}, pickSeq }
+// age_minutes). opts: { books: [{venue, venue_name, price_american}], other: {bet_key, bet}, pickSeq, cardId }
+// cardId: the feed card the bet came from. That card leaves the feed and Saved once it has a mock bet.
 export function openMockBet(q, opts = {}) {
   let quote = q;
   let side = "this";
@@ -111,11 +112,11 @@ export function openMockBet(q, opts = {}) {
       try {
         const bet = await api.placeMockBet({
           bet_key: quote.bet_key, venue: quote.venue, stake: s, price_decimal: quote.price_decimal,
-          pick_seq: side === "this" && opts.pickSeq != null ? opts.pickSeq : null,
+          pick_seq: side === "this" && opts.pickSeq != null ? opts.pickSeq : null, card_id: opts.cardId || null,
         });
         closeSheet();
         toast(`Mock bet placed: ${money(bet.stake)} on ${bet.bet}`, { label: "See it", run: () => { location.hash = "#/bets?tab=open"; } });
-        window.dispatchEvent(new CustomEvent("mockbet:placed"));
+        window.dispatchEvent(new CustomEvent("mockbet:placed", { detail: { cardId: opts.cardId || null, betKey: bet.bet_key } }));
         if (opts.onPlaced) opts.onPlaced(bet);
       } catch (err) {
         place.textContent = "Place mock bet";
@@ -141,7 +142,7 @@ export function openMockBet(q, opts = {}) {
 
 // A mock PrizePicks 2-pick entry. The payout is fixed (3x if both hit), so there's no price to change: the
 // server only checks that both picks are still at the same line, and says which one moved if not.
-// e: an entry card or Saved item ({legs, payout, hit_prob, ev_per_100, bet}). opts: { pickSeq, onPlaced }
+// e: an entry card or Saved item ({legs, payout, hit_prob, ev_per_100, bet}). opts: { pickSeq, cardId, onPlaced }
 export function openMockEntry(e, opts = {}) {
   const sheet = openSheet(`
     <div class="label">Mock entry <button class="q" type="button" data-explain="mock" aria-label="What is a mock bet?">?</button></div>
@@ -193,10 +194,10 @@ export function openMockEntry(e, opts = {}) {
       place.textContent = "Placing…";
       try {
         const bet = await api.placeMockEntry({ leg_keys: e.legs.map((l) => l.bet_key), stake: parseStake(),
-          pick_seq: opts.pickSeq != null ? opts.pickSeq : null });
+          pick_seq: opts.pickSeq != null ? opts.pickSeq : null, card_id: opts.cardId || null });
         closeSheet();
         toast(`Mock entry placed: ${money(bet.stake)} on a 2-pick`, { label: "See it", run: () => { location.hash = "#/bets?tab=open"; } });
-        window.dispatchEvent(new CustomEvent("mockbet:placed"));
+        window.dispatchEvent(new CustomEvent("mockbet:placed", { detail: { cardId: opts.cardId || null, betKey: bet.bet_key } }));
         if (opts.onPlaced) opts.onPlaced(bet);
       } catch (err) {
         place.textContent = "Place mock entry";

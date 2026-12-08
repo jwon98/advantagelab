@@ -107,3 +107,47 @@ def test_api_remove_saved(client):
     # removed cards stay out of the feed until "Bring back passed cards"
     ids = {c["id"] for c in client.get("/api/feed", headers=HDR).json()["cards"]}
     assert not ids & {cards[0]["id"], cards[1]["id"]}
+
+
+# --- Dec 8: a card with a mock bet moves to My bets > Open; Saved opens a card's details -----------------------
+
+def _place(client, card, stake=10):
+    q = client.get("/api/quote", params={"bet_key": card["bet_key"], "venue": card["venue"]}, headers=HDR).json()
+    r = client.post("/api/mock-bets", json={"bet_key": card["bet_key"], "venue": card["venue"], "stake": stake,
+                                           "price_decimal": q["price_decimal"], "card_id": card["id"]}, headers=HDR)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_a_mock_bet_takes_its_card_out_of_the_feed_and_saved(client):
+    cards = client.get("/api/feed", headers=HDR).json()["cards"]
+    first, second = cards[0], cards[1]
+    client.post("/api/swipes", json={"card": second, "action": "save"}, headers=HDR)
+    bet = _place(client, first)
+    assert bet["card"]["card_id"] == first["id"]
+    ids = {c["id"] for c in client.get("/api/feed", headers=HDR).json()["cards"]}
+    assert first["id"] not in ids
+    # betting a saved card moves it from Saved to Open
+    _place(client, second)
+    assert client.get("/api/saved", headers=HDR).json()["items"] == []
+    assert len(client.get("/api/mock-bets", headers=HDR).json()["bets"]) == 2
+    # cancelled before the start: the card comes back
+    client.post("/api/mock-bets/remove", json={"status": "open"}, headers=HDR)
+    ids = {c["id"] for c in client.get("/api/feed", headers=HDR).json()["cards"]}
+    assert first["id"] in ids
+
+
+def test_card_details_for_a_saved_bet(client):
+    card = client.get("/api/feed", headers=HDR).json()["cards"][0]
+    client.post("/api/swipes", json={"card": card, "action": "save"}, headers=HDR)
+    d = client.get("/api/card", params={"id": card["id"], "bet_key": card["bet_key"]}, headers=HDR).json()
+    assert d["same_bet"] and d["card"]["id"] == card["id"] and d["card"]["books"]          # even though it was swiped
+    assert client.get("/api/card", params={"id": "nope", "bet_key": "nope"}, headers=HDR).status_code == 404
+
+
+def test_json_is_compressed():
+    c = TestClient(app_module.app)
+    r = c.get("/api/health", headers={"Accept-Encoding": "gzip"})
+    assert r.status_code == 200
+    big = c.get("/static/js/feed.js", headers={"Accept-Encoding": "gzip"})
+    assert big.headers.get("content-encoding") == "gzip"

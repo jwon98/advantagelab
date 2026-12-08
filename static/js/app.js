@@ -1,5 +1,14 @@
-// Hash router. Each page module exports render(view) and may return a cleanup function.
-import { closeSheet } from "./sheet.js";
+// Hash router that keeps each tab alive. A tab is built once, then hidden and shown again as the user moves around,
+// so it comes back exactly where they left it (scroll position, open sections, filters, the feed card on screen).
+// Each page module exports render(view, ctx) and may return a cleanup function. ctx gives it:
+//   actions        its own slot in the top bar
+//   isCurrent()    false once the page has been thrown away (a reload), so late results are dropped
+//   isActive()     true while the page is the one on screen (for global key handlers)
+//   onShow(fn)     called each time the user comes back to the tab, to refresh its data quietly
+//   onHide(fn)     called when the user leaves the tab
+//   reload()       rebuild the page from scratch (after the user changes the feed's settings)
+import { prefetch } from "./api.js";
+import { closeAllSheets } from "./sheet.js";
 
 const PAGES = {
   feed: () => import("./feed.js"),
@@ -12,40 +21,120 @@ const PAGES = {
 
 const view = document.getElementById("view");
 const actions = document.getElementById("topbar-actions");
-let cleanup = null;
-let token = 0;
+const pages = new Map();      // name → { el, bar, cleanup, show[], hide[], scrollY, alive }
+let active = null;
+
+const LOADING = `<div class="page"><p class="muted">Loading…</p><p class="small muted" data-slow hidden>Still loading. The first visit after a quiet spell takes up to half a minute while the server starts.</p></div>`;
+
+function setVisible(name, on) {
+  const p = pages.get(name);
+  if (!p) return;
+  p.el.hidden = !on;
+  p.bar.hidden = !on;
+}
+
+async function build(name) {
+  const el = document.createElement("div");
+  el.className = "tab-page";
+  el.dataset.view = name;
+  el.innerHTML = LOADING;
+  const bar = document.createElement("div");
+  bar.className = "tab-actions";
+  view.appendChild(el);
+  actions.appendChild(bar);
+  const p = { el, bar, cleanup: null, show: [], hide: [], scrollY: 0, alive: true };
+  pages.set(name, p);
+  const slow = setTimeout(() => { const s = el.querySelector("[data-slow]"); if (s) s.hidden = false; }, 4000);
+  const ctx = {
+    actions: bar,
+    isCurrent: () => p.alive,
+    isActive: () => p.alive && active === name,
+    onShow: (fn) => p.show.push(fn),
+    onHide: (fn) => p.hide.push(fn),
+    reload: () => rebuild(name),
+  };
+  try {
+    const mod = await PAGES[name]();
+    const done = await mod.render(el, ctx);
+    if (!p.alive) { if (typeof done === "function") done(); return; }
+    p.cleanup = typeof done === "function" ? done : null;
+  } catch (err) {
+    if (!p.alive) return;
+    el.innerHTML = `<div class="empty"><h2>Something went wrong</h2><p>${String(err.message || err)
+      .replace(/[<>&]/g, "")}</p><button class="btn" type="button" data-retry>Try again</button></div>`;
+    el.querySelector("[data-retry]").addEventListener("click", () => rebuild(name));
+    p.failed = true;
+  } finally {
+    clearTimeout(slow);
+  }
+}
+
+function destroy(name) {
+  const p = pages.get(name);
+  if (!p) return;
+  p.alive = false;
+  if (p.cleanup) { try { p.cleanup(); } catch { /* ignore */ } }
+  p.el.remove();
+  p.bar.remove();
+  pages.delete(name);
+}
+
+async function rebuild(name) {
+  destroy(name);
+  await build(name);
+  setVisible(name, active === name);
+}
 
 async function route() {
   let name = (location.hash.replace(/^#\/?/, "").split("?")[0] || "feed");
-  if (name === "saved") {                    // Saved is now a list inside My bets
+  if (name === "saved") {                    // Saved is a list inside My bets
     history.replaceState(null, "", "#/bets?tab=saved");
     name = "bets";
   }
   const page = PAGES[name] ? name : "feed";
-  const mine = ++token;
-  closeSheet();
-  if (cleanup) { try { cleanup(); } catch { /* ignore */ } cleanup = null; }
-  actions.innerHTML = "";
+  closeAllSheets();
+  if (active === page) return;
+  const prev = active ? pages.get(active) : null;
+  if (prev) {
+    prev.scrollY = window.scrollY;
+    for (const fn of prev.hide) { try { fn(); } catch { /* ignore */ } }
+  }
+  if (active) setVisible(active, false);
+  active = page;
   document.body.dataset.page = page;
   for (const a of document.querySelectorAll(".tabbar a")) {
     if (a.dataset.tab === page) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
-  view.innerHTML = `<div class="page"><p class="muted">Loading…</p><p class="small muted" data-slow hidden>Still loading. The first visit after a quiet spell takes up to half a minute while the server starts.</p></div>`;
-  const slow = setTimeout(() => { const el = view.querySelector("[data-slow]"); if (el) el.hidden = false; }, 4000);
-  try {
-    const mod = await PAGES[page]();
-    if (mine !== token) return;
-    const done = await mod.render(view, { actions, isCurrent: () => mine === token });
-    if (mine !== token) { if (typeof done === "function") done(); return; }
-    cleanup = typeof done === "function" ? done : null;
-  } catch (err) {
-    if (mine !== token) return;
-    view.innerHTML = `<div class="empty"><h2>Something went wrong</h2><p>${String(err.message || err)
-      .replace(/[<>&]/g, "")}</p><button class="btn" type="button" id="retry">Try again</button></div>`;
-    view.querySelector("#retry").addEventListener("click", route);
-  } finally {
-    clearTimeout(slow);
+  const p = pages.get(page);
+  if (p && !p.failed) {
+    setVisible(page, true);
+    window.scrollTo(0, p.scrollY);
+    for (const fn of p.show) { try { fn(); } catch { /* ignore */ } }
+    return;
   }
+  if (p) destroy(page);                       // it failed last time: try again
+  window.scrollTo(0, 0);
+  const building = build(page);
+  setVisible(page, true);
+  await building;
+  warmUp();
+}
+
+// After the first page is up, load the other tabs' code and data in the background, so a first visit is instant.
+// Skipped in data-saver mode, or with ?noprefetch in the address (the browser tests use it).
+const SAVE_DATA = new URLSearchParams(location.search).has("noprefetch") || Boolean(navigator.connection && navigator.connection.saveData);
+let warmed = false;
+function warmUp() {
+  if (warmed) return;
+  warmed = true;
+  const go = () => {
+    for (const load of Object.values(PAGES)) load().catch(() => {});
+    if (!SAVE_DATA) prefetch();
+  };
+  let started = false;
+  const once = () => { if (!started) { started = true; go(); } };
+  if ("requestIdleCallback" in window) requestIdleCallback(once, { timeout: 2500 });
+  setTimeout(once, 2500);                    // a backstop where idle callbacks don't run
 }
 
 window.addEventListener("hashchange", route);

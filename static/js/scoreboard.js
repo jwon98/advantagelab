@@ -149,6 +149,31 @@ function pickItem(p) {
     ${graded}</div>`;
 }
 
+// Picks grouped by the day of their game (newest first), each day folded so the list stays short as days pass.
+const dayKey = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+function picksByDay(picks) {
+  if (!picks.length) return `<p class="small muted">None yet.</p>`;
+  const days = new Map();
+  for (const p of picks) {
+    const k = dayKey(p.commence_time);
+    if (!days.has(k)) days.set(k, []);
+    days.get(k).push(p);
+  }
+  return [...days.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([k, ps]) => {
+    const label = new Date(`${k}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+    const graded = ps.filter((p) => p.status === "graded" && p.result !== "void");
+    const w = graded.filter((p) => p.result === "win").length, l = graded.filter((p) => p.result === "loss").length;
+    const pu = graded.length - w - l;
+    const waiting = ps.filter((p) => p.status === "open").length;
+    const ret = graded.length ? graded.reduce((s, p) => s + (p.return_per_100 || 0), 0) / graded.length : null;
+    const bits = [`${ps.length} pick${ps.length === 1 ? "" : "s"}`];
+    if (graded.length) bits.push(`${w}–${l}${pu ? `–${pu}` : ""}`, `${per100(ret)} per $100`);
+    if (waiting) bits.push(`${waiting} waiting`);
+    return `<details class="day"><summary><span class="day-name">${esc(label)}</span><span class="day-sum">${bits.join(" · ")}</span></summary>
+      <div class="day-list">${ps.sort((a, b) => b.seq - a.seq).map(pickItem).join("")}</div></details>`;
+  }).join("");
+}
+
 const LOGIC_SPORTS = { basketball_nba: "NBA", americanfootball_nfl: "NFL", icehockey_nhl: "NHL",
   americanfootball_ncaaf: "College football", basketball_ncaab: "College basketball" };
 const cents = (v) => `${(100 * v).toFixed(v < 0.1 ? 2 : 1).replace(/\.?0+$/, "")}¢`;
@@ -311,10 +336,11 @@ function youSection(you) {
     </div>`;
 }
 
-export async function render(view, { isCurrent }) {
-  const data = await api.scoreboard();
+export async function render(view, { isCurrent, onShow, onHide }) {
+  let data = await api.scoreboard();
   if (!isCurrent()) return;
   let sport = "all";
+  let fetchedAt = Date.now();
 
   const draw = () => {
     const s = data.by_sport[sport];
@@ -359,8 +385,9 @@ export async function render(view, { isCurrent }) {
 
       ${youSection(data.you)}
 
-      <h2 class="sb-h">Latest agent picks</h2>
-      ${data.picks.filter((p) => sport === "all" || p.sport === sport).map(pickItem).join("") || `<p class="small muted">None yet.</p>`}
+      <h2 class="sb-h">Agent picks by game day</h2>
+      <p class="small muted">Open a day to see each pick, its price and its ledger entry. Return is the average per $100 bet on that day's graded picks.</p>
+      ${picksByDay(data.picks.filter((p) => sport === "all" || p.sport === sport))}
     </div>`;
   };
   draw();
@@ -406,6 +433,22 @@ export async function render(view, { isCurrent }) {
   view.addEventListener("pointerleave", hide);
   view.addEventListener("focusout", hide);
   window.addEventListener("scroll", follow, { passive: true });
+  onHide(hide);
+  // coming back after a couple of minutes: fetch new grades quietly, keeping the filter, open days and scroll
+  onShow(async () => {
+    if (Date.now() - fetchedAt < 120000) return;
+    fetchedAt = Date.now();
+    try {
+      const fresh = await api.scoreboard();
+      if (!isCurrent()) return;
+      const open = [...view.querySelectorAll("details[open]")].map((d) => d.querySelector("summary")?.textContent);
+      const y = window.scrollY;
+      data = fresh;
+      draw();
+      for (const d of view.querySelectorAll("details")) if (open.includes(d.querySelector("summary")?.textContent)) d.open = true;
+      if (!view.hidden) window.scrollTo(0, y);
+    } catch { /* keep what's on screen */ }
+  });
   return () => {
     view.removeEventListener("click", onClick);
     view.removeEventListener("pointerover", show);

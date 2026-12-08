@@ -512,3 +512,32 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
 .tray-legs { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
 .tray-leg { display: flex; justify-content: space-between; gap: 8px; }
 .tray-sum { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 14px; }
+
+/* Card details popup (My bets > Saved): the back of a card inside a sheet */
+.sheet.wide { max-width: 560px; padding-bottom: 0; }
+.cardpop { display: flex; flex-direction: column; margin: 0 -4px; }
+.cardpop .back-head { padding: 0 4px 8px; }
+.cardpop .back-title .bt { white-space: normal; }
+.cardpop .back-body { overflow: visible; padding: 4px 4px 10px; }
+.cardpop .back-actions { position: sticky; bottom: 0; background: var(--card); padding: 10px 4px calc(14px + var(--safe-b)); margin: 0 -4px; display: flex; gap: 8px; }
+.cardpop .back-actions .btn { flex: 1; }
+.cardpop .notice { margin: 0 4px 8px; }
+.item.tap { cursor: pointer; }
+.item.tap:hover { border-color: #9db3e8; }
+.item.tap:focus-visible { outline: 2px solid var(--accent, #2457c5); outline-offset: 2px; }
+
+/* Scoreboard: agent picks folded by game day */
+details.day { border: 1px solid var(--rule-2); border-radius: 12px; background: var(--card); margin: 8px 0; }
+details.day > summary { list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+  gap: 4px 12px; padding: 10px 14px; min-height: 44px; }
+details.day > summary::-webkit-details-marker { display: none; }
+details.day > summary::after { content: "▾"; color: var(--muted, #627d98); margin-left: auto; transition: transform .15s; }
+details.day[open] > summary::after { transform: rotate(180deg); }
+.day-name { font-weight: 700; }
+.day-sum { font-size: 13.5px; color: var(--muted, #627d98); font-variant-numeric: tabular-nums; }
+.day-list { padding: 0 10px 6px; }
+.day-list .item { margin: 6px 0; }
+
+/* Tabs stay alive: only the one on screen is shown */
+.tab-page[hidden], .tab-actions[hidden] { display: none !important; }
+.tab-actions { display: contents; }

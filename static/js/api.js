@@ -15,27 +15,54 @@ async function call(method, url, body) {
   return data;
 }
 
+// Data prefetched in the background (app.js warms the other tabs once the first page is up). A page's first load
+// takes it if it's under a minute old. Anything the user changes clears it, so nothing stale is ever shown.
+const early = new Map();     // url → { at, promise }
+const PREFETCH = ["/api/saved", "/api/mock-bets", "/api/scoreboard", "/api/pickem", "/api/ask"];
+
+export function prefetch() {
+  for (const url of PREFETCH) {
+    if (early.has(url)) continue;
+    const promise = call("GET", url);
+    promise.catch(() => early.delete(url));
+    early.set(url, { at: Date.now(), promise });
+  }
+}
+
+function get(url) {
+  const e = early.get(url);
+  early.delete(url);
+  if (e && Date.now() - e.at < 60000) return e.promise;
+  return call("GET", url);
+}
+
+async function change(method, url, body) {
+  early.clear();
+  return call(method, url, body);
+}
+
 export const api = {
-  feed: () => call("GET", "/api/feed"),
-  settings: (values) => call("PUT", "/api/settings", values),
-  swipe: (card, action) => call("POST", "/api/swipes", { card, action }),
-  undo: (cardId) => call("DELETE", `/api/swipes/${encodeURIComponent(cardId)}`),
-  saved: () => call("GET", "/api/saved"),
+  feed: () => get("/api/feed"),
+  settings: (values) => change("PUT", "/api/settings", values),
+  swipe: (card, action) => change("POST", "/api/swipes", { card, action }),
+  undo: (cardId) => change("DELETE", `/api/swipes/${encodeURIComponent(cardId)}`),
+  saved: () => get("/api/saved"),
   quote: (betKey, venue) => call("GET", `/api/quote?bet_key=${encodeURIComponent(betKey)}` + (venue ? `&venue=${encodeURIComponent(venue)}` : "")),
-  placeMockBet: (body) => call("POST", "/api/mock-bets", body),
-  placeMockEntry: (body) => call("POST", "/api/mock-entries", body),
-  mockBets: () => call("GET", "/api/mock-bets"),
-  scoreboard: () => call("GET", "/api/scoreboard"),
-  cancelMockBet: (id) => call("POST", `/api/mock-bets/${encodeURIComponent(id)}/cancel`),
-  removeMockBets: (body) => call("POST", "/api/mock-bets/remove", body),
-  removeSaved: (body) => call("POST", "/api/saved/remove", body),
-  askInfo: () => call("GET", "/api/ask"),
+  placeMockBet: (body) => change("POST", "/api/mock-bets", body),
+  placeMockEntry: (body) => change("POST", "/api/mock-entries", body),
+  mockBets: () => get("/api/mock-bets"),
+  scoreboard: () => get("/api/scoreboard"),
+  cancelMockBet: (id) => change("POST", `/api/mock-bets/${encodeURIComponent(id)}/cancel`),
+  removeMockBets: (body) => change("POST", "/api/mock-bets/remove", body),
+  removeSaved: (body) => change("POST", "/api/saved/remove", body),
+  askInfo: () => get("/api/ask"),
   forecast: (eventId) => call("GET", `/api/forecasts/${encodeURIComponent(eventId)}`),
-  resetFeed: () => call("POST", "/api/feed/reset"),
+  resetFeed: () => change("POST", "/api/feed/reset"),
   cardInfo: (c) => call("GET", "/api/card-info?" + new URLSearchParams(Object.entries({
     event_id: c.event_id, market: c.market, side: c.side, point: c.point, player: c.player,
   }).filter(([, v]) => v != null && v !== "")).toString()),
-  pickem: () => call("GET", "/api/pickem"),
+  pickem: () => get("/api/pickem"),
+  card: (id, betKey) => call("GET", `/api/card?id=${encodeURIComponent(id || "")}&bet_key=${encodeURIComponent(betKey || "")}`),
 };
 
 // Ask streams one JSON object per line as each step finishes.

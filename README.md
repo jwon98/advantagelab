@@ -49,15 +49,18 @@ The app is built for a phone but works on a desktop. The first page load after a
    flip it again (or tap anywhere on the back). Tap **How we got this** under a trend to see its SQL and
    the result row. A small **?** next to a betting term (moneyline, spread, American odds, the books' cut,
    and more) explains it in plain words.
-6. Optional: tap **Mock bet**, pick an amount, and tap **Place mock bet**. It appears in **My bets**
-   under **Open**, and under **Settled** after the game.
+6. Optional: tap **Mock bet**, pick an amount, and tap **Place mock bet**. The card leaves the feed and
+   appears in **My bets** under **Open**, and under **Settled** after the game.
 7. Open the **My bets** tab. It opens on **Saved**.
    - You should see: your two saved cards, each with a countdown to the start, the price you saved,
      and "Best at your books now" with today's price and value. If the price moved, a note says so.
      After the game, the card shows the final score and what $100 would have made or lost.
-   - Each item has **Remove**, and each list can be cleared. Removing hides an item from the list but
-     keeps it on record: saves still count on the Scoreboard, and an open mock bet is cancelled only if
-     its game hasn't started.
+   - Tap a saved card (or **Details**) to open the back of the card as a popup, with the same details
+     as in the feed and a **Mock bet** button.
+   - Each list has **Clear all**, after a confirm. Clearing hides items from the list but keeps them on
+     record: saves still count on the Scoreboard, and an open mock bet is cancelled only if its game
+     hasn't started.
+   - Switch to another tab and back: each tab comes back where you left it, without reloading.
 
 Close the tab and open the app again: your books, saves and swipes are still there (they're stored per
 signed-in account). To see passed cards again, open **Feed settings** and tap **Bring back passed cards**
@@ -93,6 +96,8 @@ the pull 3 hours before each game. Before that the tab says when the next lines 
        how many PrizePicks picks were priced, the best one, and the 57.7% break-even. This section shows
        under **All** only.
      - **You**: your saves vs your passes, graded as $100 bets, and your mock bets.
+     - **Agent picks by game day**: one folded row per day with its picks, record and average return.
+       Tap a day to see each pick with its price and ledger entry.
 2. Tap **NBA** or **NFL** at the top to filter. Tap any **?** for a plain explanation.
 
 The sample is small (the forward test runs Dec 4 to 9), so expect wide ranges that cross zero. The page
@@ -262,7 +267,7 @@ advantagelab/ask.py         Ask tab: per-user read-only database, SQL writer, an
 static/                the web page: plain HTML, CSS and JavaScript modules, no build step
 static/js/feed.js      the swipe feed (scroll-snap reel, drag to save or pass, keys, undo, flip a card)
 static/js/pickem.js    the PrizePicks tab (lines, best pairs, build your own pair, mock entries)
-static/js/bets.js      My bets: Saved, Open and Settled lists, remove one or clear a list
+static/js/bets.js      My bets: Saved, Open and Settled lists, card details popup, clear a list
 static/js/ask.js       the Ask tab (streamed steps, answer, chart, "How we got this")
 evals/                 evals that use real Gemini and real data, their gold sets and saved results
 scripts/               collector loop for a laptop, collector job update

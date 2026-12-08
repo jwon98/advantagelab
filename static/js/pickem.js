@@ -63,14 +63,15 @@ function emptyHtml(data) {
     <a class="btn" href="#/scoreboard">See how past entries did</a></div>`;
 }
 
-export async function render(view, { isCurrent }) {
-  const data = await api.pickem();
+export async function render(view, { isCurrent, onShow }) {
+  let data = await api.pickem();
   if (!isCurrent()) return;
+  let fetchedAt = Date.now();
   const be = data.break_even, pay = data.payout;
   let sport = "all";
   let picked = [];            // up to two bet_keys in the builder
   let showAll = false;
-  const legsBy = new Map(data.legs.map((l) => [l.bet_key, l]));
+  let legsBy = new Map(data.legs.map((l) => [l.bet_key, l]));
 
   function filtered() {
     const legs = data.legs.filter((l) => sport === "all" || l.sport === sport);
@@ -184,5 +185,20 @@ export async function render(view, { isCurrent }) {
     }
   }
   view.addEventListener("click", onClick);
+  // coming back after a couple of minutes: new lines quietly, keeping the filter, the builder and the scroll
+  onShow(async () => {
+    if (Date.now() - fetchedAt < 120000) return;
+    fetchedAt = Date.now();
+    try {
+      const fresh = await api.pickem();
+      if (!isCurrent()) return;
+      const y = window.scrollY;
+      data = fresh;
+      legsBy = new Map(data.legs.map((l) => [l.bet_key, l]));
+      picked = picked.filter((k) => legsBy.has(k));
+      paint();
+      if (!view.hidden) window.scrollTo(0, y);
+    } catch { /* keep what's on screen */ }
+  });
   return () => view.removeEventListener("click", onClick);
 }

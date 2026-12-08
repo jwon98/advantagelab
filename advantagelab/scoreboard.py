@@ -393,7 +393,7 @@ def view(entries: list[dict], bench: dict | None, swipes: list[dict], bets: list
                            "games": len({r["event_id"] for r in rows if keep(r)}),
                            "props_fix": propsfix.view(mine, props_refit, summarize)}
     check = verify_entries(entries)
-    recent = sorted(items, key=lambda i: -i["seq"])[:30]
+    recent = sorted(items, key=lambda i: -i["seq"])      # every pick: the page groups them by game day
     return {
         "generated_at": iso(now),
         "sports": [{"key": "all", "name": "All sports"}] + [{"key": k, "name": v["label"]} for k, v in config.SPORTS.items()],

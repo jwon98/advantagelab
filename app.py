@@ -18,6 +18,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from pydantic import BaseModel, Field
@@ -35,6 +36,23 @@ STATIC = Path(__file__).resolve().parent / "static"
 tracing.setup("advantagelab-web")          # Ask questions become traces in Cloud Trace when TRACING=on
 app = FastAPI(title="Advantage Lab", description="Agents that hunt for betting edges and grade every pick. Paper trading only.")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+class CompressExceptStreams:
+    """Gzip responses (the Scoreboard is ~400 KB of JSON, ~10x smaller compressed), except Ask's live step stream,
+    which gzip would hold back until enough text piles up."""
+
+    def __init__(self, app):
+        self.app = app
+        self.gzip = GZipMiddleware(app, minimum_size=1000)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"] == "/api/ask" and scope["method"] == "POST":
+            return await self.app(scope, receive, send)
+        return await self.gzip(scope, receive, send)
+
+
+app.add_middleware(CompressExceptStreams)
 
 
 @app.middleware("http")
@@ -109,6 +127,8 @@ def get_feed(request: Request):
     swiped = users.hidden_cards(swipe_docs, reset_at)
     history = feed.cached("history", lambda: feed.load_history(now))
     cards = feed.build(book, feed.ledger_picks(), settings, now, swiped, history, feed.ledger_entries())
+    placed = _bets_placed(user)
+    cards = [c for c in cards if not _has_bet(c, placed)]       # a card with a mock bet lives in My bets
     feed.attach_writeups(cards, feed.cached("writeups", lambda: _writeups(now)))
     feed.attach_forecasts(cards, feed.ledger_entries())
     as_of = {}
@@ -119,6 +139,34 @@ def get_feed(request: Request):
             "passed": users.passes_since_reset(swipe_docs, reset_at, iso(now)),
             "sportsbook_prices_at": as_of, "book_options": _book_options(),
             "sport_options": [{"key": k, "name": v["label"]} for k, v in config.SPORTS.items()]}
+
+
+@app.get("/api/card")
+def get_card(request: Request, id: str = "", bet_key: str = ""):
+    """One feed card, with everything the back of a card shows, for a bet saved earlier (My bets > Saved). Built like
+    the feed at the user's books, but never hidden by a swipe or a filter."""
+    user = current_user(request)
+    now = now_utc()
+    settings = {**users.get_settings(user), "show_best": True, "sports": list(config.SPORTS),
+                "markets": list(users.MARKETS)}
+    history = feed.cached("history", lambda: feed.load_history(now))
+    cards = feed.build(quotes.current(now), feed.ledger_picks(), settings, now, set(), history, feed.ledger_entries())
+    card = next((c for c in cards if bet_key and c.get("bet_key") == bet_key), None)         or next((c for c in cards if id and c["id"] == id), None)
+    if card is None:
+        raise HTTPException(404, "This bet isn't offered at your books right now.")
+    feed.attach_writeups([card], feed.cached("writeups", lambda: _writeups(now)))
+    feed.attach_forecasts([card], feed.ledger_entries())
+    return {"card": card, "same_bet": card.get("bet_key") == bet_key}
+
+
+def _bets_placed(user: str) -> tuple[set, set]:
+    """The cards (by id) and bets (by key) this user has a mock bet on. Cancelled bets don't count."""
+    bets = [b for b in mockbets.list_for(user) if b["status"] != "cancelled"]
+    return {(b.get("card") or {}).get("card_id") for b in bets} - {None}, {b["bet_key"] for b in bets}
+
+
+def _has_bet(card: dict, placed: tuple[set, set]) -> bool:
+    return card["id"] in placed[0] or card.get("bet_key") in placed[1]
 
 
 def _writeups(now) -> dict:
@@ -212,7 +260,9 @@ def saved(request: Request):
     for sport in sorted(prop_sports):
         settlements.update(feed.cached(f"settled-{sport}",
                                        lambda sport=sport: referee.load_prop_settlements(sport, window, now)))
-    return {"items": feed.saved_status(sw, quotes.current(now), settings, now, results, settlements)}
+    items = feed.saved_status(sw, quotes.current(now), settings, now, results, settlements)
+    placed = _bets_placed(user)
+    return {"items": [it for it in items if not _has_bet(it["card"], placed)]}     # bet ones are under Open
 
 
 # --- scoreboard -------------------------------------------------------------------------------------------------
@@ -305,6 +355,12 @@ class MockBetRequest(BaseModel):
     stake: float
     price_decimal: float = Field(gt=1)        # the price the user saw when confirming
     pick_seq: int | None = None               # the agent pick behind the card, if any
+    card_id: str | None = Field(default=None, max_length=300)   # the card it came from: it leaves the feed and Saved
+
+
+def _card_ref(pick_seq, card_id) -> dict | None:
+    ref = {k: v for k, v in (("pick_seq", pick_seq), ("card_id", card_id)) if v is not None}
+    return ref or None
 
 
 @app.post("/api/mock-bets", status_code=201)
@@ -313,7 +369,7 @@ def place_mock_bet(body: MockBetRequest, request: Request):
     q = quotes.current(now).quote(body.bet_key, body.venue, now)
     try:
         return mockbets.place(current_user(request), q, body.stake, body.price_decimal, now,
-                              card={"pick_seq": body.pick_seq} if body.pick_seq is not None else None)
+                              card=_card_ref(body.pick_seq, body.card_id))
     except mockbets.PriceChanged as exc:
         return JSONResponse({"error": str(exc), "quote": exc.quote}, status_code=409)
     except mockbets.MockBetError as exc:
@@ -324,6 +380,7 @@ class MockEntryRequest(BaseModel):
     leg_keys: list[str] = Field(min_length=2, max_length=2)   # the two picks' bet keys, from an entry card
     stake: float
     pick_seq: int | None = None               # the agent entry behind the card, if any
+    card_id: str | None = Field(default=None, max_length=300)
 
 
 @app.post("/api/mock-entries", status_code=201)
@@ -335,7 +392,7 @@ def place_mock_entry(body: MockEntryRequest, request: Request):
              if r["book"] in config.DFS_BOOKS and r.get("player") and r.get("point") is not None}
     try:
         return mockbets.place_entry(current_user(request), body.leg_keys, body.stake, now, book.pickem_legs(now),
-                                    lines, card={"pick_seq": body.pick_seq} if body.pick_seq is not None else None)
+                                    lines, card=_card_ref(body.pick_seq, body.card_id))
     except mockbets.MockBetError as exc:
         raise HTTPException(400, str(exc)) from None
 

@@ -1,36 +1,42 @@
-// Bottom sheet (one at a time), toast, and the "?" explanations. Esc or a tap on the backdrop closes a sheet.
-let current = null;
+// Bottom sheets, toast, and the "?" explanations. Sheets stack: an explanation opened from inside a sheet sits on
+// top of it, and closing it goes back to the sheet below. Esc or a tap on the backdrop closes the top sheet.
+const stack = [];
 
-export function openSheet(html, { label = "Dialog", onClose } = {}) {
-  closeSheet();
+function onKey(e) { if (e.key === "Escape" && stack.length) { e.stopPropagation(); closeSheet(); } }
+
+export function openSheet(html, { label = "Dialog", onClose, stacked = false, wide = false } = {}) {
+  if (!stacked) closeAllSheets();
   const root = document.getElementById("sheet-root");
   const back = document.createElement("div");
   back.className = "sheet-backdrop";
-  back.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${label}"><div class="grab" aria-hidden="true"></div>${html}</div>`;
+  back.innerHTML = `<div class="sheet${wide ? " wide" : ""}" role="dialog" aria-modal="true" aria-label="${label}"><div class="grab" aria-hidden="true"></div>${html}</div>`;
   const opener = document.activeElement;
   const sheet = back.firstElementChild;
   sheet.tabIndex = -1;
   back.addEventListener("click", (e) => { if (e.target === back) closeSheet(); });
-  const onKey = (e) => { if (e.key === "Escape") closeSheet(); };
-  document.addEventListener("keydown", onKey);
+  if (!stack.length) document.addEventListener("keydown", onKey, true);
   root.appendChild(back);
-  current = { back, onClose, opener, onKey };
+  stack.push({ back, onClose, opener });
   const first = sheet.querySelector("input, button:not(.q), [href]");
   (first || sheet).focus({ preventScroll: true });
   return sheet;
 }
 
+// Close the top sheet.
 export function closeSheet() {
-  if (!current) return;
-  const { back, onClose, opener, onKey } = current;
-  current = null;
-  document.removeEventListener("keydown", onKey);
-  back.remove();
-  if (opener && opener.focus && document.contains(opener)) opener.focus({ preventScroll: true });
-  if (onClose) onClose();
+  const top = stack.pop();
+  if (!top) return;
+  if (!stack.length) document.removeEventListener("keydown", onKey, true);
+  top.back.remove();
+  if (top.opener && top.opener.focus && document.contains(top.opener)) top.opener.focus({ preventScroll: true });
+  if (top.onClose) top.onClose();
 }
 
-export const sheetOpen = () => current !== null;
+export function closeAllSheets() {
+  while (stack.length) closeSheet();
+}
+
+export const sheetOpen = () => stack.length > 0;
 
 let toastTimer = null;
 export function toast(message, action) {
@@ -94,6 +100,6 @@ const GLOSSARY = {
 export function explain(key) {
   const [title, text] = GLOSSARY[key] || ["", ""];
   const sheet = openSheet(`<h2>${title}</h2><p class="prose">${text}</p><div class="actions"><button class="btn" type="button" data-close>Got it</button></div>`,
-    { label: title });
+    { label: title, stacked: true });
   sheet.querySelector("[data-close]").addEventListener("click", closeSheet);
 }

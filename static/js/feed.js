@@ -300,9 +300,10 @@ function howMadeHtml(c) {
     <p class="small">The fair chance removes each sportsbook's cut and averages the books, including Pinnacle and the offshore books. Kalshi is never in that average. Expected value compares that chance with the price. Every number on this card is computed by code from recorded prices and results, not by a language model. Only the agents' sentences are written by one, and code checks their numbers.</p>`);
 }
 
-function backHtml(c) {
+// popup: the same details in a sheet (My bets > Saved), with Mock bet and Close instead of the swipe buttons.
+function backHtml(c, popup = false) {
   const head = `<div class="back-head">
-      <button class="btn small" type="button" data-flip aria-label="Flip back to the front"><span aria-hidden="true">↺</span> Back</button>
+      ${popup ? "" : `<button class="btn small" type="button" data-flip aria-label="Flip back to the front"><span aria-hidden="true">↺</span> Back</button>`}
       <div class="back-title"><div class="meta">${esc(c.league)} · ${esc(MARKET_NAMES[c.market] || c.market)} ${marketQ(c.market)} · ${esc(startTime(c.commence_time))}</div>
         <div class="bt">${esc(c.bet)} <span class="muted">${esc(c.venue_name)} ${american(c.price_american)}</span></div></div>
     </div>`;
@@ -319,12 +320,41 @@ function backHtml(c) {
     howMadeHtml(c),
     `<p class="card-foot" style="margin:6px 0 2px">Paper bets only. 21+. Gambling problem? Call ${HELP}.</p>`,
   ].join("");
-  return `${head}<div class="back-body">${body}</div>
-    <div class="back-actions card-actions">
-      <button class="btn" type="button" data-act="pass" aria-label="Pass">Pass</button>
+  const acts = popup
+    ? `<button class="btn" type="button" data-close>Close</button><button class="btn primary" type="button" data-act="mock">Mock bet</button>`
+    : `<button class="btn" type="button" data-act="pass" aria-label="Pass">Pass</button>
       <button class="btn primary" type="button" data-act="mock">Mock bet</button>
-      <button class="btn" type="button" data-act="save" aria-label="Save">Save</button>
-    </div>`;
+      <button class="btn" type="button" data-act="save" aria-label="Save">Save</button>`;
+  return `${head}<div class="back-body">${body}</div><div class="back-actions card-actions">${acts}</div>`;
+}
+
+// The back of a card as a popup, for a saved bet: fetches the card as the feed would build it now.
+export async function openCardDetails(saved) {
+  const sheet = openSheet(`<div class="cardpop"><p class="muted small" style="padding:8px 4px">Loading this bet…</p></div>`,
+    { label: `Details: ${saved.bet}`, wide: true });
+  const box = sheet.querySelector(".cardpop");
+  let card;
+  try {
+    const r = await api.card(saved.id, saved.bet_key);
+    card = r.card;
+    if (!sheet.isConnected) return;
+    box.innerHTML = `${r.same_bet ? "" : `<p class="notice small">The side you saved isn't the best price at your books now. This is the same game and bet type.</p>`}${backHtml(card, true)}`;
+  } catch (err) {
+    if (!sheet.isConnected) return;
+    box.innerHTML = `<p class="small" style="padding:8px 4px">${esc(err.message)}</p><div class="actions"><button class="btn" type="button" data-close>Close</button></div>`;
+    sheet.querySelector("[data-close]").addEventListener("click", closeSheet);
+    return;
+  }
+  wireMoveChart(box);
+  loadInfo(box, card);
+  box.addEventListener("click", (e) => {
+    const t = e.target.closest("button");
+    if (!t) return;
+    if (t.dataset.explain) return explain(t.dataset.explain);
+    if ("close" in t.dataset) return closeSheet();
+    if (t.dataset.trend !== undefined) return openTrend(card, true);
+    if (t.dataset.act === "mock") openMockBet(card, { books: card.books, other: card.other_side, pickSeq: card.pick_seq, cardId: saved.id });
+  });
 }
 
 // --- the parts the back loads from /api/card-info ---------------------------------------------------------------
@@ -551,7 +581,7 @@ async function loadInfo(back, c) {
   }
 }
 
-function openTrend(card) {
+function openTrend(card, stacked = false) {
   const t = card.writeup && card.writeup.trend;
   if (!t) return;
   const cells = t.columns.map((col, i) => `<div class="row"><span class="num">${esc(col)}</span><b class="num">${esc(String(t.row[i]))}</b></div>`).join("");
@@ -562,7 +592,7 @@ function openTrend(card) {
     <pre class="sql">${esc(t.sql)}</pre>
     <p class="section-title">What it returned</p>${cells}
     <p class="tiny muted">The Trend agent (a language model) wrote this query and the sentence with blanks. Code checked that the query only reads the results table, ran it, filled the blanks from the result, ran it again to confirm the same answer, and required at least ${esc(String(t.min_n || 6))} games. The model never types a number into the sentence.</p>
-    <div class="actions"><button class="btn" type="button" data-close>Close</button></div>`, { label: "How we got this trend" });
+    <div class="actions"><button class="btn" type="button" data-close>Close</button></div>`, { label: "How we got this trend", stacked });
   sheet.querySelector("[data-close]").addEventListener("click", closeSheet);
 }
 
@@ -636,11 +666,11 @@ function openSettings(onSaved) {
 
 // --- the page -----------------------------------------------------------------------------------------------
 
-export async function render(view, { actions, isCurrent }) {
+export async function render(view, { actions, isCurrent, isActive, reload }) {
   const data = await api.feed();
   if (!isCurrent()) return;
   state = data;
-  const rerender = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
+  const rerender = () => reload();
   actions.innerHTML = `<button class="icon-btn" type="button" id="open-settings" aria-label="Feed settings: books, sports, bet types, passed cards">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>`;
   actions.querySelector("#open-settings").addEventListener("click", () => openSettings(rerender));
@@ -818,14 +848,14 @@ export async function render(view, { actions, isCurrent }) {
     } else if (t.dataset.trend !== undefined) {
       openTrend(card);
     } else if (t.dataset.act === "mock") {
-      openMockBet(card, { books: card.books, other: card.other_side, pickSeq: card.pick_seq });
+      openMockBet(card, { books: card.books, other: card.other_side, pickSeq: card.pick_seq, cardId: card.id });
     } else if (t.dataset.act) {
       act(card, t.dataset.act, el);
     }
   });
 
   function onKey(e) {
-    if (sheetOpen() || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!isActive() || sheetOpen() || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.target.closest && e.target.closest("input, textarea, select, .mhit")) return;
     const i = currentIndex();
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -853,6 +883,17 @@ export async function render(view, { actions, isCurrent }) {
   }
   document.addEventListener("keydown", onKey);
 
+  // A mock bet moves its card to My bets > Open, so it leaves the feed (no undo: cancel it there instead).
+  function onPlaced(e) {
+    const d = (e && e.detail) || {};
+    const card = cards.find((c) => c.id === d.cardId || (d.betKey && c.bet_key === d.betKey));
+    if (!card) return;
+    const el = elFor(card);
+    if (el) el.closest(".slide").remove();
+    cards.splice(cards.indexOf(card), 1);
+  }
+  window.addEventListener("mockbet:placed", onPlaced);
+
   const timer = setInterval(() => {
     for (const el of reel.querySelectorAll("[data-countdown]")) el.textContent = countdown(el.dataset.countdown);
   }, 30000);
@@ -860,6 +901,7 @@ export async function render(view, { actions, isCurrent }) {
   reel.focus({ preventScroll: true });
   return () => {
     document.removeEventListener("keydown", onKey);
+    window.removeEventListener("mockbet:placed", onPlaced);
     clearInterval(timer);
   };
 }
