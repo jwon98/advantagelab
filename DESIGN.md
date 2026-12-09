@@ -56,20 +56,20 @@ questions with read-only SQL, and loads no one else's bets.
 
 ## 3. Evaluation
 
-The real test is live. Every pick is graded after its game, next to baselines. As of Dec 8:
+The real test is live. Every pick is graded after its game, next to baselines. As of Dec 9:
 
-- 124 graded picks went 68–56, −$7.57 per $100 (95% range −$24.85 to +$9.71). They beat the closing line by
+- 130 graded picks went 71–59, −$8.78 per $100 (95% range −$25.47 to +$7.91). They beat the closing line by
   1.9 points on average.
-- Market Scout: 27–9, −$0.82 per $100, 86% beat the close. The best signal so far.
-- Forecaster: 14–27, −$33.87 per $100. Its Brier score was 0.229 vs the market's 0.224. About a tie, as
-  Prophet Arena found.
-- Baselines: a random side lost $2.33 per $100, always the favorite lost $15.29.
-- The fair chance is calibrated: Brier 0.237 vs 0.25 for a coin flip.
+- Market Scout: 30–9, +$1.74 per $100, 87% beat the close. The best signal so far.
+- Forecaster: 14–30, −$38.38 per $100. Brier 0.224 vs the market's 0.216 on 28 games. Close, but the
+  market wins, as Prophet Arena found near game time.
+- Baselines: a random side lost $3.01 per $100, always the favorite $11.70.
+- The fair chance is calibrated: Brier 0.234 vs 0.25 for a coin flip.
 
 Six days can't prove a profit. CLV is the early signal.
 
 Offline (details in `evals/README.md`):
-- 367 tests with a fake model, including hand-computed gold cases for the odds math.
+- 399 tests with a fake model, including hand-computed gold cases for the odds math.
 - Ask: 29 gold questions, 3 runs each on real Gemini. pass@1, pass@3 and pass^3 all 1.00.
 - Cards: on 23 live cards, 1 point was dropped for an unsupported number. Nothing shown had one.
 - Trends: a judge model, calibrated on 12 labeled examples, rated 10 of 11 faithful.
@@ -77,18 +77,17 @@ Offline (details in `evals/README.md`):
 Hill-climbing took six rounds (`evals/hillclimb.md`). Two examples:
 - Ask's number check threw out 16 of 60 good answers. I fixed the check and the prompt. Now 0 of 60.
 - The props model missed the books' own prices by 9.3 points for low-count players. Square-root width
-  scaling cut that to 1.5. The 41 picks made before the fix stay in the ledger.
+  scaling cut that to 1.5. Earlier picks stay in the ledger.
 
 ## 4. Token cost
 
 Scouts, risk and grading are code, so they cost nothing. Gemini 3.8 Flash is $0.75 per million input tokens
 and $3.75 per million output. Logged costs:
-- A card: about $0.005.
-- Trends: about $0.012 per game.
-- Forecaster: about $0.011 per game.
+- A card, trend included: about $0.007 (1,003 cost $6.63).
+- Forecaster: about $0.013 per game.
 - An Ask question: about $0.0025.
 
-An NBA night costs about $0.45. Odds credits are the tighter budget.
+The whole week cost about $7. Odds credits are the tighter budget.
 
 ## 5. Metrics
 
@@ -100,11 +99,11 @@ An NBA night costs about $0.45. Odds credits are the tighter budget.
 
 ## 6. Risks
 
-- **Would any edge survive the fees?** Mostly no. Of 6,852 candidates, 249 passed. The top rejection was an
+- **Would any edge survive the fees?** Mostly no. Of 7,260 candidates, 256 passed. The top rejection was an
   edge too big to be real.
-- **Can an LLM beat the market?** No. It tied at best, and its picks lost money.
-- **Arbitrage.** 4.9 million pair checks found 4 real arbs, all in college games, worth about $1.50 total.
-- **PrizePicks.** 9,996 lines priced, 0 entries. Their lines follow the books.
+- **Can an LLM beat the market?** No. It came close, and its picks lost money.
+- **Arbitrage.** 6.4 million pair checks found 10 real arbs, all in college games, worth about $1.50 total.
+- **PrizePicks.** 12,459 lines priced, 0 entries. Their lines follow the books.
 - **My own bugs.** The props bug logged 41 picks before the fix. They stay, shown apart on the Scoreboard.
 - **Cloud Run.** My laptop slept through six hours of data, so the collector moved to a scheduled Job.
 
