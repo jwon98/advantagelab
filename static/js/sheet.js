@@ -94,6 +94,7 @@ const GLOSSARY = {
   flex: ["Flex", "A PrizePicks entry that pays less when everything hits but still pays something if one pick misses. We price a 2-pick Flex at 2x for both and 0.5x for one, for comparison. Payouts vary by state and promotion."],
   coinflip: ["Two coin flips", "Two 50/50 picks both hit 25% of the time. At 3x, that returns $75 of every $100: a $25 loss. It's the baseline every pair here is measured against."],
   sources: ["Where the news comes from", "The Forecaster runs a Google search before it forecasts a game and writes down what it found. These are the pages that search used. Code doesn't check the news, so treat it as a lead and check the team's own injury report."],
+  goblins: ["Goblins and demons", "PrizePicks also offers lines away from its standard one, and you can only pick \"More\" on them. A goblin (green) is an easier, lower line and pays less. A demon (red) is a harder, higher line and pays more. PrizePicks sets the payout pick by pick in its app, and no data feed has it. So we give each line's chance from the sportsbooks' own lines, and for a pair, the payout it needs to break even: 1 divided by the chance both hit. If the app pays less than that, the pair loses on average."],
   mock: ["Mock bet", "A play-money bet. Nothing is placed anywhere and no money moves. We record the price you confirmed and grade it after the game, so you can see how it would have turned out."],
 };
 

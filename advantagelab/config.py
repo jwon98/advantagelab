@@ -142,6 +142,12 @@ PROP_MARKETS = {
     "basketball_nba": _list("PROP_MARKETS_NBA", "player_points,player_rebounds,player_assists"),
     "americanfootball_nfl": _list("PROP_MARKETS_NFL", "player_rush_yds,player_reception_yds"),
 }
+# PrizePicks goblins and demons: the alternate markets, bought with the morning and 3-hour prop pulls (not the closing
+# one). 1 credit per market per game. They also bring every sportsbook's alternate ladder, which prices them.
+PROPS_ALT = _env("PROPS_ALT", "on").lower()
+PROP_ALT_MARKETS = {
+    "basketball_nba": _list("PROP_ALT_MARKETS_NBA", "player_points_alternate,player_rebounds_alternate,player_assists_alternate"),
+}
 PROPS_PICK_MINUTES = _int("PROPS_PICK_MINUTES", 180)    # the pick pull: the first run this close to the start
 PROPS_CLOSE_MINUTES = _int("PROPS_CLOSE_MINUTES", 20)   # the closing pull, only for games with a prop pick
 # A morning pull for the day's later games, so the feed's prop cards and the PrizePicks tab have lines most of the

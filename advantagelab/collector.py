@@ -126,6 +126,15 @@ def plan_run(now: datetime, starts: dict[str, list[datetime]], state: dict, budg
     return pulls, skipped
 
 
+def _prop_markets(sport: str, stage: str) -> list[str]:
+    """The markets one prop pull buys: the main prop types, plus the alternate ones (PrizePicks goblins and demons,
+    and the books' ladders) on the morning and 3-hour pulls. The closing pull only needs the main lines."""
+    markets = list(config.PROP_MARKETS.get(sport) or [])
+    if config.PROPS_ALT == "on" and stage in ("pick", "early"):
+        markets += list(config.PROP_ALT_MARKETS.get(sport) or [])
+    return markets
+
+
 def plan_props(now: datetime, games: dict[str, list[dict]], state: dict) -> tuple[list[dict], list[dict]]:
     """Which prop pulls (one paid call per game) are due now. `games`: sport → [{id, commence_time}].
 
@@ -146,7 +155,7 @@ def plan_props(now: datetime, games: dict[str, list[dict]], state: dict) -> tupl
     planned = 0
     early_open = config.PROPS_EARLY == "on" and now.astimezone(ET).hour >= config.PROPS_EARLY_HOUR_ET
     # credits today's pick pulls will still need: early pulls never take them
-    pick_owed = sum(len(config.PROP_MARKETS.get(sport) or []) for sport, gs in games.items() for g in gs
+    pick_owed = sum(len(_prop_markets(sport, "pick")) for sport, gs in games.items() for g in gs
                     if _parse(g["commence_time"]) > now and et_day(_parse(g["commence_time"])) == day
                     and not (seen.get(g["id"]) or {}).get("pick_at"))
     for sport, gs in games.items():
@@ -170,9 +179,10 @@ def plan_props(now: datetime, games: dict[str, list[dict]], state: dict) -> tupl
                 stage = "early"
             else:
                 continue
-            cost = len(markets)
+            pull_markets = _prop_markets(sport, stage)
+            cost = len(pull_markets)
             item = {"sport": sport, "event_id": g["id"], "commence_time": g["commence_time"], "stage": stage,
-                    "markets": markets, "cost": cost}
+                    "markets": pull_markets, "cost": cost}
             left = None if remaining is None else remaining - planned - cost
             if left is not None and left < config.PROPS_RESERVE:
                 skipped.append({**item, "why": f"credits left would fall under the props reserve ({config.PROPS_RESERVE})"})
@@ -202,14 +212,21 @@ def pull_props(api: odds_api.OddsAPI, state: dict, now: datetime, pulls: list[di
         spent = api.credits.get("last")
         spent = pull["cost"] if spent is None else spent
         rows = odds_api.normalize_odds([payload] if payload else [], _iso(now), f"props_{pull['stage']}")
+        # goblins, demons and the books' alternate ladders go in their own file, so nothing that reads prop pulls
+        # (the scouts, the referee, the feed) ever sees them: only the PrizePicks tab reads "altprops_" files
+        alt = [r for r in rows if r["market"].endswith("_alternate")]
+        rows = [r for r in rows if not r["market"].endswith("_alternate")]
         snapshots.save("odds_api", pull["sport"], f"props_{pull['stage']}_{pull['event_id']}", now, payload, rows)
+        if alt:
+            snapshots.save("odds_api", pull["sport"], f"altprops_{pull['stage']}_{pull['event_id']}", now,
+                           {"note": "rows only: the raw payload is in the props_ file"}, alt)
         st = state.setdefault("props", {}).setdefault(pull["event_id"], {"start": pull["commence_time"]})
         st[{"pick": "pick_at", "early": "early_at"}.get(pull["stage"], "close_at")] = _iso(now)
         props_spent = state.setdefault("props_spent", {})
         props_spent[day] = props_spent.get(day, 0) + spent
         snapshots.save_state(state)            # paid for: never buy the same pull twice
         game = f"{payload.get('away_team')} at {payload.get('home_team')}" if payload else pull["event_id"]
-        out.append({**pull, "done": True, "credits_spent": spent, "rows": len(rows), "game": game,
+        out.append({**pull, "done": True, "credits_spent": spent, "rows": len(rows), "alt_rows": len(alt), "game": game,
                     "players": len({(r["market"], r["player"]) for r in rows if r.get("player")}),
                     "books": sorted({r["book"] for r in rows})})
         if pull["stage"] == "pick" and rows:

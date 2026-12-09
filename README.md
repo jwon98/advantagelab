@@ -15,7 +15,8 @@ model, without seeing the odds. A fifth, the Props Scout, prices Kalshi's player
 sportsbooks' prop lines, one game at a time, about 3 hours before each start. On the same prop pull, the
 Pick'em Scout prices every PrizePicks pick from the sportsbooks' lines and looks for 2-pick entries worth
 more than PrizePicks' fixed 3x payout assumes. The **PrizePicks** tab shows every PrizePicks line priced
-that way and the best 2-pick pairs right now. A Risk Manager keeps only bets with a positive expected value after fees,
+that way and the best 2-pick pairs right now, plus PrizePicks' goblins and demons (easier and harder lines
+with their own payouts) with the payout a pair of them needs to break even. A Risk Manager keeps only bets with a positive expected value after fees,
 and logs them in a hash-chained ledger. Language-model agents write each card (a Trend agent with SQL,
 an Advocate, a Skeptic and an Editor), and code checks every number they write. After the game a
 referee (code, not a model) grades every pick and compares it with simple baselines on the same games.
@@ -69,8 +70,12 @@ The passes stay on record for the Scoreboard's "your saves vs your passes".
 
 Optional: open the **PrizePicks** tab. It lists every PrizePicks line with the chance the sportsbooks give
 it, against the 57.7% each pick needs, and the best 2-pick pairs from different games. Tap two lines under
-**Build your own** to price your own pair. Lines arrive with the morning prop pull (about 11 am ET) and
-the pull 3 hours before each game. Before that the tab says when the next lines are due.
+**Build your own** to price your own pair. Under **Goblins and demons**, each NBA goblin and demon has its
+chance from the sportsbooks' alternate lines, and **Likeliest pairs** shows what each pair needs PrizePicks to
+pay ("Needs 1.55x or more"). Tap **Put in the builder** and type a payout to see what the pair is worth.
+PrizePicks sets those payouts in its app and no data feed has them, so the tab never guesses one. Lines
+arrive with the morning prop pull (about 11 am ET) and the pull 3 hours before each game. Before that the
+tab says when the next lines are due.
 
 ### 2. Check the agents' record on the Scoreboard
 
@@ -171,7 +176,10 @@ scout runs on it, and it's skipped if it would crowd out the 3-hour pull), and a
 start only if it got a prop pick, with
 their own daily cap (`PROPS_DAILY_CAP`) and a reserve (`PROPS_RESERVE`) so they never use the credits
 the game lines need. `PROPS=off` turns them off. PrizePicks' lines come in the same prop pull (it's one of
-the 10 books), so the Pick'em Scout costs no extra credits. `PICKEM=off` turns it off.
+the 10 books), so the Pick'em Scout costs no extra credits. `PICKEM=off` turns it off. For NBA games the
+morning and 3-hour pulls also ask for the alternate points, rebounds and assists markets (3 more credits
+per game per pull). They hold PrizePicks' goblins and demons and every book's alternate ladder, and are
+saved apart (`altprops_*` files) so only the PrizePicks tab reads them. `PROPS_ALT=off` turns them off.
 
 ```powershell
 uv run python -m advantagelab.collector --dry-run   # free calls only, shows what would be paid for
@@ -261,12 +269,14 @@ advantagelab/feed.py        feed cards ("Edge found" picks re-priced at your boo
                             "Best price" cards, incl. player props), saved cards' live status
 advantagelab/cardinfo.py    the back of a card: team form, every line for a player, the Forecaster's view (code only)
 advantagelab/pickemboard.py the PrizePicks tab: every line priced from the books, best 2-pick pairs, next lines due
+advantagelab/pickalt.py     PrizePicks goblins and demons: fair chances from the books' alternate ladders, the
+                            payout a pair needs to break even
 advantagelab/users.py       per-user settings (books, sports, bet types, minimum edge), swipes, saved cards,
                             bringing back passed cards (Firestore)
 advantagelab/ask.py         Ask tab: per-user read-only database, SQL writer, answer writer, number and chart checks
 static/                the web page: plain HTML, CSS and JavaScript modules, no build step
 static/js/feed.js      the swipe feed (scroll-snap reel, drag to save or pass, keys, undo, flip a card)
-static/js/pickem.js    the PrizePicks tab (lines, best pairs, build your own pair, mock entries)
+static/js/pickem.js    the PrizePicks tab (lines, best pairs, goblins and demons, build your own pair, mock entries)
 static/js/bets.js      My bets: Saved, Open and Settled lists, card details popup, clear a list
 static/js/ask.js       the Ask tab (streamed steps, answer, chart, "How we got this")
 evals/                 evals that use real Gemini and real data, their gold sets and saved results

@@ -409,6 +409,7 @@ def pickem_market(monkeypatch):
     monkeypatch.setattr(app_module.quotes, "current", lambda now: book)
     monkeypatch.setattr(app_module.feed, "ledger_picks", lambda: [])
     monkeypatch.setattr(app_module.feed, "load_history", lambda now: {})
+    monkeypatch.setattr(app_module, "_alt_rows", lambda now: tp.alt_rows())
     return tp
 
 
@@ -437,16 +438,28 @@ def test_prizepicks_tab_pairs_builder_and_mock_entry(browser, server, pickem_mar
         bb = a.bounding_box()
         assert bb["width"] > 40 and a.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     # build your own: two picks from different games
-    lines = p.locator(".line-btn")
+    lines = p.locator(".line-btn:not(.goblin):not(.demon)")
     lines.nth(0).click()
     assert "Pick one more" in p.locator(".tray").inner_text()
-    other = p.locator(".line-btn", has_text="Ja Morant").first
+    other = p.locator(".line-btn:not(.goblin):not(.demon)", has_text="Ja Morant").first
     if "Jayson Tatum" in lines.nth(0).inner_text() or "Jalen Duren" in lines.nth(0).inner_text():
         other.click()
     else:
-        p.locator(".line-btn", has_text="Jayson Tatum").first.click()
+        p.locator(".line-btn:not(.goblin):not(.demon)", has_text="Jayson Tatum").first.click()
     tray = p.locator(".tray").inner_text()
     assert "Both hit" in tray and "per $100" in tray
+    # goblins and demons: priced from the books, a pair shows the payout it needs, the builder takes a payout
+    alt_text = p.locator(".pp").inner_text()
+    assert "Goblins and demons" in alt_text and "Likeliest pairs" in alt_text and "Goblins, likeliest first (4)" in alt_text
+    p.locator(".tray [data-clear]").click()
+    p.locator("[data-use-alt]").first.click()
+    tray = p.locator(".tray").inner_text()
+    assert "to break even" in tray and "Mock entries use standard lines" in tray
+    p.locator(".tray [data-payout]").fill("1.0")
+    assert "per $100" in p.locator("[data-payout-out]").inner_text() and "−$" in p.locator("[data-payout-out]").inner_text()
+    assert p.locator(".tray [data-mock]").count() == 0
+    p.locator(".tray [data-clear]").click()
+    assert p.evaluate("document.documentElement.scrollWidth") <= size["viewport"]["width"]
     # mock entry from the best pair, then My bets
     first.locator("[data-mock]").click()
     p.locator(".sheet input").fill("20")

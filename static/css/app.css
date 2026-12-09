@@ -541,3 +541,13 @@ details.day[open] > summary::after { transform: rotate(180deg); }
 /* Tabs stay alive: only the one on screen is shown */
 .tab-page[hidden], .tab-actions[hidden] { display: none !important; }
 .tab-actions { display: contents; }
+
+/* PrizePicks goblins (green) and demons (red) */
+.pill.goblin { background: #e3f4ea; color: #1f7a4d; }
+.pill.demon { background: #fbe7e6; color: #b3261e; }
+.line-btn.goblin .meter .fill { background: #1f7a4d; }
+.line-btn.demon .meter .fill { background: #b3261e; }
+.line-btn:disabled { opacity: .6; cursor: default; }
+.payout { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0 0; }
+.payout-in { display: inline-flex; align-items: center; gap: 4px; }
+.payout-in input { width: 84px; font: inherit; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 8px; }

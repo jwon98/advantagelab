@@ -1,6 +1,7 @@
 // PrizePicks: every PrizePicks line priced with the sportsbooks' own lines, the best 2-pick Power Plays you
-// could build from them, and a builder for your own pair. All numbers come from the server's code; this page
-// only multiplies two chances the same way (3 x p1 x p2 - 1) so the builder can answer as you tap.
+// could build from them, goblins and demons with the payout a pair of them needs, and a builder for your own pair.
+// All chances come from the server's code. This page only multiplies two chances (3 x p1 x p2 - 1, or the payout
+// you type for goblins and demons) so the builder can answer as you tap.
 import { api } from "./api.js";
 import { ago, esc, evClass, money, pct, startTime } from "./format.js";
 import { openMockEntry } from "./mockbet.js";
@@ -8,6 +9,11 @@ import { explain } from "./sheet.js";
 
 const HELP = `<a href="https://www.ncpgambling.org/help-treatment/national-problem-gambling-helpline/" target="_blank" rel="noopener">1-800-MY-RESET</a>`;
 const SHOW = 40;
+const SHOW_ALT = 10;
+const KIND = { goblin: "Goblin", demon: "Demon" };
+const isAlt = (l) => l.kind === "goblin" || l.kind === "demon";
+const allLegs = (d) => [...d.legs, ...((d.alt && d.alt.legs) || []).filter((l) => l.fair_prob != null)];
+const mult = (x) => `${x.toFixed(2)}x`;
 
 const power = (p1, p2, pay) => 100 * (pay * p1 * p2 - 1);
 const flex = (p1, p2) => 100 * (2 * p1 * p2 + 0.5 * (p1 * (1 - p2) + p2 * (1 - p1)) - 1);
@@ -71,7 +77,9 @@ export async function render(view, { isCurrent, onShow }) {
   let sport = "all";
   let picked = [];            // up to two bet_keys in the builder
   let showAll = false;
-  let legsBy = new Map(data.legs.map((l) => [l.bet_key, l]));
+  let legsBy = new Map(allLegs(data).map((l) => [l.bet_key, l]));
+  let showAllAlt = false;
+  let typedPayout = "";       // the payout the user reads in the PrizePicks app, for a pair with a goblin or demon
 
   function filtered() {
     const legs = data.legs.filter((l) => sport === "all" || l.sport === sport);
@@ -86,6 +94,7 @@ export async function render(view, { isCurrent, onShow }) {
     const names = legs.map((l) => `<span class="tray-leg">${esc(l.pick)} <b class="num">${pct(l.fair_prob, 1)}</b></span>`).join("");
     if (legs.length === 1) return `<div class="tray-legs">${names}</div><p class="small muted" style="margin:4px 0 0">Pick one more.</p>`;
     const [a, b] = legs;
+    if (isAlt(a) || isAlt(b)) return altTrayHtml(names, a, b);
     let warn = "";
     if (a.event_id === b.event_id) warn = "These two are in the same game. Players in one game move together, so the simple math doesn't hold and mock entries need two games.";
     else if (nameKey(a) === nameKey(b)) warn = "That's the same player twice. Pick two different players.";
@@ -98,6 +107,56 @@ export async function render(view, { isCurrent, onShow }) {
       ${warn ? `<p class="small down" style="margin:4px 0 0">${esc(warn)}</p>` : ""}
       <div class="acts"><button class="btn small primary" type="button" data-mock-mine ${warn ? "disabled" : ""}>Mock entry</button>
         <button class="btn small" type="button" data-clear>Clear</button></div>`;
+  }
+
+  // A pair with a goblin or demon: PrizePicks sets its payout in the app, so we show what it needs, and its value
+  // at the payout you type in.
+  function altTrayHtml(names, a, b) {
+    let warn = "";
+    if (a.event_id === b.event_id) warn = "These two are in the same game, so their chances don't simply multiply. Pick two games.";
+    else if (nameKey(a) === nameKey(b)) warn = "That's the same player twice. Pick two different players.";
+    const hit = a.fair_prob * b.fair_prob;
+    const x = Number(typedPayout);
+    const ev = typedPayout !== "" && x > 0 ? 100 * (x * hit - 1) : null;
+    return `<div class="tray-legs">${names}</div>
+      <div class="tray-sum"><span>Both hit <b class="num">${pct(hit, 1)}</b></span>
+        <span>Needs at least <b class="num">${mult(1 / hit)}</b> to break even</span></div>
+      ${warn ? `<p class="small down" style="margin:4px 0 0">${esc(warn)}</p>` : `<label class="payout small">Payout PrizePicks shows for this pair
+        <span class="payout-in"><input type="number" inputmode="decimal" min="1" max="100" step="0.01" data-payout value="${esc(typedPayout)}" placeholder="e.g. 1.5"><span>x</span></span></label>
+      <p class="small" style="margin:4px 0 0" data-payout-out>${ev == null ? "Type the payout to see what the pair is worth." : `At ${esc(String(x))}x it's worth <b class="num ${evClass(ev)}">${money(ev, { sign: true })}</b> per $100.`}</p>`}
+      <p class="tiny muted" style="margin:4px 0 0">Mock entries use standard lines at the fixed ${pay}x for now, because goblin and demon payouts vary pick by pick.</p>
+      <div class="acts"><button class="btn small" type="button" data-clear>Clear</button></div>`;
+  }
+
+  function altRow(l) {
+    const on = picked.includes(l.bet_key);
+    const priced = l.fair_prob != null;
+    return `<li><button type="button" class="line-btn ${l.kind}" data-pick="${esc(l.bet_key)}" aria-pressed="${on}" ${priced ? "" : "disabled"}>
+      <span class="lb-top"><b><span class="pill ${l.kind}">${KIND[l.kind]}</span> ${esc(l.pick)}</b><span class="leg-p">${priced ? pct(l.fair_prob, 1) : "n/a"}</span></span>
+      <span class="leg-sub">${esc(l.league)} · ${esc(l.away_team)} at ${esc(l.home_team)} · standard line ${l.standard_point == null ? "n/a" : esc(String(l.standard_point))}${priced ? ` · ${l.n_books} books` : ` · ${esc(l.note || "not priced")}`}</span>
+      ${priced ? `<span class="meter" aria-hidden="true"><span class="fill" style="width:${(100 * l.fair_prob).toFixed(1)}%"></span></span>` : ""}
+    </button></li>`;
+  }
+
+  function altSection() {
+    const alt = data.alt;
+    if (!alt || !alt.legs.length) return "";
+    const mine = alt.legs.filter((l) => sport === "all" || l.sport === sport);
+    const gob = mine.filter((l) => l.kind === "goblin"), dem = mine.filter((l) => l.kind === "demon");
+    const pairs = alt.pairs.filter((p) => sport === "all" || p.legs.every((l) => l.sport === sport));
+    const list = (xs) => (showAllAlt ? xs : xs.slice(0, SHOW_ALT)).map(altRow).join("");
+    return `<h2 class="sb-h">Goblins and demons <button class="q" type="button" data-explain="goblins" aria-label="What are goblins and demons?">?</button></h2>
+      <p class="small muted">Lines away from the standard one, "More" only. A goblin is easier and pays less, a demon is harder and pays more. PrizePicks sets each payout in its app, so we show each line's chance from the sportsbooks and what a pair needs to pay. Tap two to check a payout you see.</p>
+      ${pairs.length ? `<p class="label">Likeliest pairs</p><div class="alt-pairs">${pairs.map((p, i) => `<article class="item pair">
+          <div class="top"><span class="pill">#${i + 1}</span><span class="pair-ev small">Needs <b class="num">${mult(p.break_even_payout)}</b> or more</span></div>
+          <ul class="legs">${p.legs.map((l) => `<li class="leg"><div class="leg-top"><b>${l.kind === "standard" ? "" : `<span class="pill ${l.kind}">${KIND[l.kind]}</span> `}${esc(l.pick)}</b><span class="leg-p">${pct(l.fair_prob, 1)}</span></div>
+            <div class="leg-sub">${esc(l.league)} · ${esc(l.away_team)} at ${esc(l.home_team)}</div></li>`).join("")}</ul>
+          <div class="sub">Both hit: <b class="num">${pct(p.hit_prob, 1)}</b>. If PrizePicks pays less than ${mult(p.break_even_payout)} for this pair, it loses on average.</div>
+          <div class="acts"><button class="btn small" type="button" data-use-alt="${alt.pairs.indexOf(p)}">Put in the builder</button></div></article>`).join("")}</div>` : ""}
+      <p class="label">Goblins, likeliest first (${gob.length})</p><ul class="lines">${list(gob)}</ul>
+      <p class="label">Demons, likeliest first (${dem.length})</p><ul class="lines">${list(dem)}</ul>
+      ${!showAllAlt && (gob.length > SHOW_ALT || dem.length > SHOW_ALT) ? `<button class="btn small" type="button" data-all-alt>Show every goblin and demon</button>` : ""}
+      <p class="tiny muted">Each chance is the median of at least ${alt.min_books} sportsbooks' own lines at that number (their alternate lines, with each book's cut removed), read between their two nearest lines when none sits exactly there. Whole-number lines aren't priced, because a tie's payout isn't published.</p>`;
   }
 
   function lineRow(l) {
@@ -127,6 +186,7 @@ export async function render(view, { isCurrent, onShow }) {
       <h2 class="sb-h">Best pairs right now</h2>
       <p class="small muted">The likeliest picks, paired across different games, as 2-pick Power Plays <button class="q" type="button" data-explain="power" aria-label="What is a Power Play?">?</button>. ${best && best.ev_per_100 < 0 ? "Even the best pair loses on average right now: PrizePicks' lines sit close to the sportsbooks'." : ""}</p>
       ${pairs.length ? pairs.map((p, i) => pairHtml(p, data.pairs.indexOf(p), be, `#${i + 1}`)).join("") : `<p class="small muted">Pairs need lines from at least two games.</p>`}
+      ${altSection()}
       <h2 class="sb-h">Build your own</h2>
       <p class="small muted">Every PrizePicks line on the board, likeliest first. Each shows the side the sportsbooks favor. Tap two.</p>
       <ul class="lines">${(showAll ? legs : legs.slice(0, SHOW)).map(lineRow).join("")}</ul>
@@ -154,6 +214,14 @@ export async function render(view, { isCurrent, onShow }) {
     if (t.dataset.explain) return explain(t.dataset.explain);
     if (t.dataset.sport) { sport = t.dataset.sport; picked = []; return paint(); }
     if (t.dataset.all !== undefined) { showAll = true; return paint(); }
+    if (t.dataset.allAlt !== undefined) { showAllAlt = true; return paint(); }
+    if (t.dataset.useAlt !== undefined) {
+      const p = data.alt.pairs[Number(t.dataset.useAlt)];
+      picked = p.legs.map((l) => l.bet_key).filter((k) => legsBy.has(k));
+      showAllAlt = true; showAll = true;
+      paint();
+      return;
+    }
     if (t.dataset.pick) {
       const k = t.dataset.pick;
       if (picked.includes(k)) picked = picked.filter((x) => x !== k);
@@ -163,6 +231,7 @@ export async function render(view, { isCurrent, onShow }) {
     }
     if (t.dataset.clear !== undefined) {
       picked = [];
+      typedPayout = "";
       for (const b of view.querySelectorAll("[data-pick]")) b.setAttribute("aria-pressed", "false");
       return repaintTray();
     }
@@ -185,6 +254,19 @@ export async function render(view, { isCurrent, onShow }) {
     }
   }
   view.addEventListener("click", onClick);
+  // the payout box: update the value line as the user types, without redrawing the box (keeps focus)
+  const onInput = (e) => {
+    if (!e.target.matches || !e.target.matches("[data-payout]")) return;
+    typedPayout = e.target.value;
+    const legs = picked.map((k) => legsBy.get(k)).filter(Boolean);
+    const out = view.querySelector("[data-payout-out]");
+    if (legs.length !== 2 || !out) return;
+    const hit = legs[0].fair_prob * legs[1].fair_prob, x = Number(typedPayout);
+    const ev = typedPayout !== "" && x > 0 ? 100 * (x * hit - 1) : null;
+    out.innerHTML = ev == null ? "Type the payout to see what the pair is worth."
+      : `At ${esc(String(x))}x it's worth <b class="num ${evClass(ev)}">${money(ev, { sign: true })}</b> per $100.`;
+  };
+  view.addEventListener("input", onInput);
   // coming back after a couple of minutes: new lines quietly, keeping the filter, the builder and the scroll
   onShow(async () => {
     if (Date.now() - fetchedAt < 120000) return;
@@ -194,11 +276,11 @@ export async function render(view, { isCurrent, onShow }) {
       if (!isCurrent()) return;
       const y = window.scrollY;
       data = fresh;
-      legsBy = new Map(data.legs.map((l) => [l.bet_key, l]));
+      legsBy = new Map(allLegs(data).map((l) => [l.bet_key, l]));
       picked = picked.filter((k) => legsBy.has(k));
       paint();
       if (!view.hidden) window.scrollTo(0, y);
     } catch { /* keep what's on screen */ }
   });
-  return () => view.removeEventListener("click", onClick);
+  return () => { view.removeEventListener("click", onClick); view.removeEventListener("input", onInput); };
 }

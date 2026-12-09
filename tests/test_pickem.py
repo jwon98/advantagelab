@@ -76,6 +76,33 @@ def all_rows(ts=NOW, pp_lines=None, listed=True):
     return rows
 
 
+def alt_rows(ts=NOW):
+    """The alternate-market pull: each book's one-sided Over ladder (same 4.5% cut) and a PrizePicks goblin (3
+    under its standard line) and demon (3 over) per player."""
+    rows = []
+    for name, (g, mu, sd, main, pp) in PLAYERS.items():
+        for bk in BOOKS[1:]:
+            for line in (main - 6, main - 3, main + 3, main + 6):
+                rows.append({**base(g, name, bk, ts, "player_points_alternate"), "point": line, "side": "Over",
+                             "price_decimal": 1 / (over_prob(line, mu, sd) * 1.045), "price_american": 0})
+        for line, price in ((pp - 3, 1.73), (pp + 3, 2.0)):
+            rows.append({**base(g, name, "prizepicks", ts, "player_points_alternate"), "point": line, "side": "Over",
+                         "price_decimal": price, "price_american": 0})
+    return rows
+
+
+def test_goblins_priced_from_the_books_ladders_land_near_the_truth():
+    from advantagelab import pickalt
+
+    legs = {(leg["player"], leg["kind"]): leg for leg in pickalt.legs(all_rows(), alt_rows(), NOW)}
+    assert len(legs) == 8
+    for name, (_g, mu, sd, _main, pp) in PLAYERS.items():
+        gob, dem = legs[(name, "goblin")], legs[(name, "demon")]
+        assert gob["point"] == pp - 3 and dem["point"] == pp + 3
+        assert gob["fair_prob"] == pytest.approx(over_prob(pp - 3, mu, sd), abs=0.02)
+        assert dem["fair_prob"] == pytest.approx(over_prob(pp + 3, mu, sd), abs=0.02)
+
+
 def key(name, side="Over", line=None):
     g, _mu, _sd, _main, pp = PLAYERS[name]
     return bet_key(g, "player_points", side, pp if line is None else line, name)

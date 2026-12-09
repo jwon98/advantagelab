@@ -16,7 +16,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from advantagelab import config, pickem
+from advantagelab import config, pickalt, pickem
 from advantagelab.timeutil import iso, parse
 
 ET = ZoneInfo("America/New_York")
@@ -83,8 +83,30 @@ def next_lines(state: dict, now: datetime) -> dict | None:
             "first_start": best["commence_time"], "paused": None}
 
 
-def board(book, ledger_entries: list[dict], settings: dict, now: datetime, state: dict | None = None) -> dict:
-    """Everything the PrizePicks tab shows. `book`: quotes.QuoteBook. `settings`: the user's (sports, min_edge)."""
+ALT_FIELDS = ("bet_key", "kind", "sport", "league", "event_id", "commence_time", "home_team", "away_team", "market",
+              "stat", "player", "side", "point", "standard_point", "pick", "fair_prob", "n_books", "priced_at", "note")
+
+
+def alt_view(rows: list[dict], alt_rows: list[dict], standard_legs: list[dict], now: datetime, sports: set) -> dict:
+    """Goblins and demons: each one's fair chance, and the likeliest pairs with the payout each needs."""
+    legs = pickalt.legs(rows, alt_rows, now, sports)
+    slim = lambda leg: {k: leg.get(k) for k in ALT_FIELDS}       # noqa: E731
+    pairs = pickalt.pairs(legs, standard_legs, config.PICKEM_BOARD_PAIRS)
+    return {
+        "legs": [slim(leg) for leg in legs],
+        "pairs": [{"legs": [slim(x) if x.get("kind") else {**_leg(x), "kind": "standard"} for x in p["legs"]],
+                   "hit_prob": p["hit_prob"], "break_even_payout": p["break_even_payout"]} for p in pairs],
+        "counts": {"goblins": sum(1 for leg in legs if leg["kind"] == pickalt.GOBLIN),
+                   "demons": sum(1 for leg in legs if leg["kind"] == pickalt.DEMON),
+                   "priced": sum(1 for leg in legs if leg["fair_prob"] is not None)},
+        "min_books": pickalt.MIN_BOOKS,
+    }
+
+
+def board(book, ledger_entries: list[dict], settings: dict, now: datetime, state: dict | None = None,
+          alt_rows: list[dict] | None = None) -> dict:
+    """Everything the PrizePicks tab shows. `book`: quotes.QuoteBook. `settings`: the user's (sports, min_edge).
+    `alt_rows`: the newest alternate prop rows (goblins, demons and the books' ladders), if any."""
     from advantagelab import feed
 
     sports = set(settings.get("sports") or config.SPORTS)
@@ -106,5 +128,6 @@ def board(book, ledger_entries: list[dict], settings: dict, now: datetime, state
         "pairs": [_pair(e) for e in pairs],
         "agent_entries": agent,
         "next_lines": next_lines(state or {}, now),
+        "alt": alt_view(book.rows, alt_rows or [], lines, now, sports),
         "sport_options": [{"key": k, "name": v["label"]} for k, v in config.SPORTS.items() if k in sports],
     }

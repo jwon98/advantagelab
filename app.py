@@ -201,7 +201,19 @@ def get_pickem(request: Request):
     now = now_utc()
     settings = users.get_settings(user)
     state = feed.cached("state", _state)
-    return pickemboard.board(quotes.current(now), feed.ledger_entries(), settings, now, state)
+    alt = feed.cached("altprops", lambda: _alt_rows(now))
+    return pickemboard.board(quotes.current(now), feed.ledger_entries(), settings, now, state, alt)
+
+
+def _alt_rows(now) -> list[dict]:
+    """PrizePicks goblins and demons and the books' alternate ladders. Never fatal: the tab works without them."""
+    rows = []
+    for sport in config.SPORTS:
+        try:
+            rows += quotes.latest_alt_rows(sport, now)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Could not load alternate prop lines: %s", exc.__class__.__name__)
+    return rows
 
 
 def _state() -> dict:

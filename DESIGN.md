@@ -37,7 +37,7 @@ Firestore holds the ledger, cards, and each user's swipes and mock bets.
 - Market: Kalshi ladder rungs no book prices, from a model around the books' line.
 - Logic: Kalshi markets that contradict each other after fees.
 - Props: Kalshi player props priced from sportsbook prop lines.
-- Pick'em: PrizePicks pairs, which need 57.7% per pick to break even.
+- Pick'em: PrizePicks pairs, which need 57.7% per pick. Goblins and demons: the payout a pair needs.
 - Forecaster (LLM, reasoning "high"): its own chance from stats and a news search. It never sees the odds.
 
 **Risk Manager (guardrails).** Plain rules: edge between $2 and $12 per $100, at least 4 books, fresh prices,
@@ -88,7 +88,7 @@ and $3.75 per million output. Logged costs:
 - Forecaster: about $0.011 per game.
 - An Ask question: about $0.0025.
 
-A full NBA night runs about $0.45. Odds credits are the tighter budget.
+An NBA night costs about $0.45. Odds credits are the tighter budget.
 
 ## 5. Metrics
 

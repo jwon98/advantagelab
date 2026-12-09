@@ -209,7 +209,7 @@ def test_prop_pick_pull_once_within_three_hours(monkeypatch):
     monkeypatch.setattr(config, "PROPS_EARLY", "off")
     assert collector.plan_props(START - timedelta(hours=4), games(), {})[0] == []
     (pull,), _ = collector.plan_props(START - timedelta(minutes=170), games(), {})
-    assert (pull["stage"], pull["event_id"], pull["cost"]) == ("pick", EV, len(config.PROP_MARKETS[NBA]))
+    assert (pull["stage"], pull["event_id"], pull["cost"]) == ("pick", EV, len(collector._prop_markets(NBA, "pick")))
     done = {"props": {EV: {"start": iso(START), "pick_at": "x"}}}
     assert collector.plan_props(START - timedelta(minutes=100), games(), done)[0] == []
 
@@ -283,7 +283,7 @@ def test_pull_props_saves_marks_and_runs_the_props_scout(monkeypatch):
     out = collector.pull_props(api, state, now, pulls, collector.Budget(), kalshi_open)
     done, scout, pk = out
     assert pk["stage"] == "pickem" and "error" not in pk["pickem"] and pk["pickem"]["logged"] == []
-    assert done["done"] and done["players"] == 1 and done["credits_spent"] == len(config.PROP_MARKETS[NBA])
+    assert done["done"] and done["players"] == 1 and done["credits_spent"] == len(collector._prop_markets(NBA, "pick"))
     assert state["props"][EV]["pick_at"] == iso(now) and state["props_spent"][collector.et_day(now)] == done["credits_spent"]
     assert "spent" not in state
     assert scout["stage"] == "scout" and scout["picks"]["matching"]["matched"] == 1
@@ -310,7 +310,7 @@ def test_morning_prop_pull_is_display_only_and_leaves_room_for_the_pick_pull(mon
     (pick,), _ = collector.plan_props(START - timedelta(minutes=170), games(), state)
     assert pick["stage"] == "pick"
     # the morning pull never takes credits today's pick pull still needs
-    cost = len(config.PROP_MARKETS[NBA])
+    cost = len(collector._prop_markets(NBA, "pick"))
     tight = {"props_spent": {"2026-12-05": config.PROPS_DAILY_CAP - cost - 1}}
     pulls, skipped = collector.plan_props(eleven, games(), tight)
     assert pulls == [] and "too little" in skipped[0]["why"]
@@ -437,3 +437,31 @@ def test_prop_pick_becomes_an_edge_card_under_the_props_switch():
     props_cards = [c for c in feed.best_cards(book, settings, T_PICK, set()) if c["market"].startswith("player_")]
     assert props_cards and len({(c["event_id"], c["market"], c["player"]) for c in props_cards}) == len(props_cards)
     assert all(c["ev_per_100"] is not None and c["kind"] == "best" for c in props_cards)
+
+
+def test_alternate_markets_ride_on_the_morning_and_pick_pulls_only(monkeypatch):
+    monkeypatch.setattr(config, "PROPS_ALT", "on")
+    base, alt = config.PROP_MARKETS[NBA], config.PROP_ALT_MARKETS[NBA]
+    assert collector._prop_markets(NBA, "pick") == base + alt
+    assert collector._prop_markets(NBA, "early") == base + alt
+    assert collector._prop_markets(NBA, "closing") == base                 # 3 credits, not 6
+    assert collector._prop_markets("americanfootball_nfl", "pick") == config.PROP_MARKETS["americanfootball_nfl"]
+    monkeypatch.setattr(config, "PROPS_ALT", "off")
+    assert collector._prop_markets(NBA, "pick") == base
+
+
+def test_alternate_rows_are_saved_apart_from_the_props_file(monkeypatch):
+    monkeypatch.setattr(config, "PROPS", "on")
+    monkeypatch.setattr(config, "PROPS_ALT", "on")
+    Ledger()
+    payload = odds_payload()
+    for b in payload["bookmakers"]:
+        b["markets"].append({"key": "player_points_alternate", "last_update": iso(T_PICK),
+                             "outcomes": [{"name": "Over", "description": TATUM, "point": 17.5, "price": 1.25}]})
+    saved = []
+    real_save = collector.snapshots.save
+    monkeypatch.setattr(collector.snapshots, "save", lambda *a, **k: saved.append(a[2]) or real_save(*a, **k))
+    pulls, _ = collector.plan_props(T_PICK, games(), {})
+    out = collector.pull_props(FakeAPI(payload), {}, T_PICK, pulls, collector.Budget(), [kalshi_row(23, 0.58, 0.44)])
+    assert out[0]["alt_rows"] == len(payload["bookmakers"])
+    assert f"altprops_pick_{EV}" in saved and f"props_pick_{EV}" in saved

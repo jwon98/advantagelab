@@ -52,6 +52,18 @@ def latest_prop_rows(sport: str, now: datetime, listing: dict[str, list[dict]] |
     return rows
 
 
+def latest_alt_rows(sport: str, now: datetime) -> list[dict]:
+    """Alternate prop rows (PrizePicks goblins and demons, the books' ladders): the newest pull of each game."""
+    newest: dict[str, dict] = {}
+    for day in reversed(_days(now, 2)):
+        for f in snapshots.list_rows("odds_api", day, sport, "altprops_"):
+            newest[f["label"].rsplit("_", 1)[-1]] = f
+    rows = []
+    for f in newest.values():
+        rows += snapshots.read_rows(f["rel"])
+    return rows
+
+
 def _listing(listing: dict | None, day: str, sport: str) -> list[dict]:
     if listing is None:
         return snapshots.list_rows("odds_api", day, sport)
