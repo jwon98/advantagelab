@@ -11,6 +11,7 @@ import { prefetch } from "./api.js";
 import { closeAllSheets } from "./sheet.js";
 
 const PAGES = {
+  home: () => import("./home.js"),
   feed: () => import("./feed.js"),
   bets: () => import("./bets.js"),
   pickem: () => import("./pickem.js"),
@@ -86,12 +87,12 @@ async function rebuild(name) {
 }
 
 async function route() {
-  let name = (location.hash.replace(/^#\/?/, "").split("?")[0] || "feed");
+  let name = (location.hash.replace(/^#\/?/, "").split("?")[0] || "home");
   if (name === "saved") {                    // Saved is a list inside My bets
     history.replaceState(null, "", "#/bets?tab=saved");
     name = "bets";
   }
-  const page = PAGES[name] ? name : "feed";
+  const page = PAGES[name] ? name : "home";
   closeAllSheets();
   if (active === page) return;
   const prev = active ? pages.get(active) : null;
@@ -100,6 +101,7 @@ async function route() {
     for (const fn of prev.hide) { try { fn(); } catch { /* ignore */ } }
   }
   if (active) setVisible(active, false);
+  const from = active;
   active = page;
   document.body.dataset.page = page;
   for (const a of document.querySelectorAll(".tabbar a")) {
@@ -108,6 +110,7 @@ async function route() {
   const p = pages.get(page);
   if (p && !p.failed) {
     setVisible(page, true);
+    slide(p.el, from, page);
     window.scrollTo(0, p.scrollY);
     for (const fn of p.show) { try { fn(); } catch { /* ignore */ } }
     return;
@@ -116,8 +119,19 @@ async function route() {
   window.scrollTo(0, 0);
   const building = build(page);
   setVisible(page, true);
+  slide(pages.get(page).el, from, page);
   await building;
   warmUp();
+}
+
+// Home sits above the feed: going to the feed slides up, coming back home slides down.
+function slide(el, from, to) {
+  const dir = from === "home" && to === "feed" ? "enter-up" : from === "feed" && to === "home" ? "enter-down" : "";
+  el.classList.remove("enter-up", "enter-down");
+  if (!dir || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  void el.offsetWidth;                       // restart the animation
+  el.classList.add(dir);
+  el.addEventListener("animationend", () => el.classList.remove(dir), { once: true });
 }
 
 // After the first page is up, load the other tabs' code and data in the background, so a first visit is instant.

@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from advantagelab import (ask, cardbuilder, cardinfo, config, feed, logicwatch, mockbets, pickem, pickemboard, propsfix,
-                          quotes, referee, scoreboard, snapshots, stats, tracing, users)
+                          quotes, referee, scoreboard, snapshot, snapshots, stats, tracing, users)
 from advantagelab.candidates import is_prop
 from advantagelab.timeutil import iso, parse
 from advantagelab.timeutil import now_utc
@@ -131,6 +131,7 @@ def get_feed(request: Request):
     cards = [c for c in cards if not _has_bet(c, placed)]       # a card with a mock bet lives in My bets
     feed.attach_writeups(cards, feed.cached("writeups", lambda: _writeups(now)))
     feed.attach_forecasts(cards, feed.ledger_entries())
+    snapshot.attach(cards)
     as_of = {}
     for r in book.rows:
         if r["book"] != "kalshi" and r["book"] not in config.DFS_BOOKS:
@@ -156,6 +157,7 @@ def get_card(request: Request, id: str = "", bet_key: str = ""):
         raise HTTPException(404, "This bet isn't offered at your books right now.")
     feed.attach_writeups([card], feed.cached("writeups", lambda: _writeups(now)))
     feed.attach_forecasts([card], feed.ledger_entries())
+    snapshot.attach([card])
     return {"card": card, "same_bet": card.get("bet_key") == bet_key}
 
 

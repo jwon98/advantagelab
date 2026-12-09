@@ -547,6 +547,13 @@ def refresh_stats(state: dict, now: datetime) -> dict | None:
     return stats.refresh_safely(state, now)
 
 
+def refresh_player_logs(state: dict, now: datetime) -> dict | None:
+    """Players' game logs from Kalshi's settled prop markets, topped up hourly (free)."""
+    from advantagelab import playerlogs
+
+    return playerlogs.refresh_safely(state, now)
+
+
 def cards_may_change(pulls: list[dict], stats_report: dict | None) -> bool:
     """New sportsbook prices or new results data. A skipped or failed results refresh doesn't count, so a
     missing NBA key doesn't make every run re-check every card."""
@@ -671,6 +678,8 @@ def run(dry_run: bool = False, now: datetime | None = None, api: odds_api.OddsAP
             report["baselines"] = refresh_baselines(state, report["scores"], now, report.get("pulls"))
             report["props_refit"] = refresh_props_refit(state, now)
         report["stats"] = refresh_stats(state, now)
+        with tracing.span("stats.player_logs"):
+            report["player_logs"] = refresh_player_logs(state, now)
         with tracing.span("cards.build"):
             report["cards"] = write_cards(state, now, cards_may_change(report["pulls"], report["stats"]))
         with tracing.span("scout.logic_sweep"):

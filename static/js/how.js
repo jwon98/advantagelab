@@ -44,6 +44,7 @@ export function render(view) {
       <li>A trend agent writes a database query over past results and a sentence with blanks. Code runs the query, fills the blanks and runs it again to check. Tap "How we got this" to see the query.</li>
       <li>An advocate argues for the bet, a skeptic argues against it, and an editor trims both. Each point has to cite facts that code computed.</li>
       <li>Code drops any point with a number that isn't in the facts it cites, and any point that calls a bet a sure thing.</li>
+      <li>"Past games" on the front of a card is code only, no language model. It measures the team's or player's recent games against the card's own line. Player games come from Kalshi's settled player stats (NBA) and nflverse (NFL). It's context, not a prediction.</li>
       <li>A card only shows trends for its own bet type. For game totals, code checks which way a trend points, so "went under in 7 of 21 games" can't be offered as a reason to bet the Under.</li>
     </ul>
 

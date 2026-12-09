@@ -67,6 +67,8 @@ BALLDONTLIE_API_KEY = _env("BALLDONTLIE_API_KEY")       # NBA results (free tier
 NBA_STATS_SEASONS = [int(x) for x in _list("NBA_STATS_SEASONS", "2025,2026")]   # start years: 2026 = 2026-27
 NFL_STATS_SINCE = _int("NFL_STATS_SINCE", 2020)
 NFLVERSE_GAMES_URL = _env("NFLVERSE_GAMES_URL", "https://github.com/nflverse/nfldata/raw/master/data/games.csv")
+NFLVERSE_PLAYER_WEEK_URL = _env("NFLVERSE_PLAYER_WEEK_URL",
+                                "https://github.com/nflverse/nflverse-data/releases/download/stats_player/stats_player_week_2026.csv")
 
 # --- The Odds API (sportsbooks) ----------------------------------------------------------------
 ODDS_API_KEY = _env("ODDS_API_KEY")
@@ -145,6 +147,8 @@ PROP_MARKETS = {
 # PrizePicks goblins and demons: the alternate markets, bought with the morning and 3-hour prop pulls (not the closing
 # one). 1 credit per market per game. They also bring every sportsbook's alternate ladder, which prices them.
 PROPS_ALT = _env("PROPS_ALT", "on").lower()
+# Player game logs from Kalshi's settled prop markets (free), for the stats on prop cards (playerlogs.py).
+PLAYER_LOGS = _env("PLAYER_LOGS", "on").lower()
 PROP_ALT_MARKETS = {
     "basketball_nba": _list("PROP_ALT_MARKETS_NBA", "player_points_alternate,player_rebounds_alternate,player_assists_alternate"),
 }

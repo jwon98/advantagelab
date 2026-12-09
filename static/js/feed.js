@@ -44,34 +44,135 @@ function wordsHtml(c) {
       <button class="link" type="button" data-trend>How we got this</button></div>` : "";
   // On the card, skip a point that only restates the trend shown just above it (the back shows every point).
   const repeats = (p) => t && p.facts.length && p.facts.every((f) => (f.text || "").startsWith(t.sentence));
-  const pro = (w.pros || []).find((p) => !repeats(p)), con = (w.cons || []).find((p) => !repeats(p));
+  // With a stats snapshot on the front, the pros and cons move to the back (there isn't room for both).
+  const pro = c.snapshot ? null : (w.pros || []).find((p) => !repeats(p));
+  const con = c.snapshot ? null : (w.cons || []).find((p) => !repeats(p));
   const pc = (p, kind) => p ? `<p class="pc ${kind}"><span class="mark" aria-hidden="true">${kind === "pro" ? "+" : "−"}</span>
       <span class="sr">${kind === "pro" ? "For:" : "Against:"}</span> ${esc(p.text)}</p>` : "";
   if (!trend && !pro && !con) return "";
   return `<div class="words">${trend}${pc(pro, "pro")}${pc(con, "con")}</div>`;
 }
 
-function sparkline(history, c) {
-  const pts = (history || []).filter((h) => h.best_american != null);
-  if (pts.length < 2) {
-    const why = isProp(c) ? "Player prop prices are checked in the morning and about 3 hours before the start, so there's no line chart. Flip the card for every book's line."
-      : pts.length ? "One sportsbook price check so far. The line chart fills in as we record more."
-      : c.venue === "kalshi" ? "No sportsbook offers this line, so there's no price history to chart." : "";
-    return `<p class="tiny muted" style="margin:0">${why}</p>`;
+// --- the stats snapshot: this exact bet in recent games (snapshot.py) --------------------------------------------
+// Bars are drawn with plain HTML so they stretch to whatever room the card has without distorting the text.
+// Green: the bet would have won. Gray: it would have lost. Light gray: landed exactly on the line. Every bar also
+// has its value written on it, and the count is in the headline, so color is never the only cue.
+const fmtN = (v) => (Math.round(v * 10) / 10).toString();
+const day = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const outcome = (h) => (h === true ? "hit" : h === false ? "miss" : "push");
+const outWord = (h) => (h === true ? "would have won" : h === false ? "would have lost" : "push");
+
+function barsHtml(bars, line, { margin = false, codes = true, unit = "", lineLabel = null } = {}) {
+  if (!bars.length) return "";
+  const vals = bars.map((b) => b.value);
+  let lo = margin ? Math.min(0, ...vals, line) : 0;
+  let hi = Math.max(0, ...vals, line);
+  const span = hi - lo || 1;
+  hi += span * 0.2;                    // room for the value labels
+  if (lo < 0) lo -= span * 0.2;
+  const S = hi - lo;
+  const y = (v) => ((v - lo) / S) * 100;
+  const n = bars.length;
+  const cols = bars.map((b, i) => {
+    const v = b.value, h = Math.max(Math.abs(y(v) - y(0)), 1.2);
+    const bottom = v >= 0 ? y(0) : y(v);
+    const label = v >= 0 ? `bottom:${(y(v) + 1).toFixed(1)}%` : `top:${(100 - y(v) + 1).toFixed(1)}%`;
+    const tip = `${day(b.date)} ${b.home ? "vs" : "at"} ${b.opp}: ${margin ? (v > 0 ? "won by " : v < 0 ? "lost by " : "tied ") + fmtN(Math.abs(v)) : fmtN(v) + unit}, ${outWord(b.hit)}`;
+    return `<div class="bcol" style="left:${(100 * i / n).toFixed(2)}%;width:${(100 / n).toFixed(2)}%" title="${esc(tip)}">
+      <span class="bfill ${outcome(b.hit)}" style="bottom:${bottom.toFixed(1)}%;height:${h.toFixed(1)}%"></span>
+      <span class="bval" style="${label}">${margin && v > 0 ? "+" : ""}${fmtN(v)}</span></div>`;
+  }).join("");
+  const zero = margin ? `<span class="bzero" style="bottom:${y(0).toFixed(1)}%"></span>` : "";
+  const ln = `<span class="bline" style="bottom:${y(line).toFixed(1)}%"><i>${esc(lineLabel ?? fmtN(line))}</i></span>`;
+  const xs = codes ? `<div class="bx">${bars.map((b) => `<span title="${b.home ? "vs" : "at"} ${esc(b.opp)}">${esc(b.code || b.opp.slice(0, 3).toUpperCase())}</span>`).join("")}</div>` : "";
+  return `<div class="bars" role="img" aria-label="${esc(`${n} games, oldest to newest: ${bars.map((b) => `${margin && b.value > 0 ? "+" : ""}${fmtN(b.value)} (${outWord(b.hit)})`).join(", ")}. Line at ${lineLabel ?? fmtN(line)}.`)}">${zero}${cols}${ln}</div>${xs}`;
+}
+
+// The line in the card's own words: Kalshi's "10+" or "under 10", a sportsbook's "22.5".
+const propLine = (c, s) => (c.venue === "kalshi" && s.line % 1 ? (s.side === "Over" ? `${Math.ceil(s.line)}+` : `under ${Math.ceil(s.line)}`) : fmtN(s.line));
+
+function stripHtml(res) {
+  return `<span class="hstrip">${res.map((h) => `<i class="${outcome(h)}" title="${outWord(h)}"></i>`).join("")}</span>`;
+}
+
+// Short screens: one row of squares (oldest to newest) instead of the bars.
+const miniHtml = (s) => `<div class="snap-mini">${stripHtml(s.bars.map((b) => b.hit))}<span class="num">${s.hits}/${s.n_last}</span></div>`;
+
+const formStrip = (form) => `<span class="strip mini">${form.slice().reverse().map((r) => `<span class="wl ${r === "W" ? "w" : r === "L" ? "l" : ""}">${r}</span>`).join("")}</span>`;
+
+function snapHtml(c) {
+  const s = c.snapshot;
+  if (!s) return isProp(c) ? `<p class="tiny muted snap-none">Not enough of ${esc(c.player)}'s games in our results yet to show recent form.</p>` : "";
+  // The headline says what happened (and the count), the chips give the averages, the bars show each game.
+  const head = (text) => `<p class="snap-line">${esc(text)} ${q("snapshot", "What are these past games?")}</p>`;
+  if (s.kind === "player") {
+    const unit = ` ${s.stat}`;
+    const lineLabel = propLine(c, s);
+    const vs = s.vs && s.vs.n ? `<span><b class="num">${fmtN(s.vs.avg)}</b> vs ${esc(s.opp_short)} (${s.vs.n})</span>` : "";
+    return `<div class="snap">${head(s.headline)}
+      <div class="snap-chips"><span><b class="num">${fmtN(s.season_avg)}</b> season avg</span>${s.n_season > 5 ? `<span><b class="num">${fmtN(s.last5_avg)}</b> last 5</span>` : ""}${vs}</div>
+      ${barsHtml(s.bars, s.line, { unit, lineLabel })}${miniHtml(s)}</div>`;
   }
-  // american odds are not continuous across ±100, so chart the decimal price
-  const dec = pts.map((p) => decOf(p.best_american));
-  const lo = Math.min(...dec), hi = Math.max(...dec), span = hi - lo || 1;
-  const W = 300, H = 40, pad = 4;
-  const xy = dec.map((d, i) => [pad + (i * (W - 2 * pad)) / (dec.length - 1), H - pad - ((d - lo) / span) * (H - 2 * pad)]);
-  const path = xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
-  const first = pts[0].best_american, last = pts[pts.length - 1].best_american;
-  const moved = first === last ? `steady at ${american(last)}` : `${american(first)} to ${american(last)}`;
-  // Sportsbook pulls only: Kalshi prices aren't charted, so a Kalshi card says so rather than seem to disagree.
-  const label = c.venue === "kalshi" ? "Best sportsbook price at your books (Kalshi not charted)" : "Best price at your books";
-  return `<div class="spark-wrap"><div class="label">${label}: ${moved}</div>
-    <svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${label} over ${pts.length} checks, ${moved}">
-    <path d="${path}" vector-effect="non-scaling-stroke"/></svg></div>`;
+  const [a, h] = s.teams;
+  const teamChip = (t) => `<span><b>${esc(t.short)}</b> ${esc(t.record)} · ${esc(t.venue_record)} ${t.venue === "at home" ? "home" : "road"} ${formStrip(t.form)}</span>`;
+  if (s.chart === "margin") {
+    const focus = s.teams[s.focus], other = s.teams[1 - s.focus];
+    const lineLabel = s.line === 0 ? "0" : `${s.line > 0 ? "+" : ""}${fmtN(s.line)}`;
+    return `<div class="snap">${head(s.headline)}
+      <div class="snap-chips teams">${teamChip(focus)}${teamChip(other)}</div>
+      ${barsHtml(s.bars, s.line, { margin: true, lineLabel: c.market === "h2h" ? "win" : `needs ${lineLabel}` })}${miniHtml(s)}</div>`;
+  }
+  if (s.chart === "totals") {
+    const rows = s.totals.map((p) => `<div class="trow"><b>${esc(p.short)}</b>${stripHtml(p.strip)}<span class="num">${p.hits}/${p.n}</span><span class="muted num">avg ${fmtN(p.avg_total)}</span></div>`).join("");
+    return `<div class="snap">${head(s.headline)}
+      <div class="trows">${rows}</div></div>`;
+  }
+  return "";
+}
+
+// The back: the same history in full (season log and summary numbers for a player, season counts for a team bet).
+function snapBackHtml(c) {
+  const s = c.snapshot;
+  if (!s) return "";
+  const kv = (rows) => `<div class="kv">${rows.filter(Boolean).map(([k, v]) => `<div><span>${k}</span><b class="num">${v}</b></div>`).join("")}</div>`;
+  const pctOf = (k, n) => (n ? ` (${Math.round(100 * k / n)}%)` : "");
+  if (s.kind === "player") {
+    const log = s.games.map((g) => `<tr><th scope="row">${esc(day(g.date))}</th><td>${g.home ? "vs" : "at"} ${esc(g.opp)}</td><td>${fmtN(g.value)}</td><td><span class="res ${outcome(g.hit)}">${g.hit === true ? "Won" : g.hit === false ? "Lost" : "Push"}</span></td></tr>`).join("");
+    const all = s.games.slice().reverse();
+    return sec(`${esc(s.player)}'s ${esc(s.stat)} this season ${q("snapshot", "What are these past games?")}`, `
+      ${kv([
+        ["This bet would have won", `${s.season_hits} of ${s.n_season}${pctOf(s.season_hits, s.n_season)}`],
+        [`Last ${s.n_last} games`, `${s.hits} of ${s.n_last}`],
+        s.streak >= 2 ? ["Current run", `${s.streak} straight`] : null,
+        ["Season average", `${fmtN(s.season_avg)} <span class="muted">(${s.n_season} games)</span>`],
+        ["Median", fmtN(s.median)],
+        ["Last 5 average", fmtN(s.last5_avg)],
+        s.n_home && s.n_road ? ["Home, road average", `${fmtN(s.home_avg)}, ${fmtN(s.road_avg)}`] : null,
+        ["High, low", `${fmtN(s.high)}, ${fmtN(s.low)}`],
+        s.sd != null ? [`Game to game spread ${q("sd", "What is the game to game spread?")}`, `± ${fmtN(s.sd)}`] : null,
+        s.vs && s.vs.n ? [`Against the ${esc(s.opp_short)}`, `${fmtN(s.vs.avg)} avg, won ${s.vs.hits} of ${s.vs.n}`] : null,
+      ])}
+      <p class="label">Every game this season, oldest to newest</p>
+      <div class="bars-tall">${barsHtml(all, s.line, { codes: all.length <= 16, unit: ` ${s.stat}`, lineLabel: propLine(c, s) })}</div>
+      <details class="table-view"><summary>Game log (${s.games.length} games)</summary><div class="table-scroll"><table class="num small form-table">
+        <thead><tr><th scope="col">Date</th><th scope="col">Opponent</th><th scope="col">${esc(s.stat[0].toUpperCase() + s.stat.slice(1))}</th><th scope="col">This bet</th></tr></thead>
+        <tbody>${log}</tbody></table></div></details>
+      <p class="tiny muted">From ${esc(s.source)}${c.sport === "basketball_nba" ? ", so only games where Kalshi listed this player" : ""}. Each game is measured against this card's line (${esc(s.phrase || "")}). Context, not a prediction: the price may already reflect all of it.</p>`);
+  }
+  if (s.chart === "margin") {
+    const f = s.teams[s.focus];
+    return sec(`This bet in past games ${q("snapshot", "What are these past games?")}`, kv([
+      ["Would have won, this season", `${s.season_hits} of ${s.n_season}${pctOf(s.season_hits, s.n_season)}`],
+      [`Last ${s.n_last} games`, `${s.hits} of ${s.n_last}`],
+      s.streak >= 2 ? ["Current run", `${s.streak} straight`] : null,
+      [`${esc(f.short)} average margin`, `${f.avg_margin > 0 ? "+" : ""}${fmtN(f.avg_margin)}`],
+    ]) + `<p class="tiny muted">${c.market === "h2h" ? "Wins only." : c.point < 0 ? `Covering ${fmtN(c.point)} means winning by more than ${fmtN(-c.point)}.` : `Covering +${fmtN(c.point)} means winning, or losing by less than ${fmtN(c.point)}.`} Regular-season games before this one, from our results table.</p>`);
+  }
+  if (s.chart === "totals") {
+    return sec(`This bet in past games ${q("snapshot", "What are these past games?")}`, kv(s.totals.map((p) => [`${esc(p.short)} games, last ${p.n}`, `${s.word} ${fmtN(s.line)} in ${p.hits}, average total ${fmtN(p.avg_total)}`]))
+      + `<p class="tiny muted">The combined score of each team's games, against this card's total. Regular-season games before this one.</p>`);
+  }
+  return "";
 }
 
 function tagFor(c) {
@@ -121,8 +222,8 @@ function frontHtml(c) {
       <div class="prob"><b>${pct(c.implied_prob)}</b><span>Chance the price implies <button class="q" type="button" data-explain="implied" aria-label="What is implied chance?">?</button></span></div>
     </div>
     ${line ? `<p class="explain">${line}</p>` : ""}
+    <div class="grow">${snapHtml(c)}</div>
     ${wordsHtml(c)}
-    <div class="grow">${sparkline(c.history, c)}</div>
     <div class="facts">
       <span>Chance this loses: <b>${pct(c.prob_lose)}</b></span>
       ${c.stake ? `<span>Paper stake: <b>${money(c.stake)}</b></span>` : `<span>${esc(bestAmong)}</span>`}
@@ -310,6 +411,7 @@ function backHtml(c, popup = false) {
   const agents = `${pickHtml(c)}<div data-info="forecast"></div>${wordsBackHtml(c)}`;
   const body = [
     sec("The price", priceBlock(c)),
+    snapBackHtml(c),
     isProp(c) ? sec(`Every line for ${esc(c.player)} ${q("props", "What is a player prop?")}`, `<div data-info="player"><p class="small muted">Loading the books' lines…</p></div>`) : "",
     sec("What the agents think", agents),
     sec(isProp(c) ? "The two teams" : "Team form", `<div data-info="form"><p class="small muted">Loading this season's results…</p></div>`),
@@ -861,6 +963,7 @@ export async function render(view, { actions, isCurrent, isActive, reload }) {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (e.target.closest && e.target.closest(".back-body")) return;      // scrolling the back of a card
       e.preventDefault();
+      if (e.key === "ArrowUp" && i === 0 && reel.scrollTop <= 2) { location.hash = "#/home"; return; }   // above the first card: home
       scrollToIndex(Math.max(0, Math.min(cards.length, i + (e.key === "ArrowDown" ? 1 : -1))));
     } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       const card = currentCard();
@@ -882,6 +985,52 @@ export async function render(view, { actions, isCurrent, isActive, reload }) {
     }
   }
   document.addEventListener("keydown", onKey);
+
+  // Above the first card is home: pull down (touch) or scroll up (wheel) once more when already at the top.
+  // "Already" matters: a scroll that just arrived at the first card doesn't carry on to home.
+  const hint = document.createElement("div");
+  hint.className = "pull-home";
+  hint.setAttribute("aria-hidden", "true");
+  view.appendChild(hint);
+  const PULL = 80;
+  let topSince = performance.now() - 1000;
+  reel.addEventListener("scroll", () => {
+    if (reel.scrollTop <= 2) { if (topSince == null) topSince = performance.now(); } else topSince = null;
+  }, { passive: true });
+  const settled = (ms) => topSince != null && performance.now() - topSince > ms;
+  function showHint(amount) {
+    const k = Math.min(1, amount / PULL);
+    hint.textContent = k >= 1 ? "Release for home" : "Pull for home";
+    hint.classList.toggle("ready", k >= 1);
+    hint.style.opacity = String(k);
+    hint.style.transform = `translate(-50%, ${(-40 + 46 * k).toFixed(0)}px)`;
+  }
+  const hideHint = () => { hint.style.opacity = "0"; hint.style.transform = "translate(-50%, -40px)"; };
+  const goHome = () => { hideHint(); if (isActive()) location.hash = "#/home"; };
+  let pullY = null, pulled = 0;
+  reel.addEventListener("touchstart", (e) => {
+    pullY = e.touches.length === 1 && settled(250) && !e.target.closest(".back-body, .flipped") ? e.touches[0].clientY : null;
+    pulled = 0;
+  }, { passive: true });
+  reel.addEventListener("touchmove", (e) => {
+    if (pullY == null) return;
+    pulled = e.touches[0].clientY - pullY;
+    if (pulled > 8 && reel.scrollTop <= 2) showHint(pulled); else hideHint();
+  }, { passive: true });
+  reel.addEventListener("touchend", () => {
+    if (pullY != null && pulled >= PULL && reel.scrollTop <= 2) goHome(); else hideHint();
+    pullY = null;
+  }, { passive: true });
+  let wheel = 0, wheelAt = 0;
+  reel.addEventListener("wheel", (e) => {
+    if (e.deltaY >= 0 || !settled(400) || e.target.closest(".back-body")) { wheel = 0; return; }
+    const now = performance.now();
+    if (now - wheelAt > 450) wheel = 0;
+    wheelAt = now;
+    wheel -= e.deltaY;
+    showHint(wheel);
+    if (wheel >= PULL) { wheel = 0; goHome(); } else setTimeout(() => { if (performance.now() - wheelAt > 400) hideHint(); }, 450);
+  }, { passive: true });
 
   // A mock bet moves its card to My bets > Open, so it leaves the feed (no undo: cancel it there instead).
   function onPlaced(e) {

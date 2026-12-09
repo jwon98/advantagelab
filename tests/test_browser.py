@@ -275,7 +275,10 @@ def test_card_words_trend_sheet_and_details(written, page, browser, server):
     first = cards(page).first
     words = first.locator(".words")
     assert "won 8 of their 12 home games" in words.locator(".trend").inner_text()
-    assert words.locator(".pc.pro").count() == 1 and words.locator(".pc.con").count() == 1
+    # this card has a season of results, so the front leads with the stats snapshot and the pros and cons move
+    # to the back (there isn't room for both on a phone)
+    assert first.locator(".snap .snap-line").count() == 1
+    assert words.locator(".pc.pro").count() == 0 and words.locator(".pc.con").count() == 0
     box, vh = first.locator(".card-actions").bounding_box(), page.viewport_size["height"]
     assert box["y"] + box["height"] <= vh - 62                 # still fits with the words on it
     first.get_by_role("button", name="How we got this").click()
@@ -304,9 +307,11 @@ def test_card_words_trend_sheet_and_details(written, page, browser, server):
     small.goto(server + "/?noprefetch#/feed")
     small.wait_for_selector(".card")
     c = small.locator(".reel .card").first
-    assert c.locator(".words .trend").is_visible() and not c.locator(".words .pc").first.is_visible()
-    link, trend = c.locator(".words .trend .link").bounding_box(), c.locator(".words .trend").bounding_box()
-    assert link["y"] + link["height"] <= trend["y"] + trend["height"] + 1     # never clipped by the trend box
+    # a short phone keeps the snapshot headline and its compact strip, and leaves the words for the back
+    assert c.locator(".snap .snap-line").is_visible() and c.locator(".snap-mini").is_visible()
+    assert not c.locator(".bars").first.is_visible() and not c.locator(".words").is_visible()
+    head, grow = c.locator(".snap .snap-line").bounding_box(), c.locator(".grow").bounding_box()
+    assert head["y"] + head["height"] <= grow["y"] + grow["height"] + 1      # never clipped
     box = c.locator(".card-foot").bounding_box()
     assert box["y"] + box["height"] <= 640 - 62
     ctx.close()
@@ -689,3 +694,77 @@ def test_injury_news_is_parsed_into_teams_and_statuses(page):
     assert buf["notes"] == [{"label": "Out", "text": "None listed."}]
     assert buf["players"] == [{"name": "CB Christian Benford, DT T.J. Sanders", "status": "Questionable / IR",
                                "kind": "warn", "detail": ""}]
+
+
+# --- home, and the stats snapshot on the front of a card -------------------------------------------------------
+
+def season_games():
+    """Ten finished games for each team in the fixture, so every game-line card has a snapshot."""
+    from datetime import date
+
+    from tests.oddsrows import AWAY, HOME
+
+    gs = []
+    for i in range(10):
+        d = (date(2026, 11, 14) + timedelta(days=2 * i)).isoformat()
+        gs.append({"sport": "basketball_nba", "game_id": f"h{i}", "season": 2026, "game_date": d, "home_team": HOME,
+                   "away_team": "Miami Heat", "home_score": 112 if i % 3 else 101, "away_score": 104,
+                   "playoff": False, "neutral": False})
+        gs.append({"sport": "basketball_nba", "game_id": f"a{i}", "season": 2026, "game_date": d, "home_team": "Orlando Magic",
+                   "away_team": AWAY, "home_score": 108, "away_score": 115 if i % 2 else 99,
+                   "playoff": False, "neutral": False})
+    return gs
+
+
+def test_home_page_and_the_way_back_from_the_feed(browser, server, market, monkeypatch):
+    from advantagelab import stats
+
+    monkeypatch.setattr(stats, "load_doc", lambda sport, max_age=600: {"games": season_games()} if sport == "basketball_nba" else None)
+    monkeypatch.setattr(app_module, "status", lambda: {"last_run": None, "upcoming_games": {"basketball_nba": 1}})
+    ctx = browser.new_context(**PHONE)
+    p = ctx.new_page()
+    pin_clock(p)
+    errors = []
+    p.on("pageerror", lambda e: errors.append(str(e)))
+    p.goto(server + "/?noprefetch")                                     # no address: home
+    p.wait_for_selector(".home-title")
+    text = p.locator(".home").inner_text()
+    assert "Advantage" in text and "Lab" in text and "proven, not promised" in text and "21+" in text
+    assert p.locator(".topbar .brand svg").count() == 0                 # a wordmark, no logo
+    assert p.evaluate("document.documentElement.scrollWidth") <= 390
+    p.get_by_role("link", name="Open the feed").click()
+    p.wait_for_selector("[data-view=feed]:not([hidden]) .card")
+    # the front of every game-line card has this bet in recent games, with its line and a bar per game
+    snap = p.locator(".reel .card").first.locator(".snap")
+    assert "of their last 10" in snap.locator(".snap-line").inner_text()
+    assert snap.locator(".bfill").count() == 10 and snap.locator(".bline").count() == 1
+    assert p.locator(".spark").count() == 0
+    box, vh = p.locator(".reel .card").first.locator(".card-actions").bounding_box(), p.viewport_size["height"]
+    assert box["y"] + box["height"] <= vh - 62                         # the buttons still fit on the card
+    # up from the first card goes home; the wordmark does too
+    p.locator(".reel").focus()
+    p.keyboard.press("ArrowUp")
+    p.wait_for_function("location.hash === '#/home'")
+    p.wait_for_selector("[data-view=home]:not([hidden])")
+    p.keyboard.press("ArrowDown")                                      # and down from home is the feed again
+    p.wait_for_function("location.hash === '#/feed'")
+    p.locator(".topbar .brand").click()
+    p.wait_for_function("location.hash === '#/home'")
+    ctx.close()
+    assert not errors, errors
+
+
+def test_the_back_of_a_card_has_the_season_against_this_line(page, market, monkeypatch):
+    from advantagelab import stats
+
+    from advantagelab import snapshot
+
+    monkeypatch.setattr(stats, "load_doc", lambda sport, max_age=600: {"games": season_games()} if sport == "basketball_nba" else None)
+    snapshot.clear_cache()                                             # the first load cached an empty season
+    page.reload()
+    page.wait_for_selector(".reel .card .snap")
+    first = page.locator(".reel .card").first
+    first.locator("[data-flip]").click()
+    page.wait_for_selector(".card.flipped .back-body .kv")
+    back = first.locator(".back-body").inner_text()
+    assert "This bet in past games" in back and "Would have won, this season" in back

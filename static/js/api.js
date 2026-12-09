@@ -43,6 +43,7 @@ async function change(method, url, body) {
 
 export const api = {
   feed: () => get("/api/feed"),
+  status: () => call("GET", "/api/status"),
   settings: (values) => change("PUT", "/api/settings", values),
   swipe: (card, action) => change("POST", "/api/swipes", { card, action }),
   undo: (cardId) => change("DELETE", `/api/swipes/${encodeURIComponent(cardId)}`),

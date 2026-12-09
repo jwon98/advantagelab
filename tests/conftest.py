@@ -34,16 +34,17 @@ def _offline(monkeypatch, tmp_path):
     monkeypatch.setattr(nflverse, "fetch_csv", no_download)
     monkeypatch.setattr(config, "BALLDONTLIE_API_KEY", "")
     monkeypatch.setattr(config, "CARD_BUILDER", "off")
+    monkeypatch.setattr(config, "PLAYER_LOGS", "off")       # the hourly Kalshi/nflverse top-up (tests/test_snapshot.py fakes it)
 
 
 @pytest.fixture(autouse=True)
 def _fresh_ledger():
     """Each test gets its own in-memory ledger."""
-    from advantagelab import ask, cardbuilder, feed, ledger, mockbets, quotes, stats, users
+    from advantagelab import ask, cardbuilder, feed, ledger, mockbets, playerlogs, quotes, snapshot, stats, users
 
     resets = (ledger.reset_default_backend, mockbets.reset_default_backend, users.reset_default_backend,
               quotes.clear_cache, feed.clear_cache, cardbuilder.reset_default_store, stats.clear_cache,
-              ask.clear_cache)
+              ask.clear_cache, snapshot.clear_cache, playerlogs.clear_cache)
     for reset in resets:
         reset()
     yield

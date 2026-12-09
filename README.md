@@ -28,14 +28,18 @@ The app is built for a phone but works on a desktop. The first page load after a
 
 ### 1. Pick your sportsbooks, swipe, save, and see the live status
 
-1. Open the app. You land on **Feed**.
+1. Open the app. You land on the home page. Tap **Open the feed** (or swipe up, or press ↓).
+   - To come back home later: tap **Advantage Lab** at the top left, or pull down on the first card.
 2. Tap the sliders button at the top right (**Feed settings**). Under **Sportsbooks**, turn on exactly
    two books, for example **DraftKings** and **FanDuel**. Tap **Save**.
    - You should see: the feed reloads. Every card now shows a price at one of those two books
      ("Knicks win, at FanDuel, +120").
 3. Scroll down through five cards (scroll, swipe up, or press ↓). On each card, read the big number:
    the estimated value per $100 at the best of your books, the fair chance vs the chance the price
-   implies, and the "chance this loses".
+   implies, and the "chance this loses". Under it, a headline and small bars show how this exact bet
+   would have done lately, measured against the card's own line: for a player prop, the player's last games as bars
+   with the line drawn across ("Under 10 points in 4 straight games"), plus the season average and the
+   last 5. For a team bet, each team's recent results against this spread or total.
    - "Edge found" cards are the agents' picks. "Above your minimum" cards are best prices worth more
      than your minimum edge ($1 per $100 unless you change it). "Best price" cards cover every other
      upcoming game and player prop and usually show a small negative value, which is the books' cut.
@@ -46,7 +50,9 @@ The app is built for a phone but works on a desktop. The first page load after a
    the fair chance, what the agents think (the agent's pick if there is one, the Forecaster's view, and
    every pro and con with the facts it cites), both teams' form this season, the latest injury news the
    Forecaster found, the price at each of your books, and how the line moved. Player prop cards show
-   every sportsbook's line for that player on one chart, with the props model's curve. Tap **Back** to
+   every sportsbook's line for that player on one chart, with the props model's curve, and the player's
+   whole season against this line: average, median, high and low, home and road, the record against this
+   opponent, and the game log. Tap **Back** to
    flip it again (or tap anywhere on the back). Tap **How we got this** under a trend to see its SQL and
    the result row. A small **?** next to a betting term (moneyline, spread, American odds, the books' cut,
    and more) explains it in plain words.
@@ -208,7 +214,8 @@ All of it runs in Google Cloud, region `us-east1`:
   `launcher python -m advantagelab.collector`. Keys come from Secret Manager (`ODDS_API_KEY`,
   `BALLDONTLIE_API_KEY`). After new prices it also refreshes the results data (once a day) and has the
   card builder write cards with Gemini on Vertex AI (`CARD_BUILDER=off` turns that off). The Forecaster
-  runs in the pick windows, once per game (`FORECASTER=off` turns it off). `TRACING=on` here too.
+  runs in the pick windows, once per game (`FORECASTER=off` turns it off). Once an hour it adds new
+  player game logs for the cards' "Past games" (`PLAYER_LOGS=off` turns that off). `TRACING=on` here too.
 - **Schedule:** Cloud Scheduler job `collector-every-5-min`, which starts the collector job every
   5 minutes.
 - **Shared state:** snapshots and the collector's state file live in the Cloud Storage bucket, so every
@@ -267,6 +274,9 @@ advantagelab/stats.py       results data for trends: the team_games table, read-
 advantagelab/llm.py         Gemini calls on Vertex AI: JSON with a schema, retries, a cap on parallel calls
 advantagelab/feed.py        feed cards ("Edge found" picks re-priced at your books, "Above your minimum" and
                             "Best price" cards, incl. player props), saved cards' live status
+advantagelab/snapshot.py    "Past games" on a card: each team's or player's recent games measured against the card's line (code only)
+advantagelab/playerlogs.py  player game logs for that: NBA from Kalshi's settled player stats, NFL from nflverse,
+                            topped up hourly by the collector
 advantagelab/cardinfo.py    the back of a card: team form, every line for a player, the Forecaster's view (code only)
 advantagelab/pickemboard.py the PrizePicks tab: every line priced from the books, best 2-pick pairs, next lines due
 advantagelab/pickalt.py     PrizePicks goblins and demons: fair chances from the books' alternate ladders, the
@@ -275,6 +285,7 @@ advantagelab/users.py       per-user settings (books, sports, bet types, minimum
                             bringing back passed cards (Firestore)
 advantagelab/ask.py         Ask tab: per-user read-only database, SQL writer, answer writer, number and chart checks
 static/                the web page: plain HTML, CSS and JavaScript modules, no build step
+static/js/home.js      the home page (pull down on the first card or tap the name to get there)
 static/js/feed.js      the swipe feed (scroll-snap reel, drag to save or pass, keys, undo, flip a card)
 static/js/pickem.js    the PrizePicks tab (lines, best pairs, goblins and demons, build your own pair, mock entries)
 static/js/bets.js      My bets: Saved, Open and Settled lists, card details popup, clear a list
