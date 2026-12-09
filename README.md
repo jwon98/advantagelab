@@ -179,7 +179,8 @@ uv run app.py                    # http://localhost:8080
 Records Kalshi prices (free, every run) and sportsbook odds from The Odds API. Sportsbook pulls happen
 only in a few daily "pick windows" and just before games start, to stay inside the free plan's 500
 credits a month. Each pull covers the rest of today and all of tomorrow (US Eastern). When neither has a game in
-any sport, it reaches to the next day that does, so the feed is never empty. One pull costs the same however many
+any sport, it reaches to the next day that does. If none of the games ahead has a price yet (say, late at night
+after the last game started), one "fill" pull goes ahead at any hour, so the feed is never empty. One pull costs the same however many
 games it returns. Player props cost 1 credit per game per prop type, so each game gets one prop pull
 about 3 hours before it starts, an earlier one for the feed and the PrizePicks tab (around 6 pm ET the evening
 before while 150+ credits are left, `PROPS_NEXT_DAY=off` to stop it, otherwise around 11 am ET that day. No

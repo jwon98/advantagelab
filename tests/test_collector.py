@@ -36,6 +36,11 @@ def fixture(name):
         return json.load(f)
 
 
+def priced(sport, *starts):
+    """State as a real run leaves it: the games a pull returned wait in to_score."""
+    return {"to_score": {sport: {f"g{i}": odds_api.iso(t) for i, t in enumerate(starts)}}}
+
+
 def budget(**kw):
     base = dict(markets=["h2h", "spreads", "totals"], bookmakers=[f"b{i}" for i in range(10)], reserve=60,
                 daily_cap=40, pick_windows=[11, 15, 18], lookahead_hours=30, closing_lead_minutes=10,
@@ -60,12 +65,13 @@ def test_pick_window_due():
 
 
 def test_before_first_window_nothing_due():
-    pulls, _ = plan_run(et(4, 9), {NBA: [et(4, 19)]}, {}, budget())
+    # the game was already priced (yesterday evening's pull), so nothing until the 11 am window
+    pulls, _ = plan_run(et(4, 9), {NBA: [et(4, 19)]}, priced(NBA, et(4, 19)), budget())
     assert pulls == []
 
 
 def test_window_already_done():
-    state = {"pick_done": {NBA: {"2026-12-04": [11]}}}
+    state = {"pick_done": {NBA: {"2026-12-04": [11]}}, **priced(NBA, et(4, 19))}
     pulls, _ = plan_run(et(4, 12), {NBA: [et(4, 19)]}, state, budget())
     assert pulls == []
 
@@ -73,7 +79,7 @@ def test_window_already_done():
 def test_missed_windows_caught_up_once():
     pulls, _ = plan_run(et(4, 16), {NBA: [et(4, 19)]}, {}, budget())
     assert pulls[0]["window"] == 15 and pulls[0]["windows_covered"] == [11, 15]
-    state = {}
+    state = priced(NBA, et(4, 19))
     collector.mark_done(state, pulls[0], et(4, 16), 3)
     assert state["pick_done"][NBA]["2026-12-04"] == [11, 15]
     assert state["spent"]["2026-12-04"] == 3
@@ -96,11 +102,28 @@ def test_window_is_today_and_tomorrow_or_the_next_game_day():
     assert collector.horizon(now, {}) == et(6, 0)
 
 
+def test_fill_pull_at_night_when_no_game_ahead_has_a_price():
+    games = {NFL: [et(10, 20, 15)], NBA: []}
+    # 12:45 am Wednesday: no pick window, but nothing ahead is priced, so the feed would be empty
+    pulls, _ = plan_run(et(9, 0, 45), games, {}, budget())
+    assert [(p["sport"], p["kind"], p.get("fill")) for p in pulls] == [(NFL, "pick", True)]
+    state = {}
+    collector.mark_done(state, pulls[0], et(9, 0, 45), 3)
+    assert state["fill_at"][NFL] == odds_api.iso(et(9, 0, 45)) and "pick_done" not in state
+    # the books returned nothing: no retry for 3 hours
+    assert plan_run(et(9, 1, 30), games, state, budget())[0] == []
+    assert len(plan_run(et(9, 3, 50), games, state, budget())[0]) == 1
+    # once a game ahead is priced, no more night pulls (the pick windows take over)
+    priced = {"to_score": {NFL: {"g1": odds_api.iso(et(10, 20, 15))}}}
+    assert plan_run(et(9, 1, 30), games, priced, budget())[0] == []
+    assert plan_run(et(9, 11, 5), games, priced, budget())[0][0]["window"] == 11
+
+
 # --- plan_run: closing pulls ---
 
 def test_closing_cluster_merges_nearby_starts():
     starts = [et(4, 19), et(4, 19, 10), et(4, 19, 30), et(4, 22)]
-    state = {"pick_done": {NBA: {"2026-12-04": [11, 15, 18]}}}
+    state = {"pick_done": {NBA: {"2026-12-04": [11, 15, 18]}}, **priced(NBA, *starts)}
     pulls, _ = plan_run(et(4, 18, 52), {NBA: starts}, state, budget())
     assert len(pulls) == 1
     p = pulls[0]
@@ -123,7 +146,8 @@ def test_closing_and_window_in_one_call():
 
 
 def test_closing_not_due_too_early():
-    pulls, _ = plan_run(et(4, 18, 45), {NBA: [et(4, 19)]}, {"pick_done": {NBA: {"2026-12-04": [11, 15, 18]}}}, budget())
+    state = {"pick_done": {NBA: {"2026-12-04": [11, 15, 18]}}, **priced(NBA, et(4, 19))}
+    pulls, _ = plan_run(et(4, 18, 45), {NBA: [et(4, 19)]}, state, budget())
     assert pulls == []
 
 

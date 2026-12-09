@@ -12,6 +12,8 @@ Each run:
    - "closing": the first start in a group of games is within CLOSING_LEAD_MINUTES. Games starting within
      CLUSTER_MINUTES of each other share one closing pull. The closing line of a game is the last price
      recorded before it started.
+   - "fill": no game in the window has been priced yet (the feed would be empty), at any hour. Once per
+     FILL_RETRY_HOURS per sport at most.
    One /odds call returns every upcoming game in the window, so a sport never needs two calls in one run. The window
    is the rest of today and all of tomorrow (US Eastern), or up to the next day with games if both are empty.
 4. The budget guard: pick-window pulls stop when credits left would fall under ODDS_RESERVE or today's spend
@@ -49,6 +51,7 @@ SCORES_LATE_EVERY_HOURS = 12  # ... is only checked this often, so it can't burn
 SCORES_COST = 2
 GIVE_UP_HOURS = 72            # /scores only reaches 3 days back, so stop asking after that
 EVENTS_REFRESH_MINUTES = 30
+FILL_RETRY_HOURS = 3      # a "fill" pull (feed would be empty) is tried at most this often per sport
 SETTLED_REFRESH_MINUTES = 60
 
 
@@ -109,6 +112,11 @@ def plan_run(now: datetime, starts: dict[str, list[datetime]], state: dict, budg
     spent_today = (state.get("spent") or {}).get(day, 0)
     planned = 0
     until = horizon(now, starts, budget.lookahead_hours)
+    # The feed shows the games of the newest pulls. If none of the games ahead has been priced yet (say, late at
+    # night after the last game started), a "fill" pull goes ahead at any hour, so the feed is never empty. At most
+    # once per FILL_RETRY_HOURS per sport, in case the books return no games.
+    priced = {s: {_parse(t) for t in (state.get("to_score") or {}).get(s, {}).values()} for s in starts}
+    feed_empty = not any(t in priced[s] for s, times in starts.items() for t in times if now < t <= until)
     for sport, times in starts.items():
         upcoming = sorted(t for t in times if now < t <= until)
         if not upcoming:
@@ -122,7 +130,10 @@ def plan_run(now: datetime, starts: dict[str, list[datetime]], state: dict, budg
         done = set(state.get("pick_done", {}).get(sport, {}).get(day, []))
         due = [h for h in budget.pick_windows if now_et.hour >= h]
         window = max(due) if due and max(due) not in done else None
-        if not cluster and window is None:
+        last_fill = (state.get("fill_at") or {}).get(sport)
+        fill = (feed_empty and not cluster and window is None
+                and (not last_fill or now - _parse(last_fill) >= timedelta(hours=FILL_RETRY_HOURS)))
+        if not cluster and window is None and not fill:
             continue
         kind = "closing" if cluster else "pick"
         cost = budget.cost
@@ -138,6 +149,8 @@ def plan_run(now: datetime, starts: dict[str, list[datetime]], state: dict, budg
         item = {"sport": sport, "kind": kind, "cost": cost, "window": window,
                 "windows_covered": sorted(h for h in due if h not in done) if window is not None else [],
                 "closing_starts": [_iso(t) for t in cluster], "games_upcoming": len(upcoming)}
+        if fill:
+            item["fill"] = True
         if ok:
             pulls.append(item)
             planned += cost
@@ -319,6 +332,8 @@ def mark_done(state: dict, pull: dict, now: datetime, spent: int) -> None:
         done = state.setdefault("pick_done", {}).setdefault(sport, {}).setdefault(day, [])
         done.extend(h for h in pull["windows_covered"] if h not in done)
         done.sort()
+    if pull.get("fill"):
+        state.setdefault("fill_at", {})[sport] = _iso(now)
     if pull.get("closing_starts"):
         cov = state.setdefault("closing_covered", {}).setdefault(sport, [])
         cov.extend(s for s in pull["closing_starts"] if s not in cov)
