@@ -204,7 +204,10 @@ def get_pickem(request: Request):
     settings = users.get_settings(user)
     state = feed.cached("state", _state)
     alt = feed.cached("altprops", lambda: _alt_rows(now))
-    return pickemboard.board(quotes.current(now), feed.ledger_entries(), settings, now, state, alt)
+    data = pickemboard.board(quotes.current(now), feed.ledger_entries(), settings, now, state, alt)
+    # the pairs this user saved, so their cards show it (a save goes to My bets, like a feed card's)
+    data["saved"] = [s["card_id"] for s in users.swipes(user) if s["action"] == "save" and not s.get("removed_at")]
+    return data
 
 
 def _alt_rows(now) -> list[dict]:

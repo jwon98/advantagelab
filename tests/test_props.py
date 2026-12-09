@@ -323,6 +323,26 @@ def test_morning_prop_pull_is_display_only_and_leaves_room_for_the_pick_pull(mon
     assert st["props"][EV]["early_at"] == iso(eleven) and "pick_at" not in st["props"][EV]
 
 
+def test_evening_pull_brings_tomorrows_props_while_credits_last(monkeypatch):
+    monkeypatch.setattr(config, "PROPS", "on")
+    monkeypatch.setattr(config, "PROPS_EARLY", "on")
+    monkeypatch.setattr(config, "PROPS_NEXT_DAY", "on")
+    monkeypatch.setattr(config, "PROPS_NEXT_HOUR_ET", 18)
+    monkeypatch.setattr(config, "PROPS_NEXT_MIN_CREDITS", 150)
+    tomorrow = games(START + timedelta(days=1))
+    evening = datetime(2026, 12, 5, 23, 5, tzinfo=timezone.utc)                  # 6:05 pm ET
+    assert collector.plan_props(evening - timedelta(hours=2), tomorrow, {"credits": {"remaining": 400}})[0] == []
+    (pull,), _ = collector.plan_props(evening, tomorrow, {"credits": {"remaining": 400}})
+    assert pull["stage"] == "early"                       # the same display-only pull: no scout runs on it
+    # done tonight, so the morning doesn't buy it again
+    state = {"credits": {"remaining": 400}, "props": {EV: {"start": iso(START + timedelta(days=1)), "early_at": iso(evening)}}}
+    assert collector.plan_props(evening + timedelta(hours=17), tomorrow, state)[0] == []
+    # only while credits are plentiful
+    cost = len(collector._prop_markets(NBA, "early"))
+    pulls, skipped = collector.plan_props(evening, tomorrow, {"credits": {"remaining": 150 + cost - 1}})
+    assert pulls == [] and "tonight" in skipped[0]["why"]
+
+
 # --- grading from Kalshi's settlement ----------------------------------------------------------------------------
 
 def logged_prop_pick(ledger):

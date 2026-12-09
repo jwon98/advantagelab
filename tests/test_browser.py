@@ -204,7 +204,7 @@ def test_other_pages_render(page, market, server):
     page.goto(f"{server}/?noprefetch#/saved")                         # the old Saved tab lands on My bets, Saved list
     page.wait_for_function("document.getElementById('view').innerText.includes('Nothing saved yet')")
     assert page.url.endswith("#/bets?tab=saved")
-    for tab, text in (("bets", "Nothing saved yet"), ("how", "Log the pick"),
+    for tab, text in (("bets", "Nothing saved yet"), ("how", "Log it, then grade it"),
                       ("scoreboard", "Scoreboard"), ("ask", "What you can ask about")):
         page.goto(f"{server}/?noprefetch#/{tab}")
         page.wait_for_function(f"document.getElementById('view').innerText.includes({text!r})")
@@ -446,6 +446,9 @@ def test_prizepicks_tab_pairs_builder_and_mock_entry(browser, server, pickem_mar
     lines = p.locator(".line-btn:not(.goblin):not(.demon)")
     lines.nth(0).click()
     assert "Pick one more" in p.locator(".tray").inner_text()
+    # the rest of that game is greyed out: two picks from one game don't simply multiply
+    assert p.locator(".line-btn.blocked").count() > 0
+    assert "Same game as your first pick" in p.locator(".line-btn.blocked").first.inner_text()
     other = p.locator(".line-btn:not(.goblin):not(.demon)", has_text="Ja Morant").first
     if "Jayson Tatum" in lines.nth(0).inner_text() or "Jalen Duren" in lines.nth(0).inner_text():
         other.click()
@@ -465,6 +468,10 @@ def test_prizepicks_tab_pairs_builder_and_mock_entry(browser, server, pickem_mar
     assert p.locator(".tray [data-mock]").count() == 0
     p.locator(".tray [data-clear]").click()
     assert p.evaluate("document.documentElement.scrollWidth") <= size["viewport"]["width"]
+    # save the second pair: it shows as saved and lands in My bets, Saved
+    second = p.locator(".pp-card.pair").nth(1)
+    second.locator("[data-save]").click()
+    p.wait_for_function("document.querySelectorAll('.pp-card [data-save][aria-pressed=true]').length === 1")
     # mock entry from the best pair, then My bets
     first.locator("[data-mock]").click()
     p.locator(".sheet input").fill("20")
@@ -475,6 +482,8 @@ def test_prizepicks_tab_pairs_builder_and_mock_entry(browser, server, pickem_mar
     p.goto(server + "/?noprefetch#/bets?tab=open")
     p.wait_for_selector("[data-view=bets] .item")
     assert "PrizePicks 2-pick" in p.locator("[data-view=bets] .item").first.inner_text()
+    p.goto(server + "/?noprefetch#/bets?tab=saved")
+    p.wait_for_function("document.querySelector('[data-view=bets]').innerText.includes('PrizePicks')")
     ctx.close()
     assert not errors, errors
 

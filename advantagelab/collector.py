@@ -12,10 +12,12 @@ Each run:
    - "closing": the first start in a group of games is within CLOSING_LEAD_MINUTES. Games starting within
      CLUSTER_MINUTES of each other share one closing pull. The closing line of a game is the last price
      recorded before it started.
-   One /odds call returns every upcoming game in the window, so a sport never needs two calls in one run.
+   One /odds call returns every upcoming game in the window, so a sport never needs two calls in one run. The window
+   is the rest of today and all of tomorrow (US Eastern), or up to the next day with games if both are empty.
 4. The budget guard: pick-window pulls stop when credits left would fall under ODDS_RESERVE or today's spend
    would pass ODDS_DAILY_CAP. Closing pulls matter most for grading, so they only stop under a small floor.
-5. Player props (paid, one call per game): a morning pull (display only, no scouts) for the day's later games, a
+5. Player props (paid, one call per game): a morning pull (display only, no scouts) for the day's later games (or the
+   evening before, while credits are plentiful), a
    pick pull PROPS_PICK_MINUTES before each start, then the Props
    Scout and the Pick'em Scout (PrizePicks 2-pick entries, priced by the same pull's sportsbook lines). A closing pull PROPS_CLOSE_MINUTES before the start only for games that got a prop pick or entry. Props have
    their own daily cap and stop at PROPS_RESERVE, so they never take credits from the game lines. Kalshi's
@@ -79,6 +81,23 @@ def et_day(now: datetime) -> str:
     return now.astimezone(ET).date().isoformat()
 
 
+def _end_of_et_day(t: datetime, days_after: int = 0) -> datetime:
+    local = t.astimezone(ET)
+    nxt = (local + timedelta(days=days_after + 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return nxt.astimezone(timezone.utc)
+
+
+def horizon(now: datetime, starts: dict[str, list[datetime]], lookahead_hours: int | None = None) -> datetime:
+    """How far ahead the paid /odds pulls reach: at least LOOKAHEAD_HOURS and the end of tomorrow (US Eastern). If
+    no sport has a game before then, the end of the next day that has one, so the feed always has games to show."""
+    base = max(now + timedelta(hours=config.LOOKAHEAD_HOURS if lookahead_hours is None else lookahead_hours),
+               _end_of_et_day(now, 1))
+    later = sorted(t for times in starts.values() for t in times if t > now)
+    if later and later[0] > base:
+        return _end_of_et_day(later[0])
+    return base
+
+
 # --- deciding what to pay for (pure, tested with a fake clock) ----------------------------------------------
 
 def plan_run(now: datetime, starts: dict[str, list[datetime]], state: dict, budget: Budget) -> tuple[list[dict], list[dict]]:
@@ -89,8 +108,9 @@ def plan_run(now: datetime, starts: dict[str, list[datetime]], state: dict, budg
     remaining = (state.get("credits") or {}).get("remaining")
     spent_today = (state.get("spent") or {}).get(day, 0)
     planned = 0
+    until = horizon(now, starts, budget.lookahead_hours)
     for sport, times in starts.items():
-        upcoming = sorted(t for t in times if now < t <= now + timedelta(hours=budget.lookahead_hours))
+        upcoming = sorted(t for t in times if now < t <= until)
         if not upcoming:
             continue
         covered = set(state.get("closing_covered", {}).get(sport, []))
@@ -154,6 +174,10 @@ def plan_props(now: datetime, games: dict[str, list[dict]], state: dict) -> tupl
     seen = state.get("props") or {}
     planned = 0
     early_open = config.PROPS_EARLY == "on" and now.astimezone(ET).hour >= config.PROPS_EARLY_HOUR_ET
+    # the evening pull for tomorrow's games (the same display-only stage), only while credits are plentiful
+    tomorrow = et_day(now + timedelta(days=1)) if (
+        config.PROPS_EARLY == "on" and config.PROPS_NEXT_DAY == "on"
+        and now.astimezone(ET).hour >= config.PROPS_NEXT_HOUR_ET) else None
     # credits today's pick pulls will still need: early pulls never take them
     pick_owed = sum(len(_prop_markets(sport, "pick")) for sport, gs in games.items() for g in gs
                     if _parse(g["commence_time"]) > now and et_day(_parse(g["commence_time"])) == day
@@ -177,6 +201,8 @@ def plan_props(now: datetime, games: dict[str, list[dict]], state: dict) -> tupl
                 stage = "pick"
             elif early_open and et_day(_parse(g["commence_time"])) == day and not st.get("early_at"):
                 stage = "early"
+            elif tomorrow and et_day(_parse(g["commence_time"])) == tomorrow and not st.get("early_at"):
+                stage = "early"
             else:
                 continue
             pull_markets = _prop_markets(sport, stage)
@@ -188,6 +214,10 @@ def plan_props(now: datetime, games: dict[str, list[dict]], state: dict) -> tupl
                 skipped.append({**item, "why": f"credits left would fall under the props reserve ({config.PROPS_RESERVE})"})
             elif spent + planned + cost > config.PROPS_DAILY_CAP:
                 skipped.append({**item, "why": f"today's prop spend would pass the props daily cap ({config.PROPS_DAILY_CAP})"})
+            elif (stage == "early" and et_day(_parse(g["commence_time"])) != day and left is not None
+                  and left < config.PROPS_NEXT_MIN_CREDITS):
+                skipped.append({**item, "why": f"tomorrow's props are pulled tonight only while {config.PROPS_NEXT_MIN_CREDITS} "
+                                               "credits or more would be left"})
             elif stage == "early" and spent + planned + cost + pick_owed > config.PROPS_DAILY_CAP:
                 skipped.append({**item, "why": "the morning pull would leave too little of today's props cap for the "
                                                "pulls 3 hours before each game"})
@@ -382,7 +412,7 @@ def refresh_events(api: odds_api.OddsAPI, state: dict, now: datetime) -> dict[st
         soon = any(now < t <= now + timedelta(minutes=60) for t in starts)
         if age is None or age >= refresh_every or (soon and age >= timedelta(minutes=4)):
             try:
-                events = api.events(sport, now, now + timedelta(hours=config.LOOKAHEAD_HOURS))
+                events = api.events(sport, now, now + timedelta(days=config.EVENTS_DAYS))
                 if api.credits.get("last"):
                     state["events_cost"] = api.credits["last"]
                     log.warning("The Odds API charged %s credits for /events. Refreshing events every 6 hours now.",
@@ -626,8 +656,9 @@ def run(dry_run: bool = False, now: datetime | None = None, api: odds_api.OddsAP
 
     api = api or odds_api.OddsAPI()
     starts = refresh_events(api, state, now)
-    report["upcoming_games"] = {s: sum(1 for t in v if now < t <= now + timedelta(hours=budget.lookahead_hours))
-                                for s, v in starts.items()}
+    until = horizon(now, starts, budget.lookahead_hours)
+    report["window_until"] = _iso(until)
+    report["upcoming_games"] = {s: sum(1 for t in v if now < t <= until) for s, v in starts.items()}
     pulls, skipped = plan_run(now, starts, state, budget)
     report["skipped"] = skipped
     report["pulls"] = []
@@ -636,7 +667,7 @@ def run(dry_run: bool = False, now: datetime | None = None, api: odds_api.OddsAP
             report["pulls"].append({**pull, "done": False, "note": "dry run, not pulled"})
             continue
         try:
-            payload = api.odds(pull["sport"], now, now + timedelta(hours=budget.lookahead_hours),
+            payload = api.odds(pull["sport"], now, until,
                                markets=budget.markets, bookmakers=budget.bookmakers)
         except Exception as exc:  # noqa: BLE001
             report["pulls"].append({**pull, "done": False, "error": str(exc)})
@@ -711,7 +742,7 @@ def print_report(rep: dict) -> None:
     print(f"Run at {rep['at']}{' (dry run)' if rep.get('dry_run') else ''}")
     for k, v in rep.get("kalshi", {}).items():
         print(f"  Kalshi {k}: {v}")
-    print(f"  Upcoming games (next {config.LOOKAHEAD_HOURS} h): {rep.get('upcoming_games')}")
+    print(f"  Upcoming games (until {rep.get('window_until')}): {rep.get('upcoming_games')}")
     for p in rep.get("pulls", []):
         if p.get("done"):
             print(f"  Pulled {p['sport']} ({p['kind']}): {p['games']} games, {p['rows']} rows, "

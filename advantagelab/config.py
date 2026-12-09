@@ -86,7 +86,11 @@ ODDS_RESERVE = _int("ODDS_RESERVE", 60)          # stop paid pulls when fewer cr
 ODDS_DAILY_CAP = _int("ODDS_DAILY_CAP", 40)      # most credits to spend in one day (US Eastern)
 # Hours (US Eastern, 24 h clock) for "pick window" pulls of sportsbook odds.
 PICK_WINDOWS_ET = [int(h) for h in _list("PICK_WINDOWS_ET", "11,15,18")]
-LOOKAHEAD_HOURS = _int("LOOKAHEAD_HOURS", 30)    # only pay for games that start within this window
+LOOKAHEAD_HOURS = _int("LOOKAHEAD_HOURS", 30)    # pay for games starting within this window at least ...
+# ... and always for the rest of today and all of tomorrow (US Eastern). If neither has a game in any sport, the
+# window reaches to the end of the next day that has one, so the feed is never empty. One /odds call costs the same
+# however many games it returns, so a longer window costs nothing extra on days that already pay for a pull.
+EVENTS_DAYS = _int("EVENTS_DAYS", 8)             # how far ahead the free /events schedule looks
 CLOSING_LEAD_MINUTES = _int("CLOSING_LEAD_MINUTES", 10)   # closing pull this close to the first start
 CLUSTER_MINUTES = _int("CLUSTER_MINUTES", 15)    # games starting this close together share a closing pull
 
@@ -158,6 +162,11 @@ PROPS_CLOSE_MINUTES = _int("PROPS_CLOSE_MINUTES", 20)   # the closing pull, only
 # day. Display only: the scouts never run on it, so the graded picks keep the same timing.
 PROPS_EARLY = _env("PROPS_EARLY", "on").lower()
 PROPS_EARLY_HOUR_ET = _int("PROPS_EARLY_HOUR_ET", 11)   # the first run at or after this hour (US Eastern)
+# An evening pull (the same display-only "early" pull) for tomorrow's games, so prop cards are there at night too.
+# It replaces the next morning's pull, and only runs while plenty of credits are left.
+PROPS_NEXT_DAY = _env("PROPS_NEXT_DAY", "on").lower()
+PROPS_NEXT_HOUR_ET = _int("PROPS_NEXT_HOUR_ET", 18)
+PROPS_NEXT_MIN_CREDITS = _int("PROPS_NEXT_MIN_CREDITS", 150)  # credits that must be left after the pull
 PROPS_DAILY_CAP = _int("PROPS_DAILY_CAP", 60)          # prop credits per day (US Eastern), on top of ODDS_DAILY_CAP
 PROPS_RESERVE = _int("PROPS_RESERVE", 100)             # no prop pulls once fewer credits than this are left
 # Prop calls ask for these 10 books (still one "region", so the same credits). PrizePicks takes LowVig's place:
@@ -181,6 +190,10 @@ PICKEM_MIN_LEG = _float("PICKEM_MIN_LEG", 0.55)          # each leg's fair chanc
 PICKEM_MAX_LEG = _float("PICKEM_MAX_LEG", 0.75)          # bigger gaps from the books are almost always stale lines or news
 PICKEM_MIN_BOOKS = _int("PICKEM_MIN_BOOKS", 3)           # sportsbooks behind each leg's fair chance
 PICKEM_MAX_AGE_MINUTES = _int("PICKEM_MAX_AGE_MINUTES", 60)   # both legs' lines recorded this recently
+# The tab's "Build your own" list leads with each game's likeliest share of lines, games taking turns, so one game
+# with many lines can't fill the top of the list (two picks from one game can't simply be multiplied).
+PICKEM_BOARD_SHARE = _float("PICKEM_BOARD_SHARE", 0.3)
+PICKEM_BOARD_MIN_PER_GAME = _int("PICKEM_BOARD_MIN_PER_GAME", 4)
 PICKEM_BOARD_PAIRS = _int("PICKEM_BOARD_PAIRS", 12)     # best 2-pick pairs on the PrizePicks tab
 
 # --- the feed ---------------------------------------------------------------------------------------------------

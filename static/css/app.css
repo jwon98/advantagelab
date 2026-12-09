@@ -15,7 +15,7 @@
 
 /* light surfaces (the default, and reset on every surface inside the night) */
 :root, .face, .item, .stat, .rc, .ledger-line, .cal-wrap, .ask-run, details.day, .empty, .line-btn, .tray, .ab, .al,
-.table-view table, .btn, .chip, .icon-btn, .seg, .notice, .ask-form input, .home-card, .settings-box {
+.table-view table, .btn, .chip, .icon-btn, .seg, .notice, .ask-form input, .home-card, .settings-box, .pp-card {
   --paper: #f2f5fa;
   --card: #ffffff;
   --ink: #0d1b34;
@@ -49,7 +49,7 @@
 }
 /* surfaces set their own text color, so nothing inherits the night's light ink */
 .face, .item, .stat, .rc, .ledger-line, .cal-wrap, .ask-run, details.day, .empty, .line-btn, .tray, .ab, .al,
-.table-view table, .btn, .chip, .icon-btn, .seg, .notice, .ask-form input, .home-card, .settings-box { color: var(--ink); }
+.table-view table, .btn, .chip, .icon-btn, .seg, .notice, .ask-form input, .home-card, .settings-box, .pp-card { color: var(--ink); }
 /* the night: text that sits straight on the background */
 main, .topbar, .tabbar {
   --paper: rgba(255, 255, 255, .06);
@@ -302,6 +302,11 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
 .prose { line-height: 1.55; }
 .prose h2 { margin: 22px 0 6px; }
 .prose p, .prose li { color: var(--ink); }
+.scouts { margin: 10px 0 0; display: grid; gap: 8px; }
+.scouts dt { font: 650 15px/1.3 var(--head); margin: 0; padding: 11px 13px 0; border-radius: 12px 12px 0 0;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); border-bottom: 0; }
+.scouts dd { margin: -8px 0 0; padding: 3px 13px 11px; border-radius: 0 0 12px 12px; font-size: 14.5px; line-height: 1.45;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); border-top: 0; color: var(--ink-2); }
 
 /* --- scoreboard ------------------------------------------------------------------------------------------------
    Agents are the story (pen blue), baselines are context (gray). Every row is labeled in text, so color is never
@@ -372,9 +377,9 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
   .words .trend { padding: 5px 8px; }
   .words .trend .tq { -webkit-line-clamp: 2; }
   .words .pc { display: none; }
-  .leg { padding: 6px 8px; gap: 3px; }
-  .leg-sub { display: none; }
-  .legs { gap: 6px; }
+  .card .leg { padding: 6px 8px; gap: 3px; }
+  .card .leg-sub { display: none; }
+  .card .legs { gap: 6px; }
   .card-actions .btn { min-height: 44px; }
   .slide { padding: 8px 10px; }
 }
@@ -390,6 +395,20 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
 .ask-form input:focus { outline: none; border-color: var(--pen); }
 .ask-form .btn[disabled] { opacity: .55; cursor: progress; }
 .ask-examples { margin-bottom: 6px; }
+.topics-lede { margin: -2px 0 10px; }
+.topics { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.topic { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 2px; padding: 12px 13px;
+  border-radius: 14px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); color: #eef2fb;
+  transition: background .15s, border-color .15s, transform .15s; }
+.topic:hover { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.22); }
+.topic:active { transform: scale(.98); }
+.topic:focus-visible { outline: 2px solid #8fb0ff; outline-offset: 2px; }
+.topic.mine { background: rgba(42,92,240,.16); border-color: rgba(122,156,255,.35); }
+.topic-n { font: 700 20px/1.1 var(--head); letter-spacing: -.01em; }
+.topic-n small { font: 500 12px/1 var(--body); color: #a9b6d0; letter-spacing: 0; }
+.topic-name { font-weight: 650; font-size: 14.5px; margin-top: 4px; }
+.topic-d { font-size: 12.5px; line-height: 1.35; color: #a9b6d0; }
+@media (prefers-reduced-motion: reduce) { .topic { transition: none; } .topic:active { transform: none; } }
 .ask-examples .chip { min-height: 34px; font-size: 13.5px; text-align: left; line-height: 1.25; padding: 6px 12px; }
 .ask-run { background: var(--card); border: 1px solid var(--rule); border-radius: 14px; padding: 14px; margin-top: 14px;
   scroll-margin-top: calc(var(--topbar) + 8px); }
@@ -561,6 +580,46 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
 .tray-legs { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
 .tray-leg { display: flex; justify-content: space-between; gap: 8px; }
 .tray-sum { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 14px; }
+
+/* PrizePicks pair cards: a row that swipes sideways on a phone, a grid on a wide screen */
+.pp-reel { display: grid; grid-auto-flow: column; grid-auto-columns: min(88%, 380px); gap: 12px; overflow-x: auto;
+  scroll-snap-type: x mandatory; scroll-padding: 0 14px; padding: 4px 14px 10px; margin: 0 -14px; scrollbar-width: none;
+  overscroll-behavior-x: contain; }
+.pp-reel::-webkit-scrollbar { display: none; }
+.pp-reel:focus-visible { outline: 2px solid #8fb0ff; outline-offset: -2px; border-radius: 16px; }
+@media (min-width: 900px) {
+  .pp-reel { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); overflow: visible; margin: 0; padding: 4px 0 10px; }
+  .pp-count { display: none; }
+}
+.pp-card { scroll-snap-align: start; background: var(--card); border-radius: 18px; padding: 14px; box-shadow: var(--shadow);
+  display: flex; flex-direction: column; min-width: 0; }
+.pp-card .legs { margin: 10px 0 0; }
+.pp-card .acts { display: flex; gap: 8px; margin-top: auto; padding-top: 12px; flex-wrap: wrap; }
+.pp-card .edge-note { margin-top: 8px; }
+.pp-card .sub { margin-top: 8px; }
+.pp-head { display: flex; align-items: center; gap: 8px; }
+.pp-head-note { color: var(--ink-2); flex: 1; min-width: 0; }
+.pp-save { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 12px;
+  border-radius: 999px; border: 1px solid var(--rule); background: var(--card); color: var(--ink); font: 650 13.5px var(--body); cursor: pointer; }
+.pp-save svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.pp-save[aria-pressed="true"] { background: var(--action); border-color: var(--action); color: #fff; }
+.pp-save[aria-pressed="true"] svg { fill: currentColor; }
+.pp-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--rule-2); }
+.pp-sum > div { display: flex; flex-direction: column; gap: 1px; }
+.pp-sum b { font: 800 19px/1.1 var(--head); font-variant-numeric: tabular-nums; }
+.pp-sum > div:first-child b { font-size: 22px; }
+.pp-sum span { font-size: 12px; color: var(--ink-2); }
+.pp-snap { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; font-size: 12.5px; line-height: 1.35; color: var(--ink-2); }
+.pp-snap .hstrip i { height: 10px; }
+.pp-count { text-align: center; margin: 0 0 4px; }
+.lb-snap { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.lb-snap .hstrip { flex: 1; }
+.lb-snap .hstrip i { height: 8px; max-width: 14px; }
+.line-btn.blocked { opacity: .45; }
+.line-btn.blocked .leg-sub { color: var(--down); font-weight: 600; }
+.pp-games { margin: 0 0 10px; }
+.pp-games .chip .muted { font-weight: 500; margin-left: 2px; }
+.pair.gone .pp-sum { opacity: .55; }
 
 /* Card details popup (My bets > Saved): the back of a card inside a sheet */
 .sheet.wide { max-width: 560px; padding-bottom: 0; }

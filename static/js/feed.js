@@ -137,7 +137,7 @@ function snapBackHtml(c) {
   const kv = (rows) => `<div class="kv">${rows.filter(Boolean).map(([k, v]) => `<div><span>${k}</span><b class="num">${v}</b></div>`).join("")}</div>`;
   const pctOf = (k, n) => (n ? ` (${Math.round(100 * k / n)}%)` : "");
   if (s.kind === "player") {
-    const log = s.games.map((g) => `<tr><th scope="row">${esc(day(g.date))}</th><td>${g.home ? "vs" : "at"} ${esc(g.opp)}</td><td>${fmtN(g.value)}</td><td><span class="res ${outcome(g.hit)}">${g.hit === true ? "Won" : g.hit === false ? "Lost" : "Push"}</span></td></tr>`).join("");
+    const log = s.games.map((g) => `<tr><th scope="row">${esc(day(g.date))}</th><td>${g.home ? "vs" : "at"} ${esc(g.opp)}</td><td>${fmtN(g.value)}${g.floor ? "+" : ""}</td><td><span class="res ${outcome(g.hit)}">${g.hit === true ? "Won" : g.hit === false ? "Lost" : "Push"}</span></td></tr>`).join("");
     const all = s.games.slice().reverse();
     return sec(`${esc(s.player)}'s ${esc(s.stat)} this season ${q("snapshot", "What are these past games?")}`, `
       ${kv([

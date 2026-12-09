@@ -81,9 +81,19 @@ def test_missed_windows_caught_up_once():
 
 
 def test_no_games_no_pull():
-    # NFL has no games in the next 30 hours, so no credits are spent on it
-    pulls, _ = plan_run(et(4, 11, 5), {NFL: [et(6, 13)]}, {}, budget())
-    assert pulls == []
+    # NBA plays tomorrow, so the feed has games: NFL's Sunday game waits, and no credits are spent on it
+    pulls, _ = plan_run(et(4, 11, 5), {NFL: [et(6, 13)], NBA: [et(5, 19)]}, {}, budget())
+    assert [p["sport"] for p in pulls] == [NBA]
+
+
+def test_window_is_today_and_tomorrow_or_the_next_game_day():
+    now = et(4, 1)                                                   # 1 am: 30 hours would end at 7 am tomorrow
+    assert collector.horizon(now, {NBA: [et(5, 19)]}) == et(6, 0)    # ... but tomorrow evening's games are in
+    # nothing today or tomorrow in any sport: reach to the end of the next game day, so the feed isn't empty
+    assert collector.horizon(now, {NFL: [et(7, 13)], NBA: [et(8, 19)]}) == et(8, 0)
+    pulls, _ = plan_run(et(4, 11, 5), {NFL: [et(7, 13)], NBA: [et(8, 19)]}, {}, budget())
+    assert [p["sport"] for p in pulls] == [NFL]
+    assert collector.horizon(now, {}) == et(6, 0)
 
 
 # --- plan_run: closing pulls ---

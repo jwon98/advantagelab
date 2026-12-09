@@ -13,6 +13,8 @@ with the newest lines, as in feed.entry_cards.
 
 from __future__ import annotations
 
+import logging
+import math
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -20,6 +22,7 @@ from advantagelab import config, pickalt, pickem
 from advantagelab.timeutil import iso, parse
 
 ET = ZoneInfo("America/New_York")
+log = logging.getLogger(__name__)
 
 LEG_FIELDS = ("bet_key", "sport", "league", "event_id", "commence_time", "home_team", "away_team", "market", "stat",
               "player", "side", "point", "pick", "fair_prob", "fair_source", "fair_note", "priced_at", "age_minutes",
@@ -36,14 +39,61 @@ def better_sides(legs: list[dict]) -> list[dict]:
     return sorted(best.values(), key=lambda leg: (-leg["fair_prob"], leg["bet_key"]))
 
 
-def _leg(leg: dict) -> dict:
+def spread_out(lines: list[dict], share: float | None = None, min_per_game: int | None = None) -> list[dict]:
+    """The board's lines mixed across games. Each game's likeliest share (at least `min_per_game`) comes first, the
+    games taking turns, best game first. The rest follow, likeliest first. Each line gets `top` (in the first part).
+    `lines` must be sorted likeliest first (better_sides does that)."""
+    share = config.PICKEM_BOARD_SHARE if share is None else share
+    min_per_game = config.PICKEM_BOARD_MIN_PER_GAME if min_per_game is None else min_per_game
+    by_game: dict[str, list[dict]] = {}
+    for leg in lines:
+        by_game.setdefault(leg["event_id"], []).append(leg)
+    queues, rest = [], []
+    for g in by_game.values():                       # dicts keep insertion order: the game with the best line first
+        k = max(min_per_game, math.ceil(share * len(g)))
+        queues.append(g[:k])
+        rest += g[k:]
+    top = []
+    while any(queues):
+        for q in queues:
+            if q:
+                top.append(q.pop(0))
+    rest.sort(key=lambda leg: (-leg["fair_prob"], leg["bet_key"]))
+    return [{**leg, "top": True} for leg in top] + [{**leg, "top": False} for leg in rest]
+
+
+def leg_snapshot(leg: dict, doc: dict | None) -> dict | None:
+    """A pick's recent games against its own line (the player's game log), slimmed for the tab."""
+    if not doc:
+        return None
+    from advantagelab import snapshot
+
+    try:
+        day = parse(leg["commence_time"]).astimezone(ET).date().isoformat()
+        s = snapshot.player_snapshot(leg, doc, day)
+    except Exception:  # noqa: BLE001
+        return None
+    if not s:
+        return None
+    return {"headline": s["headline"], "hits": s["hits"], "n_last": s["n_last"], "season_avg": s["season_avg"],
+            "last5_avg": s["last5_avg"], "n_season": s["n_season"], "marks": [b["hit"] for b in s["bars"]],
+            "values": [b["value"] for b in s["bars"]]}
+
+
+def _leg(leg: dict, doc: dict | None = None) -> dict:
     out = {k: leg.get(k) for k in LEG_FIELDS}
     out["n_books"] = len(leg.get("books") or [])
+    if "top" in leg:
+        out["top"] = leg["top"]
+    out["snap"] = leg_snapshot(leg, doc)
     return out
 
 
-def _pair(e: dict) -> dict:
-    return {"id": e["id"], "entry_key": e["entry_key"], "bet": e["bet"], "legs": [_leg(x) for x in e["legs"]],
+def _pair(e: dict, doc: dict | None = None) -> dict:
+    from advantagelab import feed
+
+    return {"id": e["id"], "entry_key": e["entry_key"], "bet": e["bet"], "legs": [_leg(x, doc) for x in e["legs"]],
+            "card": feed.entry_card(e, "best", e["id"]),            # what a save stores (My bets grades it)
             "payout": e["payout"], "hit_prob": e["hit_prob"], "prob_lose": e["prob_lose"],
             "ev_per_100": e["ev_per_100"], "flex_ev_per_100": e["flex_ev_per_100"],
             "commence_time": e["commence_time"], "last_start": e["last_start"], "sports": e["sports"],
@@ -74,6 +124,11 @@ def next_lines(state: dict, now: datetime) -> dict | None:
                 local = start.astimezone(ET)
                 morning = local.replace(hour=config.PROPS_EARLY_HOUR_ET, minute=0, second=0, microsecond=0)
                 due = min(due, max(morning, now))
+                if config.PROPS_NEXT_DAY == "on" and (left is None or left >= config.PROPS_NEXT_MIN_CREDITS):
+                    evening = (local - timedelta(days=1)).replace(hour=config.PROPS_NEXT_HOUR_ET, minute=0, second=0,
+                                                                  microsecond=0)
+                    if evening > now:          # an evening that's already gone didn't pull it: the morning will
+                        due = min(due, evening)
             due = max(due, now)
             if best is None or due < best["due"]:
                 best = {"due": due, "sport": sport, "commence_time": g["commence_time"]}
@@ -112,6 +167,7 @@ def board(book, ledger_entries: list[dict], settings: dict, now: datetime, state
     sports = set(settings.get("sports") or config.SPORTS)
     live = [leg for leg in book.pickem_legs(now) if parse(leg["commence_time"]) > now and leg["sport"] in sports]
     lines = better_sides(live)
+    doc = _player_logs() if live else None
     pairs = sorted(pickem.pair_up(lines), key=lambda e: -e["ev_per_100"])[:config.PICKEM_BOARD_PAIRS]
     agent, _best = feed.entry_cards(book, ledger_entries, {**settings, "books": [pickem.VENUE], "markets": ["props"],
                                                            "sports": sorted(sports), "show_best": False}, now)
@@ -121,13 +177,38 @@ def board(book, ledger_entries: list[dict], settings: dict, now: datetime, state
         "lines_at": max((leg["priced_at"] for leg in lines), default=None),
         "payout": config.PICKEM_POWER2, "break_even": be, "flex_break_even": pickem.flex_break_even(),
         "random_per_100": 100 * pickem.power_ev(0.5, 0.5),
-        "legs": [_leg(leg) for leg in lines],
+        "legs": [_leg(leg, doc) for leg in spread_out(lines)],
         "counts": {"lines": len(lines), "games": len({leg["event_id"] for leg in lines}),
                    "over_break_even": sum(1 for leg in lines if leg["fair_prob"] >= be),
                    "over_half": sum(1 for leg in lines if leg["fair_prob"] > 0.5)},
-        "pairs": [_pair(e) for e in pairs],
-        "agent_entries": agent,
+        "pairs": [_pair(e, doc) for e in pairs],
+        "games": _games(lines),
+        "agent_entries": [{**c, "legs": [{**leg, "snap": leg_snapshot(leg, doc)} for leg in c["legs"]]} for c in agent],
         "next_lines": next_lines(state or {}, now),
         "alt": alt_view(book.rows, alt_rows or [], lines, now, sports),
         "sport_options": [{"key": k, "name": v["label"]} for k, v in config.SPORTS.items() if k in sports],
     }
+
+
+def _games(lines: list[dict]) -> list[dict]:
+    """The games on the board, soonest first, with how many lines each has (the tab's game filter)."""
+    out: dict[str, dict] = {}
+    for leg in lines:
+        g = out.setdefault(leg["event_id"], {"event_id": leg["event_id"], "sport": leg["sport"], "league": leg["league"],
+                                             "home_team": leg["home_team"], "away_team": leg["away_team"],
+                                             "commence_time": leg["commence_time"], "lines": 0})
+        g["lines"] += 1
+    return sorted(out.values(), key=lambda g: (g["commence_time"], g["event_id"]))
+
+
+def _player_logs() -> dict | None:
+    """The player game logs for each pick's recent games. Never fatal: the tab works without them."""
+    if config.PLAYER_LOGS != "on":
+        return None
+    try:
+        from advantagelab import playerlogs
+
+        return playerlogs.load()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Could not load player logs: %s", exc.__class__.__name__)
+        return None

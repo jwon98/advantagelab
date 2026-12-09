@@ -12,10 +12,17 @@ NOW = datetime(2026, 12, 9, 15, 0, tzinfo=timezone.utc)
 START = "2026-12-10T00:30:00Z"           # 7:30 pm ET Dec 9
 
 
-def kalshi_market(day: date, away: str, home: str, team: str, player: str, value, rung=10, series="KXNBAPTS"):
+def kalshi_market(day: date, away: str, home: str, team: str, player: str, value, rung=10, series="KXNBAPTS",
+                  result=None):
     code = f"{day:%y}{day:%b}{day:%d}".upper() + away + home
+    if result is None:
+        try:
+            result = "yes" if float(value) > rung - 0.5 else "no"
+        except ValueError:
+            result = "no"
     return {"ticker": f"{series}-{code}-{team}{player.split()[-1].upper()}1-{rung}", "event_ticker": f"{series}-{code}",
-            "title": f"{player}: {rung}+ points", "expiration_value": value}
+            "title": f"{player}: {rung}+ points", "expiration_value": value, "result": result,
+            "floor_strike": rung - 0.5, "status": "finalized"}
 
 
 def tatum_markets(values, start=date(2026, 11, 20)):
@@ -24,8 +31,10 @@ def tatum_markets(values, start=date(2026, 11, 20)):
     for i, v in enumerate(values):
         d = start + timedelta(days=2 * i)
         away, home = ("NYK", "BOS") if i % 2 == 0 else ("BOS", "MIA")
-        out.append(kalshi_market(d, away, home, "BOS", "Jayson Tatum", v))
-        out.append(kalshi_market(d, away, home, "BOS", "Jayson Tatum", v, rung=25))   # a second rung, same game
+        # the low rung settles "yes" mid-game with a lower value, the high rung "no" after the game with the final
+        out.append(kalshi_market(d, away, home, "BOS", "Jayson Tatum", str(min(float(v), 12)), result="yes")
+                   if float(v) >= 10 else kalshi_market(d, away, home, "BOS", "Jayson Tatum", v))
+        out.append(kalshi_market(d, away, home, "BOS", "Jayson Tatum", v, rung=45))
     return out
 
 
@@ -37,11 +46,25 @@ def test_reduce_keeps_one_row_per_player_and_game_and_reads_both_formats():
         [(31.0, True, "New York Knicks"), (18.0, False, "Miami Heat")]
     assert rows[0]["team"] == "Boston Celtics" and rows[0]["market"] == "player_points"
     nfl = [{"ticker": "KXNFLRSHYDS-26DEC06CARMIN-MINJMASON27-120", "event_ticker": "KXNFLRSHYDS-26DEC06CARMIN",
-            "title": "Jordan Mason: 120+ rushing yards", "expiration_value": "55 rushing yards"},
+            "title": "Jordan Mason: 120+ rushing yards", "expiration_value": "55 rushing yards", "result": "no",
+            "floor_strike": 119.5, "status": "finalized"},
            {"ticker": "KXNFLRSHYDS-26NOV30CARTB-CARTETIENNE23-30", "event_ticker": "KXNFLRSHYDS-26NOV30CARTB",
             "title": "Trevor Etienne: 30+ rushing yards", "expiration_value": "rushing_yards"}]      # no number: skipped
     (row,) = playerlogs.reduce(nfl, NFL, "KXNFLRSHYDS")
     assert (row["value"], row["team"], row["home"]) == (55.0, "Minnesota Vikings", True)
+
+
+def test_reduce_takes_the_final_from_the_no_rungs_not_a_mid_game_yes():
+    # Dec 4, 2026 as Kalshi reported it: the "yes" rungs carry the points when they settled, the "no" rungs the final
+    d = date(2026, 12, 4)
+    ms = [kalshi_market(d, "SAS", "DAL", "SAS", "Victor Wembanyama", v, rung=r, result=res)
+          for r, v, res in ((20, "24", "yes"), (25, "29", "yes"), (30, "34", "yes"), (35, "39", "yes"),
+                            (40, "40", "yes"), (45, "40", "no"), (50, "40", "no"))]
+    (row,) = playerlogs.reduce(ms, NBA, "KXNBAPTS")
+    assert row["value"] == 40.0
+    # every rung "yes": only a floor (a big night), kept and marked, since leaving it out would pull averages down
+    (row,) = playerlogs.reduce(ms[:5], NBA, "KXNBAPTS")
+    assert row["value"] == 40.0 and row["floor"] is True
 
 
 def test_nfl_rows_from_nflverse_count_only_games_with_a_carry_or_target():

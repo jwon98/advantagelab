@@ -74,13 +74,15 @@ signed-in account). To see passed cards again, open **Feed settings** and tap **
 (it works any time, not only when the feed is empty).
 The passes stay on record for the Scoreboard's "your saves vs your passes".
 
-Optional: open the **PrizePicks** tab. It lists every PrizePicks line with the chance the sportsbooks give
-it, against the 57.7% each pick needs, and the best 2-pick pairs from different games. Tap two lines under
-**Build your own** to price your own pair. Under **Goblins and demons**, each NBA goblin and demon has its
+Optional: open the **PrizePicks** tab. The best 2-pick pairs from different games are cards: swipe sideways
+through them. Each pick shows the chance the sportsbooks give it against the 57.7% each pick needs, and squares
+for the player's last 10 games against that line. Tap **Save** on a card and it appears in **My bets** under
+**Saved**. Under **Build your own**, the lines are mixed across games (each game's likeliest first). Tap one,
+and the rest of its game greys out, then tap a second to price your own pair. Under **Goblins and demons**, each NBA goblin and demon has its
 chance from the sportsbooks' alternate lines, and **Likeliest pairs** shows what each pair needs PrizePicks to
 pay ("Needs 1.55x or more"). Tap **Put in the builder** and type a payout to see what the pair is worth.
 PrizePicks sets those payouts in its app and no data feed has them, so the tab never guesses one. Lines
-arrive with the morning prop pull (about 11 am ET) and the pull 3 hours before each game. Before that the
+arrive with the evening-before or morning prop pull and the pull 3 hours before each game. Before that the
 tab says when the next lines are due.
 
 ### 2. Check the agents' record on the Scoreboard
@@ -176,8 +178,11 @@ uv run app.py                    # http://localhost:8080
 
 Records Kalshi prices (free, every run) and sportsbook odds from The Odds API. Sportsbook pulls happen
 only in a few daily "pick windows" and just before games start, to stay inside the free plan's 500
-credits a month. Player props cost 1 credit per game per prop type, so each game gets one prop pull
-about 3 hours before it starts, an earlier one around 11 am ET for the feed and the PrizePicks tab (no
+credits a month. Each pull covers the rest of today and all of tomorrow (US Eastern). When neither has a game in
+any sport, it reaches to the next day that does, so the feed is never empty. One pull costs the same however many
+games it returns. Player props cost 1 credit per game per prop type, so each game gets one prop pull
+about 3 hours before it starts, an earlier one for the feed and the PrizePicks tab (around 6 pm ET the evening
+before while 150+ credits are left, `PROPS_NEXT_DAY=off` to stop it, otherwise around 11 am ET that day. No
 scout runs on it, and it's skipped if it would crowd out the 3-hour pull), and a pull just before the
 start only if it got a prop pick, with
 their own daily cap (`PROPS_DAILY_CAP`) and a reserve (`PROPS_RESERVE`) so they never use the credits
@@ -287,7 +292,7 @@ advantagelab/ask.py         Ask tab: per-user read-only database, SQL writer, an
 static/                the web page: plain HTML, CSS and JavaScript modules, no build step
 static/js/home.js      the home page (pull down on the first card or tap the name to get there)
 static/js/feed.js      the swipe feed (scroll-snap reel, drag to save or pass, keys, undo, flip a card)
-static/js/pickem.js    the PrizePicks tab (lines, best pairs, goblins and demons, build your own pair, mock entries)
+static/js/pickem.js    the PrizePicks tab (pair cards to swipe and save, goblins and demons, build your own pair, mock entries)
 static/js/bets.js      My bets: Saved, Open and Settled lists, card details popup, clear a list
 static/js/ask.js       the Ask tab (streamed steps, answer, chart, "How we got this")
 evals/                 evals that use real Gemini and real data, their gold sets and saved results

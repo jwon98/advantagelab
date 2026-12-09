@@ -279,34 +279,68 @@ def test_leg_and_entry_results_follow_prizepicks_rules():
     assert pickem.entry_result(["tie", "tie"]) == ("void", 1.0)
 
 
-def settled(name, game_id, value, n=25, series="KXNBAPTS", result="yes"):
+def settled(name, game_id, value, n=25, series="KXNBAPTS", result=None):
     code = GAMES[game_id]["code"]
+    if result is None:
+        try:
+            result = "yes" if float(value) > n - 0.5 else "no"
+        except ValueError:
+            result = "no"
     return {"sport": NBA, "series": series, "event_ticker": f"{series}-{code}",
             "market_ticker": f"{series}-{code}-X-{n}", "title": f"{name}: {n}+ points", "status": "finalized",
-            "result": result, "expiration_value": value}
+            "result": result, "expiration_value": value, "floor_strike": n - 0.5}
 
 
 def test_settle_leg_matches_the_game_and_the_name():
     leg = legs_by_key()[key("Jayson Tatum")]
-    index = pickem.settled_index([settled("Jayson Tatum", "ev-a", "31"), settled("Jayson Tatum", "ev-a", "31", 30),
+    index = pickem.settled_index([settled("Jayson Tatum", "ev-a", "27"), settled("Jayson Tatum", "ev-a", "31", 35),
                                   settled("Ja Morant", "ev-b", "12")])
     s = pickem.settle_leg(leg, index)
     assert s["result"] == "win" and s["value"] == 31 and s["kalshi_name"] == "Jayson Tatum"
     # Kalshi's spelling differs (accents, Jr.): still matched by code
     morant = legs_by_key()[key("Ja Morant")]
     assert pickem.settle_leg(morant, pickem.settled_index([settled("Ja Morant Jr.", "ev-b", "12")]))["result"] == "loss"
-    # rungs that disagree, another game, or nothing settled: wait, never guess
-    assert pickem.settle_leg(leg, pickem.settled_index([settled("Jayson Tatum", "ev-a", "31"),
-                                                        settled("Jayson Tatum", "ev-a", "29", 30)]))["result"] is None
+    # a "yes" rung's value is when it settled (mid-game): the final comes from a "no" rung
+    assert s["value"] == 31
+    # rungs that contradict each other, another game, or nothing settled: wait, never guess
+    assert pickem.settle_leg(leg, pickem.settled_index([settled("Jayson Tatum", "ev-a", "31", 35),
+                                                        settled("Jayson Tatum", "ev-a", "29", 40)]))["result"] is None
+    assert pickem.settle_leg(leg, pickem.settled_index([settled("Jayson Tatum", "ev-a", "33", 35, result="yes"),
+                                                        settled("Jayson Tatum", "ev-a", "31", 40)]))["result"] is None
     assert pickem.settle_leg(leg, pickem.settled_index([settled("Jayson Tatum", "ev-b", "31")]))["result"] is None
     assert pickem.settle_leg(leg, pickem.settled_index([]))["result"] is None
+
+
+def test_spread_out_lets_games_take_turns():
+    from advantagelab import pickemboard
+
+    legs = ([{"event_id": "a", "fair_prob": 0.6 - i / 100, "bet_key": f"a{i}"} for i in range(10)]
+            + [{"event_id": "b", "fair_prob": 0.555 - i / 100, "bet_key": f"b{i}"} for i in range(4)])
+    legs.sort(key=lambda x: -x["fair_prob"])
+    out = pickemboard.spread_out(legs, share=0.3, min_per_game=2)
+    # a keeps 3 of its 10 (30%), b keeps 2 of its 4 (the minimum): they take turns, a first (it has the best line)
+    assert [x["bet_key"] for x in out if x["top"]] == ["a0", "b0", "a1", "b1", "a2"]
+    assert [x["fair_prob"] for x in out if not x["top"]] == sorted((x["fair_prob"] for x in out if not x["top"]), reverse=True)
+
+
+def test_final_stat_reads_the_no_rungs_and_treats_yes_values_as_a_floor():
+    rung = lambda n, v, res: {"status": "finalized", "result": res, "expiration_value": v, "floor_strike": n - 0.5}  # noqa: E731
+    wemby = [rung(20, "24", "yes"), rung(25, "29", "yes"), rung(40, "40", "yes"), rung(45, "40", "no"), rung(50, "40", "no")]
+    assert pickem.final_stat(wemby) == ("value", 40.0)
+    floor = pickem.final_stat(wemby[:3])
+    assert floor == ("at_least", 40.0)
+    over, under = {"side": "Over", "point": 32.5}, {"side": "Under", "point": 32.5}
+    assert pickem.leg_result(over, *floor) == "win" and pickem.leg_result(under, *floor) == "loss"
+    assert pickem.leg_result({"side": "Over", "point": 44.5}, *floor) is None        # can't tell yet
+    assert pickem.final_stat([rung(25, "Confirmed DNP", "no")]) == ("dnp", None)
+    assert pickem.final_stat([]) == ("unknown", None)
 
 
 def test_grade_all_end_to_end_with_closing_lines():
     ledger = Ledger(MemoryBackend())
     e, done = logged_entry(ledger)
     after = START_B + timedelta(hours=3)
-    rows = [settled("Jayson Tatum", "ev-a", "27"), settled("Ja Morant", "ev-b", "18")]
+    rows = [settled("Jayson Tatum", "ev-a", "27"), settled("Jayson Tatum", "ev-a", "27", 30), settled("Ja Morant", "ev-b", "18")]
     # closing pulls: PrizePicks moved Tatum up a point (toward the pick), the books moved toward Morant's Over too
     close = START_A - timedelta(minutes=15)
     closing = (pair("ev-a", "Jayson Tatum", "fanduel", 25.5, 26, 7, close) + pp_pair("ev-a", "Jayson Tatum", 23.5, close)
@@ -386,7 +420,13 @@ def test_board_prices_every_line_once_and_pairs_across_games():
     keys = [(leg["event_id"], leg["player"], leg["point"]) for leg in b["legs"]]
     assert len(keys) == len(set(keys)) == len(PLAYERS)                 # one side per PrizePicks line
     assert all(leg["fair_prob"] >= 0.5 for leg in b["legs"])           # the side the books favor
-    assert [leg["fair_prob"] for leg in b["legs"]] == sorted((leg["fair_prob"] for leg in b["legs"]), reverse=True)
+    # mixed across games: each game's lines likeliest first, the games taking turns at the top of the list
+    for ev in {leg["event_id"] for leg in b["legs"]}:
+        top = [leg["fair_prob"] for leg in b["legs"] if leg["event_id"] == ev and leg["top"]]
+        assert top == sorted(top, reverse=True)
+    assert b["legs"][0]["event_id"] != b["legs"][1]["event_id"]
+    assert {g["event_id"] for g in b["games"]} == {leg["event_id"] for leg in b["legs"]}
+    assert all(p["card"]["id"] == p["id"] and p["card"]["legs"] for p in b["pairs"])      # saveable
     assert b["pairs"] and all(p["legs"][0]["event_id"] != p["legs"][1]["event_id"] for p in b["pairs"])
     p = b["pairs"][0]
     assert p["ev_per_100"] == pytest.approx(100 * (3 * p["legs"][0]["fair_prob"] * p["legs"][1]["fair_prob"] - 1))
@@ -475,7 +515,7 @@ def test_mock_entries_settle_from_kalshi(monkeypatch):
     backend = mockbets.MemoryBackend()
     legs = quotes.QuoteBook(all_rows(), NOW).pickem_legs(NOW)
     doc = mockbets.place_entry("u", [key("Jayson Tatum"), key("Ja Morant")], 10, NOW, legs, backend=backend)
-    rows = [settled("Jayson Tatum", "ev-a", "27"), settled("Ja Morant", "ev-b", "18")]
+    rows = [settled("Jayson Tatum", "ev-a", "27"), settled("Jayson Tatum", "ev-a", "27", 30), settled("Ja Morant", "ev-b", "18")]
     monkeypatch.setattr(pickem, "load_settled", lambda legs_, now: rows)
     # the second game hasn't started: waiting
     rep = mockbets.grade_open(START_A + timedelta(hours=1), results={}, backend=backend, which="props")

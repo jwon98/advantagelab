@@ -5,65 +5,62 @@ export function render(view) {
     <p class="lede">A team of agents looks for bets where the price looks wrong. A referee grades every pick after the game. It's paper betting only. Nothing here places a real bet.</p>
 
     <h2>1. Collect prices</h2>
-    <p>A scheduled job records prices from about ten sportsbooks at 11 am, 3 pm and 6 pm Eastern, and again just before each game. Player prop prices are recorded about 3 hours before each start, plus a morning pull around 11 am Eastern that only fills the feed and the PrizePicks tab. No scout picks from the morning pull. It records Kalshi prices every 5 minutes. Opening the app never fetches new prices. You see the newest recorded ones, with their age.</p>
+    <p>A scheduled job records about ten sportsbooks' prices at 11 am, 3 pm and 6 pm Eastern for today's and tomorrow's games, and again just before each start. Player props are recorded once ahead of time (the evening before or that morning) and again 3 hours before the start. Kalshi is recorded every 5 minutes. Opening the app never fetches prices. You see the newest recorded ones, with their age.</p>
 
     <h2>2. Find a fair chance</h2>
-    <p>Every sportsbook builds a cut into its prices. For each book we remove that cut, then average the books. That average is the "fair chance". Pinnacle and the offshore books count here, because their prices are often the sharpest. Kalshi is never in the average.</p>
+    <p>Every sportsbook builds a cut into its prices. We remove each book's cut and average the books. That's the "fair chance". Pinnacle and the offshore books count here because their prices are often the sharpest. Kalshi never does.</p>
 
-    <h2>3. Look for outliers</h2>
-    <p>The price scout looks for one book whose price pays more than the fair chance says it should. This is the strongest idea in the research. A 10-year backtest of this rule found a small profit, and so did real bets, until the books limited the accounts (<a href="https://arxiv.org/pdf/1710.02824" target="_blank" rel="noopener">Kaunitz and others, 2017</a>).</p>
-    <p>On Kalshi we add the exact trading fee to the price first. The fee is highest near 50¢. Research on Kalshi found that very cheap contracts lose most of the money put in, while contracts bought at 50¢ and up did slightly better than break-even (<a href="https://www.ucd.ie/economics/t4media/WP2025_19.pdf" target="_blank" rel="noopener">Bürgi, Deng and Whelan, 2025</a>).</p>
-    <p>The market scout uses that. Kalshi lists a whole ladder of lines for each game, like "wins by over 1.5", "over 3.5" and so on. Sportsbooks only price the main line, so we estimate the rest with a simple model: the final margin is spread out around the books' main line in a bell curve. For the NFL we measured how wide that curve is from past games. For the NBA we use a typical value for now. The scout only buys the expensive side of a rung, never the cheap long shot.</p>
-    <p>The props scout does the same for players. Kalshi lists a ladder for each player, like "Jayson Tatum: 25+ points", "30+" and so on. The sportsbooks list an over/under for the same player, and one book lists a ladder of its own. From those lines we fit a bell curve for each player's stat and read off a fair chance for each Kalshi line. The curve only fills in between the lines the books offer. Far outside them a bell curve is a guess, because one long catch or a blowout can swing a stat. People often say props are priced less carefully than game lines. That's an untested claim, so the props scout is here to test it. Its picks are on Kalshi only, and Kalshi's own settlement grades them. Names are matched across Kalshi and the sportsbooks by code, and a name that doesn't match is skipped, never guessed.</p>
-    <p>The pick'em scout looks at PrizePicks. PrizePicks has no odds. Every standard pick pays the same: a 2-pick entry pays 3x if both picks hit. So each pick needs a 57.7% chance (3 × 57.7% × 57.7% = 1), and two 50/50 picks lose $25 of every $100. The scout prices every PrizePicks pick with the sportsbooks' own over/under lines for the same player, stat and line. It pairs picks from different games, so their chances multiply, and logs an entry only when both clear 55% and the pair is worth at least $4 per $100. Kalshi's settled player markets report each player's final stat, so the referee grades every pick exactly, by PrizePicks' rules: a player who doesn't play refunds the entry, and a hit plus a tie pays 1.5x. In a first check on Dec 5 (two NBA games, 102 picks), PrizePicks' lines sat on or within a point of the books' main lines, and no pick reached 57.7%. The best was 56.3%. The PrizePicks tab shows every line priced this way and the best pairs right now, even when none clears the bar.</p>
-    <p>PrizePicks also offers goblins and demons: lines away from the standard one, "More" only. A goblin is easier and pays less, a demon is harder and pays more, and PrizePicks sets each payout in its app. No data feed has those payouts, so we don't guess them. For NBA games we also record the sportsbooks' alternate lines (for example 15+, 20+ and 25+ points), price each goblin and demon from at least two books, and show what a pair needs to pay to break even: 1 divided by the chance both hit. Type the payout the app shows into the builder and it tells you what the pair is worth. These aren't scouted or logged, because the payout isn't known.</p>
-    <p>The logic scout looks for Kalshi prices that contradict each other. "Wins by over 5.5" can never be worth more than "wins by over 3.5", because the first can't happen without the second. If the prices say otherwise by more than the fees, buying both sides pays at least $1 for less than $1. A study found traders took about $40 million this way on Polymarket (<a href="https://arxiv.org/abs/2508.03474" target="_blank" rel="noopener">Saguillo and others, 2025</a>). Every 30 minutes it checks tens of thousands of linked pairs, including player props, NHL and college games. The first sweep, on Dec 4, found none after fees. By Dec 6 it had found four, all in college games, where "Team wins" plus "not by more than 1.5" cost a little under $1. A 1-point win pays both. Each was worth under 2 cents per dollar, about $1.50 in all. NBA and NFL prices never crossed after the fees. The Scoreboard shows the running tally.</p>
-    <p>The Forecaster is the one scout that asks a language model who wins. Code gives it a sheet of team stats, a web search adds injury news, and it never sees the odds. It writes down the home team's chance, the expected margin and total, and its reasons. Each forecast goes into the ledger before the game. Research found that the best models about tie the market at best, and lose close to the start, when markets react to news faster (<a href="https://arxiv.org/html/2510.17638v2" target="_blank" rel="noopener">Prophet Arena, 2025</a>). So we treat it as an experiment, ask it for a bigger edge than the other scouts, and grade every forecast against the market on the Scoreboard.</p>
+    <h2>3. Six scouts look for an edge</h2>
+    <p>Each scout hunts a different kind of mispriced bet. They run side by side on every new set of prices.</p>
+    <dl class="scouts">
+      <dt>Price scout</dt>
+      <dd>One book pays more than the fair chance says it should. This is the best-supported idea: a 10-year backtest and real bets both made a small profit, until the books limited the accounts (<a href="https://arxiv.org/pdf/1710.02824" target="_blank" rel="noopener">Kaunitz and others, 2017</a>).</dd>
+      <dt>Market scout</dt>
+      <dd>Kalshi lists a ladder of lines for each game ("wins by over 1.5", "over 3.5" and so on). We price the lines the books don't offer with a bell curve around their main line, fee included, and only buy at 50¢ and up. Cheap Kalshi long shots lose most of the money put in (<a href="https://www.ucd.ie/economics/t4media/WP2025_19.pdf" target="_blank" rel="noopener">Bürgi, Deng and Whelan, 2025</a>).</dd>
+      <dt>Props scout</dt>
+      <dd>The same idea for player ladders ("Jayson Tatum: 25+ points"). A curve for each player is fitted to the books' over/unders and only used between their lines. Kalshi's own settlement grades the picks.</dd>
+      <dt>Pick'em scout</dt>
+      <dd>A PrizePicks 2-pick pays 3x when both picks hit, so each pick needs a 57.7% chance. The scout prices every pick from the books' lines for the same player and stat, and logs a pair only if it's worth $4 or more per $100. Goblins and demons are priced too, but never logged, because their payouts are set in the app and no data feed has them.</dd>
+      <dt>Logic scout</dt>
+      <dd>Kalshi prices that contradict each other, like "wins by over 5.5" priced above "wins by over 3.5". If the gap beats the fees, buying both sides pays at least $1 for less than $1. Traders took about $40 million this way on Polymarket (<a href="https://arxiv.org/abs/2508.03474" target="_blank" rel="noopener">Saguillo and others, 2025</a>). Ours had found four by Dec 6, all in college games, worth about $1.50 in all.</dd>
+      <dt>Forecaster</dt>
+      <dd>A language model's own forecast from team stats and injury news, without seeing the odds. The best models about tie the market at best (<a href="https://arxiv.org/html/2510.17638v2" target="_blank" rel="noopener">Prophet Arena, 2025</a>), so it needs a bigger edge, and every forecast is graded against the market.</dd>
+    </dl>
 
     <h2>4. Check the risks</h2>
-    <p>A risk manager written in plain code keeps a pick only if all of these hold:</p>
+    <p>A risk manager in plain code keeps a pick only if:</p>
     <ul>
-      <li>The edge is at least $2 per $100 ($4 for the Forecaster), and not so big that it looks like a data error (over $12).</li>
-      <li>At least 4 books agree on the fair chance.</li>
-      <li>The price is less than 30 minutes old, and the game is at least 30 minutes away.</li>
-      <li>The bet isn't a long shot (fair chance at least 10%).</li>
-      <li>It's at a US-regulated book or Kalshi, with enough Kalshi contracts on offer.</li>
-      <li>Only one line per Kalshi ladder (one per game and bet type, or per player and stat), since the lines of one ladder rise and fall together.</li>
+      <li>The edge is $2 to $12 per $100 ($4 for the Forecaster). Bigger usually means bad data.</li>
+      <li>At least 4 books set the fair chance, the price is under 30 minutes old, and the game is 30+ minutes away.</li>
+      <li>It isn't a long shot (fair chance 10% or more) and it's at a US-regulated book or Kalshi.</li>
+      <li>It's the only pick on its Kalshi ladder, since those lines move together.</li>
     </ul>
-    <p>The suggested paper stake is a quarter of the Kelly stake, capped at 2% of a $1,000 paper bankroll.</p>
+    <p>The paper stake is a quarter of the Kelly stake, capped at 2% of a $1,000 paper bankroll.</p>
 
-    <h2>5. Log the pick in the ledger</h2>
-    <p>Every pick that passes goes into an append-only ledger before the game starts, whether or not anyone bets it. Each entry carries a fingerprint (a SHA-256 hash) of the one before it. Changing or deleting an old pick would break the chain, so it would show.</p>
+    <h2>5. Log it, then grade it</h2>
+    <p>Every pick goes into an append-only ledger before the game, whether or not anyone bets it. Each entry carries a fingerprint of the one before, so changing an old pick would show. After the game the referee (code, not a language model) records the result, the profit and the closing line value: whether we beat the last price before the start. That's the standard early sign of a real edge, but not proof (<a href="https://www.karlwhelan.com/?p=2595" target="_blank" rel="noopener">Whelan</a>).</p>
 
-    <h2>6. Grade it</h2>
-    <p>After the final score, the referee (code, not a language model) grades each pick. It records the result, the profit, and the closing line value: whether the price we took beat the last price before the game. Closing line value is the standard early signal of a real edge, but it isn't proof (<a href="https://www.karlwhelan.com/?p=2595" target="_blank" rel="noopener">Whelan</a>).</p>
-
-    <h2>7. Write the card</h2>
-    <p>Language-model agents write the words on each card. They never write numbers on their own.</p>
+    <h2>6. Write the card</h2>
     <ul>
-      <li>A trend agent writes a database query over past results and a sentence with blanks. Code runs the query, fills the blanks and runs it again to check. Tap "How we got this" to see the query.</li>
-      <li>An advocate argues for the bet, a skeptic argues against it, and an editor trims both. Each point has to cite facts that code computed.</li>
-      <li>Code drops any point with a number that isn't in the facts it cites, and any point that calls a bet a sure thing.</li>
-      <li>"Past games" on the front of a card is code only, no language model. It measures the team's or player's recent games against the card's own line. Player games come from Kalshi's settled player stats (NBA) and nflverse (NFL). It's context, not a prediction.</li>
-      <li>A card only shows trends for its own bet type. For game totals, code checks which way a trend points, so "went under in 7 of 21 games" can't be offered as a reason to bet the Under.</li>
+      <li>"Past games" on the front is code only. It measures the team's or player's recent games against the card's own line. Player stats come from Kalshi's settlements (NBA) and nflverse (NFL).</li>
+      <li>A trend agent writes a database query and a sentence with blanks. Code runs the query, fills the blanks and checks it again. Tap "How we got this" to see it.</li>
+      <li>An advocate argues for the bet, a skeptic against it, and an editor trims both. Code drops any point whose numbers aren't in the facts it cites.</li>
     </ul>
 
-    <h2>8. Ask about the record</h2>
-    <p>The Ask tab turns a plain-English question into one database query over the ledger, the baselines, past game results and your own bets. Code checks that the query only reads, runs it on a database that holds your bets and nobody else's, and shows you the query. A short answer is written from the result, and code checks every number in it against the result.</p>
+    <h2>7. Ask about the record</h2>
+    <p>Ask turns a question into one read-only database query over the ledger, the baselines, game results and your own bets, never anyone else's. You see the query, and code checks every number in the answer against its result.</p>
 
     <h2>Mock bets</h2>
-    <p>Any card can be mock-bet with play money. We record the newest price at the book you choose. If it changed since you looked, we show the new price and ask again. The same referee grades your bets after the game. A 2-pick card becomes a mock entry, placed only if both picks are still at the same line.</p>
+    <p>Any card can be mock-bet with play money at the newest recorded price. If the price changed since you looked, we ask again. The same referee grades your bets.</p>
 
     <h2>Honest caveats</h2>
     <ul>
-      <li>Most of the time the books' prices are efficient, so most cards show a small expected loss. That's the books' cut, shown honestly.</li>
-      <li>A week of picks is far too few to prove an edge. Expect wide error bars.</li>
-      <li>Expected value assumes the fair chance is right. It's an estimate. For Kalshi's ladder lines it comes from a model, and for the NBA that model's width is a typical value, not yet measured on our own games.</li>
-      <li>The Forecaster's web search may turn up an article that mentions the betting line, so it isn't strictly blind to the market.</li>
-      <li>Player prop fair chances come from a bell-curve model fitted to the sportsbooks' lines. Real stats have long tails, so the model is only used near the books' own lines.</li>
-      <li>The props model had a flaw until Dec 6. For players with only one or two lines, it guessed a spread that was too narrow, so it saw edges that weren't there. The 41 picks it made before the fix stay in the ledger. The Scoreboard shows them apart from the fixed model's picks, in its own section.</li>
-      <li>Books limit winning accounts. A paper edge may not be bettable in real life.</li>
-      <li>Pick'em math treats picks in different games as independent. That's close to true, but not exact. PrizePicks' payouts can also differ by state and promotion. We always use the standard 3x.</li>
+      <li>The books' prices are usually efficient, so most cards show a small expected loss. That's their cut.</li>
+      <li>A few weeks of picks can't prove an edge. Expect wide error bars.</li>
+      <li>Every fair chance is an estimate. Ladder and prop lines come from a bell-curve model, and real stats have longer tails.</li>
+      <li>Until Dec 6 the props model saw edges that weren't there. Its 41 earlier picks stay in the ledger, shown apart on the Scoreboard.</li>
+      <li>The Forecaster's web search can surface the betting line, so it isn't strictly blind to the market.</li>
+      <li>Books limit winning accounts, and PrizePicks' payouts vary by state. A paper edge may not be bettable.</li>
     </ul>
 
     <h2>Play safe</h2>

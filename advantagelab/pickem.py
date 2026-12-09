@@ -17,8 +17,9 @@ the books moved to 27.5). The research behind "props are soft" is weak, so this 
 
 Two players in the same game move together (a blowout cuts both teams' starters' minutes), which the formula
 ignores, so legs are only paired across different games. Each leg must also be listed on Kalshi: Kalshi's
-settled prop markets report the player's final stat (expiration_value, e.g. "31" or "60 rushing yards"),
-which grades any PrizePicks line exactly, with no box-score source.
+settled prop markets report the player's stat (expiration_value, e.g. "31" or "60 rushing yards"). The rungs that
+settle "no" settle after the game with the final, while a "yes" rung's value can be from mid-game (final_stat
+reads them together). That grades any PrizePicks line exactly, with no box-score source.
 
 Agent entries (ledger kind "entry") pass guardrails, the Risk Manager's job for single bets: each leg 55% to
 75% fair, 3+ sportsbooks behind it, lines at most 60 minutes old, 30+ minutes before its start, gradeable, and
@@ -346,10 +347,45 @@ def stat_value(row: dict) -> tuple[str, float | None]:
     return "unknown", None
 
 
+def final_stat(rows: list[dict]) -> tuple[str, float | None]:
+    """A player's final stat in one game, from all of that game's settled Kalshi rungs for the player and stat.
+
+    Each rung's expiration_value is the stat when that rung settled. A rung that settles "no" settles after the
+    game, so its value is the final. A rung that settles "yes" can settle as soon as it's reached, during the game,
+    so its value is only a floor (Dec 4: Wembanyama's 20+ rung says 24, his 30+ says 34, his 45+ "no" says 40, and
+    he scored 40). Returns ('value', final) when a "no" rung gives it, ('at_least', floor) when every rung settled
+    "yes", ('dnp', None), or ('unknown', None) when nothing settled or the rungs contradict each other."""
+    kinds = [(stat_value(r), r) for r in rows if r.get("status") in ("settled", "finalized") or r.get("result")]
+    if any(k == "dnp" for (k, _), _r in kinds):
+        return "dnp", None
+    known = [(v, r) for (k, v), r in kinds if k == "value"]
+    if not known:
+        return "unknown", None
+    finals = {v for v, r in known if r.get("result") == "no"}
+    floor = max(v for v, _r in known)
+    if not finals:
+        return "at_least", floor
+    if len(finals) != 1 or max(finals) < floor:
+        return "unknown", None
+    final = finals.pop()
+    for v, r in known:                       # every rung's result must agree with the final
+        strike = r.get("floor_strike")
+        if strike is None:
+            continue
+        if (r.get("result") == "yes") != (final > float(strike)):
+            return "unknown", None
+    return "value", final
+
+
 def leg_result(leg: dict, kind: str, value: float | None) -> str | None:
-    """win / loss / tie / dnp for a leg, or None if unknown."""
+    """win / loss / tie / dnp for a leg, or None if unknown. kind 'at_least': `value` is only a floor, so the leg
+    is decided only if its line is below it."""
     if kind == "dnp":
         return "dnp"
+    if kind == "at_least" and value is not None:
+        if value > leg["point"]:
+            return "win" if leg["side"] == "Over" else "loss"
+        return None
     if kind != "value" or value is None:
         return None
     diff = value - leg["point"] if leg["side"] == "Over" else leg["point"] - value
@@ -403,12 +439,11 @@ def settle_leg(leg: dict, index: dict) -> dict:
     if not name:
         return out
     rows = [r for r in players[name] if r.get("status") in ("settled", "finalized") or r.get("result")]
-    found = {stat_value(r) for r in rows}
-    found.discard(("unknown", None))
-    if len(found) != 1:                     # nothing settled yet, or Kalshi's rungs disagree: wait, never guess
+    kind, value = final_stat(rows)           # nothing settled, or rungs that contradict each other: wait, never guess
+    result = leg_result(leg, kind, value)
+    if result is None:
         return out
-    kind, value = found.pop()
-    out.update(result=leg_result(leg, kind, value), value=value, kalshi_name=name,
+    out.update(result=result, value=value if kind == "value" else None, kalshi_name=name,
                ticker=rows[0].get("market_ticker"), dnp=kind == "dnp")
     return out
 

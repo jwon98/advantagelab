@@ -213,16 +213,17 @@ def player_snapshot(c: dict, doc: dict | None, day: str) -> dict | None:
         "headline": head, "phrase": phrase, "chart": "player", "streak": run, "hits": n_hit, "n_last": len(last),
         "season_hits": sum(1 for h in hits if h), "n_season": len(games),
         "bars": [{"date": g["date"], "opp": short(g["opponent"]), "code": code(c["sport"], g["opponent"]), "home": g["home"],
-                  "value": g["value"], "hit": h} for g, h in zip(reversed(last), reversed(hits[:LAST]))],
+                  "value": g["value"], "floor": g.get("floor", False), "hit": h}
+                 for g, h in zip(reversed(last), reversed(hits[:LAST]))],
         "season_avg": _avg(values), "last5_avg": _avg(values[:5]), "median": round(median(values), 1),
         "high": max(values), "low": min(values), "sd": round(pstdev(values), 1) if len(values) > 1 else None,
         "home_avg": _avg(home_v), "road_avg": _avg(road_v), "n_home": len(home_v), "n_road": len(road_v),
         "opponent": opp, "opp_short": short(opp),
         "vs": {"n": len(vs), "avg": _avg([g["value"] for g in vs]), "hits": sum(1 for g in vs if _outcome(g["value"], line, side))},
         "games": [{"date": g["date"], "opp": short(g["opponent"]), "code": code(c["sport"], g["opponent"]), "home": g["home"],
-                   "value": g["value"], "hit": h} for g, h in zip(games, hits)],
+                   "value": g["value"], "floor": g.get("floor", False), "hit": h} for g, h in zip(games, hits)],
         "source": "nflverse weekly player stats" if c["sport"] == "americanfootball_nfl"
-        else "Kalshi's settled player markets (each player's final stat)",
+        else "Kalshi's settled player markets (each player's final stat. 40+ means he cleared every Kalshi line, so only the floor is known)",
     }
 
 

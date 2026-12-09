@@ -3,9 +3,10 @@
 NBA (points, rebounds, assists): Kalshi's settled player-prop markets. NFL (rushing and receiving yards): nflverse's
 weekly player stats file, because Kalshi's NFL markets before December carry no number (only "rushing_yards").
 
-Every settled Kalshi player market carries `expiration_value`: the player's final stat in that game ("31" for NBA,
-"60 rushing yards" for NFL, read with pickem.stat_value, the same reader the referee grades props with). One market per player and game is
-enough, so a season of NBA points is about 20 pages of /markets. Coverage is the players and games Kalshi listed:
+Every settled Kalshi player market carries `expiration_value`, the player's stat when that rung settled. A rung
+that settles "no" settles after the game, so its value is the final. A "yes" rung can settle mid-game, so its value
+is only a floor. pickem.final_stat reads the final from all of a game's rungs (the same reader PrizePicks entries
+are graded with). A season of NBA points is about 20 pages of /markets. Coverage is the players and games Kalshi listed:
 on Dec 8, 2026, about 341 NBA games since late October. That's the players with prop lines, which are the ones the
 feed shows. nflverse lists every player: a rushing game counts when he had a carry, a receiving game when he had a
 target. nflverse updates after each week's games, so the newest NFL week can be missing for a day or two.
@@ -27,13 +28,13 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from advantagelab import config, snapshots
-from advantagelab.pickem import stat_value
+from advantagelab.pickem import final_stat
 from advantagelab.kalshi_venue import PROP_SERIES, TEAMS, kalshi_player, parse_event_ticker
 from advantagelab.props import match_name
 
 log = logging.getLogger("advantagelab.playerlogs")
 REL = "derived/player_logs.json"
-VERSION = 1
+VERSION = 2          # 2: the final stat from the game's "no" rungs (a "yes" rung's value can be mid-game)
 LOG_REFRESH_MINUTES = 60
 OVERLAP_SECONDS = 6 * 3600        # re-read a little before the last top-up, in case of late settlements
 BACKFILL_FROM = {"basketball_nba": datetime(2026, 10, 15, tzinfo=timezone.utc),
@@ -56,25 +57,30 @@ def _player_team(ticker: str, codes: tuple[str, str]) -> str | None:
 
 
 def reduce(markets: list[dict], sport: str, series: str) -> list[dict]:
-    """One row per player and game: who, which team, against whom, home or away, the ET date, and the final stat."""
+    """One row per player and game: who, which team, against whom, home or away, the ET date, and the final stat.
+    The final comes from all of the player's rungs in that game (pickem.final_stat). A player who cleared every
+    rung has only a floor (the big nights): it's kept with `floor: True`, shown as "40+", because leaving those
+    games out would pull every average down further than counting them at the floor."""
     market = PROP_SERIES[series]
     names = TEAMS.get(sport, {})
-    out: dict[tuple, dict] = {}
+    rungs: dict[tuple, list[dict]] = {}
     for m in markets:
-        kind, v = stat_value(m)            # "31" (NBA) or "60 rushing yards" (NFL); "Cancelled" and blanks are skipped
         player = kalshi_player(m)
-        parsed = parse_event_ticker(m.get("event_ticker", ""), sport)
-        if kind != "value" or not player or not parsed:
+        if player and parse_event_ticker(m.get("event_ticker", ""), sport):
+            rungs.setdefault((m["event_ticker"].split("-", 1)[1], player), []).append(m)
+    out = []
+    for key, ms in rungs.items():
+        kind, v = final_stat(ms)
+        if kind not in ("value", "at_least"):
             continue
-        day, (away, home) = parsed
-        team = _player_team(m.get("ticker", ""), (away, home))
+        day, (away, home) = parse_event_ticker(ms[0]["event_ticker"], sport)
+        team = _player_team(ms[0].get("ticker", ""), (away, home))
         if team is None:
             continue
-        key = (m["event_ticker"].split("-", 1)[1], player)
-        out[key] = {"sport": sport, "market": market, "player": player, "team": names.get(team, team),
+        out.append({"sport": sport, "market": market, "player": key[1], "team": names.get(team, team),
                     "opponent": names.get(home if team == away else away), "home": team == home,
-                    "date": day.isoformat(), "game": key[0], "value": v}
-    return list(out.values())
+                    "date": day.isoformat(), "game": key[0], "value": v, **({"floor": True} if kind == "at_least" else {})})
+    return out
 
 
 def _key(r: dict) -> str:

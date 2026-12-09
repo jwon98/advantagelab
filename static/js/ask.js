@@ -5,15 +5,29 @@ import { askStream, api } from "./api.js";
 import { esc } from "./format.js";
 import { explain } from "./sheet.js";
 
-const TABLES = [
-  ["picks", "Every agent pick in the ledger, with its grade"],
-  ["baseline_bets", "Simple strategies on the same finished games"],
-  ["forecasts", "The Forecaster's view of each game, next to the market's"],
-  ["logic_checks", "The logic scout's latest sweep"],
-  ["team_games", "NFL and NBA results, for trends"],
-  ["my_mock_bets", "Your mock bets (only yours)"],
-  ["my_swipes", "Your saves and passes (only yours)"],
+// What there is to ask about: one tile per table. A tap puts a starter question in the box, ready to edit or send.
+const TOPICS = [
+  { t: "picks", name: "Agent picks", unit: "picks", d: "Every pick in the ledger and how it did",
+    q: "Which scout has the best average closing line value so far?" },
+  { t: "baseline_bets", name: "Baselines", unit: "bets", d: "Simple strategies on the same games",
+    q: "How did each baseline strategy do, by sport?" },
+  { t: "forecasts", name: "Forecasts", unit: "games", d: "The Forecaster next to the market",
+    q: "How often was the Forecaster's chance closer to the result than the market's?" },
+  { t: "team_games", name: "Game results", unit: "games", d: "NFL and NBA scores this season",
+    q: "Which NFL teams covered the spread most often at home this season?" },
+  { t: "logic_checks", name: "Linked markets", unit: "checks", d: "Kalshi prices that disagree",
+    q: "How many market pairs did the logic scout check of each type, and did any pay after fees?" },
+  { t: "pickem_entries", name: "PrizePicks entries", unit: "entries", d: "The agent's 2-pick entries",
+    q: "How many PrizePicks entries has the agent made, and how did they do?" },
+  { t: "my_mock_bets", name: "Your mock bets", unit: "bets", d: "Only yours, nobody else's", mine: true,
+    q: "How are my mock bets doing so far?" },
+  { t: "my_swipes", name: "Your swipes", unit: "swipes", d: "Your saves and passes", mine: true,
+    q: "Did the cards I saved do better than the ones I passed?" },
 ];
+const topicHtml = (x, counts) => `<button class="topic${x.mine ? " mine" : ""}" type="button" data-topic="${esc(x.t)}">
+    <span class="topic-n num">${(counts[x.t] ?? 0).toLocaleString("en-US")} <small>${esc(x.unit)}</small></span>
+    <span class="topic-name">${esc(x.name)}</span>
+    <span class="topic-d">${esc(x.d)}</span></button>`;
 const history = [];          // this visit's answers, newest first (kept while the app is open)
 let redraw = null;           // the page on screen now, if any (a run keeps going if you switch tabs)
 let busy = false;
@@ -131,7 +145,8 @@ export async function render(view, { isCurrent }) {
     <div class="chips ask-examples" aria-label="Example questions">${info.examples.map((q) => `<button class="chip" type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
     <div class="ask-runs"></div>
     <h2 class="sb-h">What you can ask about</h2>
-    <ul class="ask-tables small">${TABLES.map(([t, d]) => `<li><span class="num">${esc(t)}</span> <span class="muted">${esc(d)}. ${(info.counts[t] ?? 0).toLocaleString("en-US")} rows.</span></li>`).join("")}</ul>
+    <p class="small muted topics-lede">Tap one for a starter question.</p>
+    <div class="topics">${TOPICS.map((x) => topicHtml(x, info.counts)).join("")}</div>
     <p class="tiny muted">Read-only. Nobody else's bets or swipes are ever loaded. Answers describe the past and never predict a game.</p>
   </div>`;
 
@@ -168,6 +183,11 @@ export async function render(view, { isCurrent }) {
     const t = e.target.closest("button");
     if (!t) return;
     if (t.dataset.q) { input.value = t.dataset.q; ask(t.dataset.q); }
+    else if (t.dataset.topic) {
+      input.value = TOPICS.find((x) => x.t === t.dataset.topic)?.q || "";
+      input.focus();
+      input.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    }
     else if (t.dataset.explain) explain(t.dataset.explain);
   });
   return () => { if (redraw === drawAll) redraw = null; };
