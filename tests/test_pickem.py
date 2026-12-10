@@ -223,6 +223,40 @@ def test_one_game_gives_no_pairs():
     assert pickem.pair_up(legs) == []
 
 
+def test_a_lone_game_pairs_players_from_opposite_teams(monkeypatch):
+    """A one-game slate (Thursday night NFL): the tab pairs opposite teams' players, marked same_game."""
+    from advantagelab import pickalt, pickemboard
+
+    legs = [leg for leg in legs_by_key().values() if leg["event_id"] == "ev-a"]
+    names = sorted({leg["player"] for leg in legs})
+    assert len(names) >= 2
+    team_of = {n: (legs[0]["home_team"] if i % 2 == 0 else legs[0]["away_team"]) for i, n in enumerate(names)}
+    monkeypatch.setattr(pickemboard, "player_team", lambda leg, doc: team_of.get(leg["player"]))
+    every, by_sport = pickemboard.board_pairs(legs, None, 40)
+    sport = legs[0]["sport"]
+    assert every == by_sport[sport] and every
+    for e in every:
+        a, b = e["legs"]
+        assert e["same_game"] and team_of[a["player"]] != team_of[b["player"]]
+    # unknown teams: no pairs, never a guess
+    monkeypatch.setattr(pickemboard, "player_team", lambda leg, doc: None)
+    assert pickemboard.board_pairs(legs, None, 40) == ([], {sport: []})
+    # goblins and demons in one game pair the same way, only when a team function is given
+    alt = [leg for leg in pickalt.legs(all_rows(), alt_rows(), NOW) if leg["event_id"] == "ev-a"]
+    assert pickalt.pairs(alt, legs, 8) == []
+    same = pickalt.pairs(alt, legs, 8, team=lambda leg: team_of.get(leg["player"]))
+    assert same and all(p["same_game"] and team_of[p["legs"][0]["player"]] != team_of[p["legs"][1]["player"]] for p in same)
+
+
+def test_board_sends_pairs_for_each_sport():
+    from advantagelab import pickemboard
+
+    book = quotes.QuoteBook(all_rows(), NOW)
+    b = pickemboard.board(book, [], SETTINGS, NOW, {})
+    assert set(b["pairs_by_sport"]) == {leg["sport"] for leg in b["legs"]}
+    assert all(not p["same_game"] for p in b["pairs"])                 # two games: pairs across games only
+
+
 def test_scout_logs_only_good_entries_and_reports_a_tally():
     rows = all_rows()
     rep = pickem.scout(rows, NOW, set(), pickem.kalshi_listed(rows))

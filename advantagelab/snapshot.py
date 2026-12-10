@@ -63,6 +63,23 @@ def prop_phrase(c: dict, line: float, side: str, stat: str) -> str:
     return f"{side} {_fmt(line)} {stat}"
 
 
+SUFFIXES = {"jr", "jr.", "sr", "sr.", "ii", "iii", "iv", "v"}
+
+
+def surname(name: str | None) -> str:
+    """A player's last name for a sentence: "Embiid", and "Jackson" for "Jaren Jackson Jr."."""
+    parts = (name or "").split()
+    while len(parts) > 1 and parts[-1].lower() in SUFFIXES:
+        parts.pop()
+    return parts[-1] if parts else ""
+
+
+def player_head(who: str, phrase: str, tail: str) -> str:
+    """ "Embiid has had 10+ rebounds in 4 of the last 10 games"."""
+    p = phrase[:1].lower() + phrase[1:] if phrase[:5] in ("Over ", "Under") else phrase
+    return f"{who} has had {p} {tail}" if who else f"{phrase} {tail}"
+
+
 def possessive(name: str) -> str:
     return f"{name}'" if name.endswith("s") else f"{name}'s"
 
@@ -162,12 +179,12 @@ def team_snapshot(c: dict, by_team: dict[str, list[dict]]) -> dict | None:
         run = _streak(hits)
         name = short(side)
         if market == "h2h":
-            head = (f"The {name} have won {run} in a row" if run >= STREAK
-                    else f"The {name} won {n_hit} of their last {len(last)}")
+            head = (f"{name} have won {run} in a row" if run >= STREAK
+                    else f"{name} have won {n_hit} of their last {len(last)}")
         else:
             sp = _fmt(line) if line < 0 else f"+{_fmt(line)}"
-            head = (f"The {name} would have covered {sp} in {run} straight" if run >= STREAK
-                    else f"The {name} would have covered {sp} in {n_hit} of their last {len(last)}")
+            head = (f"{name} have covered {sp} in {run} straight" if run >= STREAK
+                    else f"{name} have covered {sp} in {n_hit} of their last {len(last)}")
         out.update({
             "focus": 1 if side == home else 0, "headline": head, "chart": "margin", "line": -line,
             "bars": [_bar(r, r["margin"], h) for r, h in zip(reversed(last), reversed(hits[:LAST]))],
@@ -191,7 +208,7 @@ def team_snapshot(c: dict, by_team: dict[str, list[dict]]) -> dict | None:
             return None
         word = "over" if side == "Over" else "under"
         a, h = per
-        head = (f"{side} {_fmt(line)} hit in {a['hits']} of the {possessive(a['short'])} last {a['n']} and "
+        head = (f"{side} {_fmt(line)} has hit in {a['hits']} of the {possessive(a['short'])} last {a['n']} and "
                 f"{h['hits']} of the {possessive(h['short'])} last {h['n']}")
         out.update({"headline": head, "chart": "totals", "line": line, "side": side, "word": word, "totals": per})
         return out
@@ -216,13 +233,13 @@ def player_snapshot(c: dict, doc: dict | None, day: str) -> dict | None:
     vs = [g for g in games if opp and g["opponent"] == opp]
     who = c["player"]
     phrase = prop_phrase(c, line, side, stat)
-    head = (f"{phrase} in {run} straight games" if run >= STREAK
-            else f"{phrase} in {n_hit} of the last {len(last)} games")
+    head = player_head(surname(who), phrase, f"in {run} straight games" if run >= STREAK
+                       else f"in {n_hit} of the last {len(last)} games")
     home_v = [g["value"] for g in games if g["home"]]
     road_v = [g["value"] for g in games if not g["home"]]
     return {
         "kind": "player", "market": c["market"], "stat": stat, "player": who, "team": team, "line": line, "side": side,
-        "headline": head, "phrase": phrase, "chart": "player", "streak": run, "hits": n_hit, "n_last": len(last),
+        "headline": head, "phrase": phrase, "who": surname(who), "chart": "player", "streak": run, "hits": n_hit, "n_last": len(last),
         "season_hits": sum(1 for h in hits if h), "n_season": len(games),
         "bars": [{"date": g["date"], "opp": short(g["opponent"]), "code": code(c["sport"], g["opponent"]), "home": g["home"],
                   "value": g["value"], "floor": g.get("floor", False), "hit": h}

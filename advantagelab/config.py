@@ -155,6 +155,7 @@ PROPS_ALT = _env("PROPS_ALT", "on").lower()
 PLAYER_LOGS = _env("PLAYER_LOGS", "on").lower()
 PROP_ALT_MARKETS = {
     "basketball_nba": _list("PROP_ALT_MARKETS_NBA", "player_points_alternate,player_rebounds_alternate,player_assists_alternate"),
+    "americanfootball_nfl": _list("PROP_ALT_MARKETS_NFL", "player_rush_yds_alternate,player_reception_yds_alternate"),
 }
 PROPS_PICK_MINUTES = _int("PROPS_PICK_MINUTES", 180)    # the pick pull: the first run this close to the start
 PROPS_CLOSE_MINUTES = _int("PROPS_CLOSE_MINUTES", 20)   # the closing pull, only for games with a prop pick
@@ -199,7 +200,9 @@ PICKEM_MAX_AGE_MINUTES = _int("PICKEM_MAX_AGE_MINUTES", 60)   # both legs' lines
 # with many lines can't fill the top of the list (two picks from one game can't simply be multiplied).
 PICKEM_BOARD_SHARE = _float("PICKEM_BOARD_SHARE", 0.3)
 PICKEM_BOARD_MIN_PER_GAME = _int("PICKEM_BOARD_MIN_PER_GAME", 4)
-PICKEM_BOARD_PAIRS = _int("PICKEM_BOARD_PAIRS", 8)      # best 2-pick pairs on the PrizePicks tab
+PICKEM_BOARD_PAIRS = _int("PICKEM_BOARD_PAIRS", 8)      # best 2-pick pairs on the feed (PrizePicks entry cards)
+# The PrizePicks tab sends this many pairs per list (all sports, and each sport), shown 8 at a time ("Show 8 more").
+PICKEM_BOARD_PAIRS_MAX = _int("PICKEM_BOARD_PAIRS_MAX", 40)
 
 # --- the feed ---------------------------------------------------------------------------------------------------
 FEED_MIN_EDGE = _float("FEED_MIN_EDGE", 0.01)            # a new user's minimum edge (the agents still need MIN_EDGE)

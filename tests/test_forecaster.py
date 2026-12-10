@@ -204,7 +204,7 @@ def test_feed_card_from_a_forecaster_pick_uses_its_own_chance(monkeypatch):
     led.append_pick(pick, NOW)
     cards = feed.build(quotes.QuoteBook(market(), NOW), led.picks(), {**users.DEFAULT_SETTINGS}, NOW, set())
     edge = next(c for c in cards if c["kind"] == "edge")
-    assert edge["tag"] == "Model" and edge["fair_source"] == "forecaster" and edge["fair_prob"] == 0.60
+    assert edge["tag"] == "Forecaster" and edge["fair_source"] == "forecaster" and edge["fair_prob"] == 0.60
     assert edge["market_fair_prob"] == pytest.approx(2.10 / 3.90, abs=1e-4) and edge["ev_per_100"] == pytest.approx(8.0)
     assert not edge["edge_gone"] and "Forecaster's own estimate" in edge["fair_note"]
     feed.attach_forecasts(cards, led.entries())

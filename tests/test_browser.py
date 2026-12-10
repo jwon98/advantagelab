@@ -610,7 +610,13 @@ def test_my_bets_lists_details_and_clear_all(page, market, server):
     tabs = page.get_by_role("tab")
     assert [t.inner_text().split()[0] for t in tabs.all()] == ["Saved", "Open", "Settled"]
     assert page.locator("[data-list=saved] .count").inner_text() == "2" and page.locator("[data-list=open] .count").inner_text() == "1"
-    assert page.get_by_role("button", name="Remove").count() == 0                  # whole lists only
+    # each saved card has a small x
+    xs = page.locator("[data-view=bets] .item-x")
+    assert xs.count() == 2
+    box = xs.first.bounding_box()
+    assert box["width"] <= 22 and box["height"] <= 22
+    xs.first.click()
+    page.wait_for_function("document.querySelector('[data-list=saved] .count').textContent === '1'")
     # tapping an upcoming saved card opens the back of the card as a popup
     page.locator(".item.tap").first.locator(".sub").first.click()
     pop = page.locator(".sheet .cardpop")

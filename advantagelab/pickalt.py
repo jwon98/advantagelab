@@ -147,18 +147,23 @@ def break_even_payout(p1: float, p2: float) -> float:
     return 1 / (p1 * p2)
 
 
-def pairs(alt_legs: list[dict], standard_legs: list[dict], limit: int = 8) -> list[dict]:
+def pairs(alt_legs: list[dict], standard_legs: list[dict], limit: int = 8, team=None) -> list[dict]:
     """The likeliest pairs with at least one goblin or demon, from different games and different players, and what
-    each needs PrizePicks to pay. Without the real payouts they can only be ranked by their chance to hit both."""
+    each needs PrizePicks to pay. Without the real payouts they can only be ranked by their chance to hit both.
+    `team(leg)`: the player's team. Given, two players from opposite teams of one game can pair too (`same_game`,
+    where the chance both hit is an estimate). For a sport with a single game on the board."""
     pool = [leg for leg in alt_legs if leg["fair_prob"] is not None]
     std = [leg for leg in standard_legs if leg.get("fair_prob") is not None]
     cands = []
     for i, a in enumerate(pool):
         for b in pool[i + 1:] + std:
-            if a["event_id"] == b["event_id"] or a["player"] == b["player"]:
+            if a["player"] == b["player"]:
+                continue
+            same = a["event_id"] == b["event_id"]
+            if same and (team is None or team(a) is None or team(b) is None or team(a) == team(b)):
                 continue
             hit = a["fair_prob"] * b["fair_prob"]
-            cands.append({"legs": [a, b], "hit_prob": hit, "break_even_payout": 1 / hit})
+            cands.append({"legs": [a, b], "hit_prob": hit, "break_even_payout": 1 / hit, "same_game": same})
     cands.sort(key=lambda c: -c["hit_prob"])
     out, used = [], set()
     for c in cands:

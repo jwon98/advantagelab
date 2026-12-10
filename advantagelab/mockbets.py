@@ -8,7 +8,8 @@ Rules:
   like a sportsbook's "odds changed" prompt.
 - Refused once the game has started. Can be cancelled until the start; after that it stands.
 - The user can remove any bet from their lists (remove): before the start that also cancels it. After that it
-  is only hidden (`hidden`), still graded, and still counted in their record and on the Scoreboard.
+  is hidden (`hidden`): still graded, but out of their record and the Scoreboard's "You" section (kept()), so the
+  record always matches the list. The agents' ledger is separate and never changes.
 - Graded after the game with the referee's own settle(): win, loss, push, or void if no final score
   arrives within 4 days. Settled bets never change again.
 
@@ -268,8 +269,8 @@ def cancel(user: str, bet_id: str, now: datetime, backend=None) -> dict:
 def remove(user: str, now: datetime, bet_ids: list[str] | None = None, status: str | None = None,
            backend=None) -> dict:
     """Take mock bets off the user's lists: the ones in `bet_ids`, or every bet with `status` ("open" or
-    "settled"). An open bet whose game hasn't started is cancelled as well. Anything else stays on record and is
-    still graded (the user's record and the Scoreboard count it), it's only hidden from the lists."""
+    "settled"). An open bet whose game hasn't started is cancelled as well. Anything else is still graded but
+    hidden, and kept() leaves it out of the user's record."""
     if bet_ids is None and status not in ("open", "settled"):
         raise MockBetError("Say which mock bets to remove.")
     backend = backend or default_backend()
@@ -287,6 +288,11 @@ def remove(user: str, now: datetime, bet_ids: list[str] | None = None, status: s
         backend.update(b["id"], fields)
         out["removed"] += 1
     return out
+
+
+def kept(bets: list[dict]) -> list[dict]:
+    """The bets the user still has: not cancelled, not removed. Their record is computed over these."""
+    return [b for b in bets if b["status"] != "cancelled" and not b.get("hidden")]
 
 
 def list_for(user: str, backend=None) -> list[dict]:

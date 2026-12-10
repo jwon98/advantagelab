@@ -133,15 +133,16 @@ def test_player_snapshot_counts_against_the_cards_line():
     doc = logs_with(["20", "30", "22", "26", "27", "28", "29"])      # newest last: 4 straight over 24.5
     s = snapshot.player_snapshot(prop_card(), doc, "2026-12-09")
     assert (s["hits"], s["n_last"], s["streak"], s["season_hits"]) == (5, 7, 4, 5)
-    assert s["headline"] == "Over 24.5 points in 4 straight games"
+    assert s["headline"] == "Tatum has had over 24.5 points in 4 straight games"
     assert [b["value"] for b in s["bars"]] == [20, 30, 22, 26, 27, 28, 29]        # oldest to newest
     assert s["season_avg"] == pytest.approx(26.0) and s["last5_avg"] == pytest.approx(26.4)
     assert s["games"][0]["hit"] is True and s["bars"][0]["code"] in ("NYK", "MIA")
     under = snapshot.player_snapshot(prop_card(side="Under"), doc, "2026-12-09")
-    assert under["headline"] == "Under 24.5 points in 2 of the last 7 games"
+    assert under["headline"] == "Tatum has had under 24.5 points in 2 of the last 7 games"
     # Kalshi's wording on a Kalshi card; a game on the line is a push, not a win
     k = snapshot.player_snapshot(prop_card(point=27.5, venue="kalshi"), doc, "2026-12-09")
-    assert k["headline"].startswith("28+ points in ")
+    assert k["headline"].startswith("Tatum has had 28+ points in ")
+    assert snapshot.surname("Jaren Jackson Jr.") == "Jackson" and snapshot.surname(None) == ""
     whole = snapshot.player_snapshot(prop_card(point=28), doc, "2026-12-09")
     assert whole["bars"][-2]["hit"] is None
     # too few games: no snapshot (the card says so instead of guessing)
@@ -177,12 +178,12 @@ def team_card(market, side, point=None):
 
 def test_moneyline_and_spread_snapshots(season):
     ml = snapshot.for_card(team_card("h2h", "Boston Celtics"))
-    assert ml["headline"] == "The Celtics won 4 of their last 8" and ml["line"] == 0 and ml["focus"] == 0
+    assert ml["headline"] == "Celtics have won 4 of their last 8" and ml["line"] == 0 and ml["focus"] == 0
     assert [b["value"] for b in ml["bars"]][:2] == [10, -3]
     fav = snapshot.for_card(team_card("spreads", "Boston Celtics", -4.5))
     assert fav["hits"] == 4 and fav["line"] == 4.5 and "covered -4.5 in 4 of their last 8" in fav["headline"]
     dog = snapshot.for_card(team_card("spreads", "Boston Celtics", 3.5))
-    assert dog["hits"] == 8 and dog["headline"] == "The Celtics would have covered +3.5 in 8 straight"
+    assert dog["hits"] == 8 and dog["headline"] == "Celtics have covered +3.5 in 8 straight"
     assert snapshot.for_card(team_card("spreads", "Detroit Pistons", 4.5))["teams"][1]["venue"] == "at home"
 
 
@@ -190,7 +191,7 @@ def test_totals_snapshot_uses_each_teams_combined_scores(season):
     s = snapshot.for_card(team_card("totals", "Over", 225.5))
     celtics, pistons = s["totals"]
     assert (celtics["hits"], pistons["hits"], pistons["n"]) == (0, 2, 6)          # 210 or 203 vs 232 or 220
-    assert s["headline"] == "Over 225.5 hit in 0 of the Celtics' last 8 and 2 of the Pistons' last 6"
+    assert s["headline"] == "Over 225.5 has hit in 0 of the Celtics' last 8 and 2 of the Pistons' last 6"
     assert snapshot.possessive("Heat") == "Heat's"
 
 

@@ -292,7 +292,7 @@ def get_scoreboard(request: Request):
     logic = feed.cached("logic", logicwatch.load)
     tally = feed.cached("pickem", pickem.load)
     refit = feed.cached("props_refit", propsfix.load)
-    return scoreboard.view(feed.ledger_entries(), bench, users.swipes(user), mockbets.list_for(user), now_utc(), logic,
+    return scoreboard.view(feed.ledger_entries(), bench, users.swipes(user), mockbets.kept(mockbets.list_for(user)), now_utc(), logic,
                            tally, refit)
 
 
@@ -305,7 +305,7 @@ def ask_data(user: str) -> dict:
         games += (stats.load_doc(sport) or {}).get("games", [])
     return {"entries": feed.ledger_entries(), "bench": feed.cached("baselines", scoreboard.load),
             "logic": feed.cached("logic", logicwatch.load), "games": games,
-            "bets": mockbets.list_for(user), "swipes": users.swipes(user)}
+            "bets": mockbets.kept(mockbets.list_for(user)), "swipes": users.swipes(user)}
 
 
 @app.get("/api/forecasts/{event_id}")
@@ -439,11 +439,10 @@ def remove_saved(body: RemoveSavedRequest, request: Request):
 
 @app.get("/api/mock-bets")
 def my_mock_bets(request: Request):
-    """The user's open and settled mock bets (not the ones they removed), and their record over every bet they
-    placed, removed ones included."""
-    bets = [b for b in mockbets.list_for(current_user(request)) if b["status"] != "cancelled"]
-    shown = [b for b in bets if not b.get("hidden")]
-    return {"bets": shown, "summary": mockbets.summary(bets), "removed": len(bets) - len(shown)}
+    """The user's open and settled mock bets, and their record over the same bets. A bet the user removed is
+    out of both (and out of the Scoreboard's "You" section and Ask): the record matches the list."""
+    shown = mockbets.kept(mockbets.list_for(current_user(request)))
+    return {"bets": shown, "summary": mockbets.summary(shown)}
 
 
 class RemoveBetsRequest(BaseModel):

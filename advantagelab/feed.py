@@ -33,7 +33,7 @@ from advantagelab.scouts.price import NOT_IN_CONSENSUS, group_lines
 from advantagelab.timeutil import minutes_between, parse
 
 CACHE_SECONDS = 60
-SCOUT_TAGS = {"price": "Outlier price", "market": "Longshot bias", "logic": "Linked markets", "forecaster": "Model",
+SCOUT_TAGS = {"price": "Outlier price", "market": "Longshot bias", "logic": "Linked markets", "forecaster": "Forecaster",
               "props": "Player prop", "pickem": "PrizePicks 2-pick"}
 
 
@@ -282,7 +282,7 @@ def above_min(card: dict, settings: dict) -> bool:
 
 def build(book: QuoteBook, picks: list[dict], settings: dict, now: datetime, swiped: set[str],
           history: dict | None = None, ledger_entries: list[dict] | None = None) -> list[dict]:
-    """The feed in order: the agents' live picks, best cards above the user's minimum, picks whose edge is gone,
+    """The feed in order: the agents' live picks (the Forecaster's last), best cards above the user's minimum, picks whose edge is gone,
     then every other best card, highest expected value first. (ledger_entries: kept for callers, unused.)"""
     all_edges = edge_cards(book, picks, settings, now)
     edges = [c for c in all_edges if c["id"] not in swiped]
@@ -296,7 +296,8 @@ def build(book: QuoteBook, picks: list[dict], settings: dict, now: datetime, swi
         if c["above_min"]:
             c["tag"] = "Above your minimum"
     by_ev = lambda c: -(c["ev_per_100"] if c["ev_per_100"] is not None else -999)    # noqa: E731
-    live = sorted((c for c in edges if not c["edge_gone"]), key=by_ev)
+    # The Forecaster is the experiment (its own chance, not the market's), so its picks come after the others'.
+    live = sorted((c for c in edges if not c["edge_gone"]), key=lambda c: (c.get("fair_source") == "forecaster", by_ev(c)))
     gone = sorted((c for c in edges if c["edge_gone"]), key=by_ev)
     cards = live + sorted((c for c in best if c["above_min"]), key=by_ev) + gone + sorted(
         (c for c in best if not c["above_min"]), key=by_ev)

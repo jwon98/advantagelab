@@ -13,7 +13,8 @@ import { closeSheet, explain, openSheet, toast } from "./sheet.js";
 
 const HELP = `<a href="https://www.ncpgambling.org/help-treatment/national-problem-gambling-helpline/" target="_blank" rel="noopener">1-800-MY-RESET</a>`;
 const SHOW = 20;            // lines shown before "Show all"
-const SHOW_ALT = 8;         // goblins (and demons) shown before "Show all"
+const PAIRS_STEP = 8;      // pairs shown at first, and added by each "Show 8 more"
+const ALT_STEP = 10;       // goblins, and demons, shown at first and added by each "Show 10 more"
 const KIND = { goblin: "Goblin", demon: "Demon", standard: "Standard" };
 const isAlt = (l) => l.kind === "goblin" || l.kind === "demon";
 const mult = (x) => `${Number(x).toFixed(2).replace(/\.?0+$/, "")}x`;
@@ -76,29 +77,36 @@ export async function render(view, { actions, isCurrent, onShow }) {
   let sport = "all";
   let game = "all";           // the line list's game filter
   let showAll = false;
-  let showAllAlt = false;
+  // how many of each list are open ("Show N more" adds a step, "Show fewer" goes back to one step)
+  const STEPS = { pairs: PAIRS_STEP, altPairs: PAIRS_STEP, goblins: ALT_STEP, demons: ALT_STEP };
+  let shown = { ...STEPS };
   let lineup = [];            // bet keys, in the order they were added (2 to 6)
   let typedPayout = "";       // the payout PrizePicks shows, for a lineup with a goblin or demon
   let slipOpen = false;
   let saved = new Set(data.saved || []);
   let legsBy = new Map();
+  const allPairs = () => [...data.pairs, ...Object.values(data.pairs_by_sport || {}).flat()];
+  const allAltPairs = () => (!data.alt ? [] : [...data.alt.pairs, ...Object.values(data.alt.pairs_by_sport || {}).flat()]);
   const index = () => {
     legsBy = new Map();
     const add = (l) => { if (l && l.bet_key && l.fair_prob != null && !legsBy.has(l.bet_key)) legsBy.set(l.bet_key, l); };
     data.legs.forEach(add);
     ((data.alt && data.alt.legs) || []).forEach(add);
-    data.pairs.forEach((p) => p.legs.forEach(add));
-    ((data.alt && data.alt.pairs) || []).forEach((p) => p.legs.forEach(add));
+    allPairs().forEach((p) => p.legs.forEach(add));
+    allAltPairs().forEach((p) => p.legs.forEach(add));
     data.agent_entries.forEach((c) => c.legs.forEach(add));
   };
   index();
   const be = () => data.break_even;
+  // the pairs for the sport filter: all sports together, or one sport's own (paired within that sport)
+  const pairsFor = (s) => (s === "all" ? data.pairs : (data.pairs_by_sport || {})[s] || []);
+  const altPairsFor = (s) => (!data.alt ? [] : s === "all" ? data.alt.pairs : (data.alt.pairs_by_sport || {})[s] || []);
   const maxPicks = () => data.max_picks || 6;
   const payoutFor = (n) => (data.power_payouts || {})[String(n)];
 
   function filtered() {
     const legs = data.legs.filter((l) => (sport === "all" || l.sport === sport) && (game === "all" || l.event_id === game));
-    const pairs = data.pairs.filter((p) => sport === "all" || p.sports.every((s) => s === sport));
+    const pairs = pairsFor(sport);
     const agent = data.agent_entries.filter((c) => sport === "all" || (c.sports || []).every((s) => s === sport));
     return { legs, pairs, agent };
   }
@@ -206,7 +214,7 @@ export async function render(view, { actions, isCurrent, onShow }) {
     const good = !alt && priced && l.fair_prob >= be();
     const s = l.snap;
     const sub = alt
-      ? `${esc(short(l.away_team))} at ${esc(short(l.home_team))} · standard line ${l.standard_point == null ? "n/a" : esc(fmtN(l.standard_point))}${priced ? ` · ${l.n_books} books` : ` · ${esc(l.note || "not priced")}`}`
+      ? `${esc(short(l.away_team))} at ${esc(short(l.home_team))} · ${l.standard_point == null ? "no standard line" : `standard line ${esc(fmtN(l.standard_point))}`}${priced ? ` · ${l.n_books} books` : ` · ${esc(l.note || "not priced")}`}`
       : `${esc(short(l.away_team))} at ${esc(short(l.home_team))} · ${esc(startTime(l.commence_time))} · ${l.fair_source === "model" ? "props model" : `${l.n_books} books`}${l.gradeable ? "" : " · not on Kalshi"}`;
     return `<li class="line-row${alt ? ` ${l.kind}` : ""}${on ? " in" : ""}">
       <button type="button" class="lr-main" data-info="${esc(l.bet_key)}" ${priced ? "" : "disabled"} aria-label="${esc(l.pick)}: details">
@@ -241,10 +249,11 @@ export async function render(view, { actions, isCurrent, onShow }) {
         <span class="pp-head-note small">Pays ${p.payout}x ${q("power", "What is a Power Play?")}</span>
         ${p.card ? saveBtn(p.card.id, saved_) : ""}</div>
       <ul class="legs">${p.legs.map(legHtml).join("")}</ul>
+      ${p.same_game ? `<div class="sub small muted">Same game, opposite teams. The chance both hit is an estimate: players in one game can move together.</div>` : ""}
       ${pairSum(p.ev_per_100, p.hit_prob, p.flex_ev_per_100)}
       <div class="acts">${p.gradeable === false
         ? `<span class="small muted">Kalshi doesn't list one of these players, so a mock entry couldn't be graded.</span>`
-        : `<button class="btn small primary" type="button" data-mock="${data.pairs.indexOf(p)}">Mock entry</button>`}
+        : `<button class="btn small primary" type="button" data-mock="${esc(p.id)}">Mock entry</button>`}
         ${addPairBtn(p.legs.map((l) => l.bet_key))}</div>
     </article>`;
   }
@@ -268,26 +277,52 @@ export async function render(view, { actions, isCurrent, onShow }) {
       <div class="pp-head"><span class="pill">Likeliest #${i + 1}</span>
         <span class="pp-head-note small">Hits <b class="num">${pct(p.hit_prob, 0)}</b> of the time</span></div>
       <ul class="legs">${p.legs.map(legHtml).join("")}</ul>
+      ${p.same_game ? `<div class="sub small muted">Same game, opposite teams. The chance both hit is an estimate: players in one game can move together.</div>` : ""}
       <div class="sub">Worth playing only if PrizePicks pays more than <b class="num">${mult(p.break_even_payout)}</b> for this pair. Below that, it loses on average.</div>
       <div class="acts">${addPairBtn(p.legs.map((l) => l.bet_key))}</div></article>`;
   }
 
   // --- sections --------------------------------------------------------------------------------------------------
 
+  // "Show 8 more" and "Show fewer" under a list. `key`: which list (shown[key] is how many are open).
+  function moreBtns(key, total, noun) {
+    const open = Math.min(shown[key], total), step = STEPS[key];
+    const more = Math.min(step, total - open);
+    if (total <= step) return "";
+    return `<div class="pp-more">${more > 0 ? `<button class="btn small" type="button" data-more="${key}">Show ${more} more ${noun}</button>` : ""}
+      ${open > step ? `<button class="btn small" type="button" data-fewer="${key}">Show fewer</button>` : ""}
+      <span class="small muted">${open} of ${total}</span></div>`;
+  }
+
+  const sportName = () => ((data.sport_options || []).find((s) => s.key === sport) || {}).name || "";
+
+  // Why a list is empty for this sport filter, in plain words.
+  function noPairsNote() {
+    const games = (data.games || []).filter((g) => sport === "all" || g.sport === sport);
+    const who = sport === "all" ? "" : `${sportName()} `;
+    if (!games.length) return `No ${who}lines right now, so no pairs either.`;
+    if (games.length === 1) return `Only one ${who}game is on the board (${esc(short(games[0].away_team))} at ${esc(short(games[0].home_team))}), and we can't tell which team some players are on yet. Pairs need two games, or one player from each team. You can still build a lineup from All lines below.`;
+    return `No ${who}pairs right now: there aren't enough priced lines in different games.`;
+  }
+
   function altSection() {
     const alt = data.alt;
-    if (!alt || !alt.legs.length) return "";
-    const mine = alt.legs.filter((l) => sport === "all" || l.sport === sport);
+    if (!data.legs.length) return "";
+    const mine = alt ? alt.legs.filter((l) => sport === "all" || l.sport === sport) : [];
     const gob = mine.filter((l) => l.kind === "goblin"), dem = mine.filter((l) => l.kind === "demon");
-    const pairs = alt.pairs.filter((p) => sport === "all" || p.legs.every((l) => l.sport === sport));
-    const list = (xs) => (showAllAlt ? xs : xs.slice(0, SHOW_ALT)).map((l) => lineRow(l, { noSnap: true })).join("");
-    return `<section class="pp-sec" id="pp-alt" aria-labelledby="pp-alt-h">
-      <h2 class="sb-h" id="pp-alt-h">Goblins and demons ${q("goblins", "What are goblins and demons?")}</h2>
+    const pairs = altPairsFor(sport);
+    const head = `<h2 class="sb-h" id="pp-alt-h">Goblins and demons ${q("goblins", "What are goblins and demons?")}</h2>`;
+    if (!mine.length) {
+      const who = sport === "all" ? "" : `${sportName()} `;
+      return `<section class="pp-sec" id="pp-alt" aria-labelledby="pp-alt-h">${head}
+        <p class="small muted">No ${who}goblins or demons right now. They come with the prop pull about 3 hours before each game (NBA also in the morning), along with the sportsbooks' alternate lines that price them. Check back closer to the start.</p></section>`;
+    }
+    const list = (xs, key) => xs.slice(0, shown[key]).map((l) => lineRow(l, { noSnap: true })).join("");
+    return `<section class="pp-sec" id="pp-alt" aria-labelledby="pp-alt-h">${head}
       <p class="small muted">Lines away from the standard one, "More" only. A goblin is easier and pays less. A demon is harder and pays more. PrizePicks sets each payout in its app, so we show each line's chance from the sportsbooks. Put them in your lineup and type the payout you see.</p>
-      ${pairs.length ? `<p class="label">Likeliest pairs</p>${reel(pairs.slice(0, 8).map(altPairHtml), "Likeliest goblin and demon pairs")}` : ""}
-      <p class="label">Goblins, likeliest first (${gob.length})</p><ul class="lines">${list(gob)}</ul>
-      <p class="label">Demons, likeliest first (${dem.length})</p><ul class="lines">${list(dem)}</ul>
-      ${!showAllAlt && (gob.length > SHOW_ALT || dem.length > SHOW_ALT) ? `<button class="btn small" type="button" data-all-alt>Show all ${gob.length} goblins and ${dem.length} demons</button>` : ""}
+      ${pairs.length ? `<p class="label" data-anchor="altPairs">Likeliest pairs</p>${reel(pairs.slice(0, shown.altPairs).map(altPairHtml), "Likeliest goblin and demon pairs")}${moreBtns("altPairs", pairs.length, "pairs")}` : ""}
+      <p class="label" data-anchor="goblins">Goblins, likeliest first (${gob.length})</p>${gob.length ? `<ul class="lines">${list(gob, "goblins")}</ul>${moreBtns("goblins", gob.length, "goblins")}` : `<p class="small muted">None right now.</p>`}
+      <p class="label" data-anchor="demons">Demons, likeliest first (${dem.length})</p>${dem.length ? `<ul class="lines">${list(dem, "demons")}</ul>${moreBtns("demons", dem.length, "demons")}` : `<p class="small muted">None right now.</p>`}
       <p class="tiny muted">Each chance is the median of at least ${alt.min_books} sportsbooks' own lines at that number (their alternate lines, with each book's cut removed), read between their two nearest lines when none sits exactly there. Whole-number lines aren't priced, because a tie's payout isn't published.</p>
     </section>`;
   }
@@ -322,7 +357,7 @@ export async function render(view, { actions, isCurrent, onShow }) {
     const best = pairs[0];
     const sports = data.sport_options;
     const over = legs.filter((l) => l.fair_prob >= be()).length;
-    const hasAlt = !!(data.alt && data.alt.legs.length);
+    const hasAlt = true;
     const nGames = new Set(legs.map((l) => l.event_id)).size;
     const body = !data.legs.length ? emptyHtml(data) : `
       ${navHtml(agent, hasAlt)}
@@ -335,9 +370,9 @@ export async function render(view, { actions, isCurrent, onShow }) {
       </div>
       ${agent.length ? `<section class="pp-sec" id="pp-agent"><h2 class="sb-h">The agent's entries</h2><p class="small muted">Logged before the games by the pick'em agent, after its checks.</p>${reel(agent.map(agentHtml), "The agent's entries")}</section>` : ""}
       <section class="pp-sec" id="pp-pairs" aria-labelledby="pp-pairs-h">
-        <h2 class="sb-h" id="pp-pairs-h">Best pairs right now</h2>
-        <p class="small muted">The ${Math.min(8, pairs.length) || ""} likeliest pairs of picks from different games. Tap a pick for its details. Save a pair to follow it in My bets. ${best && best.ev_per_100 < 0 ? "Even the best pair loses on average right now: PrizePicks' lines sit close to the sportsbooks'." : ""}</p>
-        ${pairs.length ? reel(pairs.slice(0, 8).map((p, i) => pairHtml(p, i, saved.has(p.card && p.card.id))), "Best pairs") : `<p class="small muted">Pairs need lines from at least two games.</p>`}
+        <h2 class="sb-h" id="pp-pairs-h" data-anchor="pairs">Best pairs right now</h2>
+        <p class="small muted">2-pick Power Plays, best value first, from different games${pairs.some((p) => p.same_game) ? " (or opposite teams, when a sport has only one game)" : ""}. Tap a pick for its details. Save a pair to follow it in My bets. ${best && best.ev_per_100 < 0 ? "Even the best pair loses on average right now: PrizePicks' lines sit close to the sportsbooks'." : ""}</p>
+        ${pairs.length ? reel(pairs.slice(0, shown.pairs).map((p, i) => pairHtml(p, i, saved.has(p.card && p.card.id))), "Best pairs") + moreBtns("pairs", pairs.length, "pairs") : `<p class="small muted">${noPairsNote()}</p>`}
       </section>
       ${altSection()}
       <section class="pp-sec" id="pp-lines" aria-labelledby="pp-lines-h">
@@ -376,6 +411,22 @@ export async function render(view, { actions, isCurrent, onShow }) {
     }
   }
   const paintAll = () => { paint(); wireReels(); };
+  // Repaint after "Show more" or "Show fewer", keeping that list's buttons where they were on screen (after "Show
+  // fewer" the list gets shorter, so the page scrolls back to the list's heading instead).
+  function paintKeep(btn, how) {
+    const key = btn.dataset.more || btn.dataset.fewer;
+    const top = btn.getBoundingClientRect().top;
+    paintAll();
+    const again = view.querySelector(`[data-more="${key}"], [data-fewer="${key}"]`);
+    if (how === "more" && again) window.scrollBy(0, again.getBoundingClientRect().top - top);
+    else if (how === "fewer") {
+      const anchor = view.querySelector(`[data-anchor="${key}"]`);
+      if (anchor && anchor.getBoundingClientRect().top < 0) {
+        anchor.scrollIntoView({ block: "start", behavior: "instant" });
+        window.scrollBy(0, -110);                         // below the top bar and the sticky section menu
+      }
+    }
+  }
   paintAll();
 
   // The lineup changed: redraw the slip and the "+" buttons, without touching the rest of the page.
@@ -464,7 +515,7 @@ export async function render(view, { actions, isCurrent, onShow }) {
   // Save or unsave a pair: it goes to My bets → Saved, where it's followed and graded like a saved feed card.
   async function toggleSave(btn) {
     const id = btn.dataset.save;
-    const card = [...data.pairs.map((p) => p.card), ...data.agent_entries].find((c) => c && c.id === id);
+    const card = [...allPairs().map((p) => p.card), ...data.agent_entries].find((c) => c && c.id === id);
     if (!card) return;
     const was = saved.has(id);
     const set = (on) => {
@@ -517,11 +568,12 @@ export async function render(view, { actions, isCurrent, onShow }) {
     if (leg) return openInfo(leg.dataset.info);
     if (!t) return;
     if (t.dataset.explain) return explain(t.dataset.explain);
-    if (t.dataset.sport) { sport = t.dataset.sport; game = "all"; return paintAll(); }
+    if (t.dataset.sport) { sport = t.dataset.sport; game = "all"; shown = { ...STEPS }; return paintAll(); }
+    if (t.dataset.more) { shown[t.dataset.more] += STEPS[t.dataset.more]; return paintKeep(t, "more"); }
+    if (t.dataset.fewer) { shown[t.dataset.fewer] = STEPS[t.dataset.fewer]; return paintKeep(t, "fewer"); }
     if (t.dataset.game) { game = t.dataset.game; return paintAll(); }
     if (t.dataset.save) return toggleSave(t);
     if (t.dataset.all !== undefined) { showAll = true; return paintAll(); }
-    if (t.dataset.allAlt !== undefined) { showAllAlt = true; return paintAll(); }
     if (t.dataset.info) return openInfo(t.dataset.info);
     if (t.dataset.add) return toggle(t.dataset.add);
     if (t.dataset.addPair) return addPair(t.dataset.addPair.split(","));
@@ -533,7 +585,7 @@ export async function render(view, { actions, isCurrent, onShow }) {
       slipOpen = false;
       return repaintLineup();
     }
-    if (t.dataset.mock !== undefined) return openMockEntry(data.pairs[Number(t.dataset.mock)]);
+    if (t.dataset.mock !== undefined) return openMockEntry(allPairs().find((p) => p.id === t.dataset.mock));
     if (t.dataset.agent !== undefined) {
       const c = filtered().agent[Number(t.dataset.agent)];
       return openMockEntry(c, { pickSeq: c.pick_seq });

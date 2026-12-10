@@ -35,10 +35,11 @@ The app is built for a phone but works on a desktop. The first page load after a
    - You should see: the feed reloads. Every card now shows a price at one of those two books
      ("Knicks win, at FanDuel, +120").
 3. Scroll down through five cards (scroll, swipe up, or press ↓). On each card, read the big number:
-   the estimated value per $100 at the best of your books. Under it, four cells: the fair chance, the
-   chance this loses, what a $100 bet wins, and when the odds were checked. Then a headline and bars show
+   the estimated value per $100 at the best of your books. Under it, three cells: the sportsbooks' fair
+   chance, what a $100 bet wins, and when the odds were checked. (On a Forecaster pick the big number uses
+   the Forecaster's chance, and the line under the cells gives both.) Then a headline and bars show
    how this exact bet would have done lately, measured against the card's own line: for a player prop,
-   the player's last 10 games with the line drawn across ("Under 10 points in 4 straight games"), plus
+   the player's last 10 games with the line drawn across ("Barlow has had 6+ rebounds in 4 straight games"), plus
    the season average, the last 5 and the season's hit count. For a spread or moneyline, the team's
    margins. For a total, each team's game totals above or below the line. The chart grows or shrinks to
    the room the screen has (a row of squares on small phones). Tap **Feed** or **Sportsbooks** again to
@@ -67,10 +68,10 @@ The app is built for a phone but works on a desktop. The first page load after a
      After the game, the card shows the final score and what $100 would have made or lost.
    - Tap a saved card (or **Details**) to open the back of the card as a popup, with the same details
      as in the feed and a **Mock bet** button.
-   - Each list has **Clear all**, after a confirm, and each bet under **Open** and **Settled** has a small
-     **×** in its top right corner to remove just that one. Removing hides items from the list but keeps them
-     on record: saves still count on the Scoreboard, and an open mock bet is cancelled (after a confirm) only
-     if its game hasn't started.
+   - Each list has **Clear all**, after a confirm, and each item under **Saved** and **Open** has a small
+     **×** in its top right corner to remove just that one. A removed save still counts on the Scoreboard.
+     A removed mock bet leaves your record too, so the record on **Settled** always matches the bets listed
+     there. An open mock bet whose game hasn't started is cancelled (after a confirm).
    - Switch to another tab and back: each tab comes back where you left it, without reloading.
 
 Close the tab and open the app again: your books, saves and swipes are still there (they're stored per
@@ -80,14 +81,17 @@ The passes stay on record for the Scoreboard's "your saves vs your passes".
 
 Optional: in the feed, tap **PrizePicks** in the switch at the top (the Feed tab then reopens on it). A menu at the
 top jumps to each section: **Best pairs**, **Goblins and demons**, **All lines** and **How it works**. The 8 best
-2-pick pairs from different games are cards: swipe sideways through them. Each pick shows the chance the sportsbooks
+2-pick pairs from different games are cards: swipe sideways through them, and tap **Show 8 more pairs** for more
+(**Show fewer** folds them again). With a sport chosen, the pairs are that sport's own. When a sport has only
+one game (a Thursday night NFL slate), the pairs are players from opposite teams, marked as an estimate. Each pick shows the chance the sportsbooks
 give it against the 57.7% each pick needs, and squares for the player's last 10 games against that line. Tap a pick
 for its popup: its chance and where it comes from, bars for his last games against the line, and his other lines.
 Tap **Save** on a card and it appears in **My bets** under **Saved**. Tap **+** on any line (or **Add to my lineup**
 on a pair) to build a lineup of 2 to 6 picks. The slip at the bottom shows the chance all of them hit, PrizePicks'
 standard payout for that many picks (3x for 2 up to 37.5x for 6) and what the lineup is worth. Each pick has an
 **×** to take it out. Picks from one game are fine when the players are on different teams. Under **Goblins and
-demons**, each NBA goblin and demon has its chance from the sportsbooks' alternate lines, and each pair says
+demons**, each goblin and demon (NBA and NFL) has its chance from the sportsbooks' alternate lines, 10 at a time
+(**Show 10 more goblins**, **Show 10 more demons**), and each pair says
 "Worth playing only if PrizePicks pays more than 1.44x". Put one in your lineup and type the payout the app shows.
 PrizePicks sets those payouts in its app and no data feed has them, so the app never guesses one. Lines
 arrive with the evening-before or morning prop pull and the pull 3 hours before each game. Before that the
@@ -199,9 +203,9 @@ agent runs on it, and it's skipped if it would crowd out the 3-hour pull), and a
 start only if it got a prop pick, with
 their own daily cap (`PROPS_DAILY_CAP`) and a reserve (`PROPS_RESERVE`) so they never use the credits
 the game lines need. `PROPS=off` turns them off. PrizePicks' lines come in the same prop pull (it's one of
-the 10 books), so the Pick'em agent costs no extra credits. `PICKEM=off` turns it off. For NBA games the
-morning and 3-hour pulls also ask for the alternate points, rebounds and assists markets (3 more credits
-per game per pull). They hold PrizePicks' goblins and demons and every book's alternate ladder, and are
+the 10 books), so the Pick'em agent costs no extra credits. `PICKEM=off` turns it off. The morning and 3-hour
+pulls also ask for the alternate markets: NBA points, rebounds and assists (3 more credits per game per pull),
+NFL rushing and receiving yards (2 more). They hold PrizePicks' goblins and demons and every book's alternate ladder, and are
 saved apart (`altprops_*` files) so only the PrizePicks tab reads them. `PROPS_ALT=off` turns them off.
 
 ```powershell

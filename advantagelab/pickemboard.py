@@ -4,7 +4,9 @@ the best 2-pick Power Plays you could build from them.
 PrizePicks has no odds, so a pick's chance comes from the sportsbooks: their no-vig chance for the same player,
 stat and line when 3+ books offer it, otherwise the props model fitted to their lines (pickem.legs). Each line
 shows only its better side (the other one is under 50% by construction). Pairs are built greedily from different
-games, so the formula 3 x p1 x p2 - 1 holds (players in one game move together). Everything here is code, from the
+games, so the formula 3 x p1 x p2 - 1 holds (players in one game move together). A sport with a single game on the
+board (a Thursday night NFL slate) pairs players from the two opposing teams instead, marked `same_game`: there the
+formula is an estimate. Pairs come for all sports together and for each sport on its own (the tab's sport filter). Everything here is code, from the
 newest prop pull of each game. No language model, no paid call.
 
 The agents' own logged entries (ledger kind "entry", from the Pick'em Scout's guardrails) come first, re-priced
@@ -120,7 +122,48 @@ def _pair(e: dict, doc: dict | None = None) -> dict:
             "payout": e["payout"], "hit_prob": e["hit_prob"], "prob_lose": e["prob_lose"],
             "ev_per_100": e["ev_per_100"], "flex_ev_per_100": e["flex_ev_per_100"],
             "commence_time": e["commence_time"], "last_start": e["last_start"], "sports": e["sports"],
-            "gradeable": all(x.get("gradeable", True) for x in e["legs"])}
+            "gradeable": all(x.get("gradeable", True) for x in e["legs"]), "same_game": e.get("same_game", False)}
+
+
+def same_game_pairs(lines: list[dict], doc: dict | None) -> list[dict]:
+    """Greedy pairs inside one game, players from opposite teams (PrizePicks needs two teams), for a sport with a
+    single game on the board. The chance both hit is an estimate: players in one game can move together."""
+    teams: dict[tuple, str | None] = {}
+
+    def team(leg: dict) -> str | None:
+        k = (leg["event_id"], leg["player"])
+        if k not in teams:
+            teams[k] = player_team(leg, doc)
+        return teams[k]
+
+    order = sorted(lines, key=lambda leg: (-leg["fair_prob"], leg["bet_key"]))
+    used, out = set(), []
+    for i, a in enumerate(order):
+        if pickem._player(a) in used or team(a) is None:
+            continue
+        partner = next((b for b in order[i + 1:] if b["event_id"] == a["event_id"] and pickem._player(b) not in used
+                        and pickem._player(b) != pickem._player(a) and team(b) not in (None, team(a))), None)
+        if partner is None:
+            continue
+        used.update({pickem._player(a), pickem._player(partner)})
+        out.append({**pickem.make_entry([a, partner]), "same_game": True})
+    return out
+
+
+def board_pairs(lines: list[dict], doc: dict | None, limit: int) -> tuple[list[dict], dict[str, list[dict]]]:
+    """The best pairs for all sports together, and for each sport on its own, best value first."""
+    top = lambda es: sorted(es, key=lambda e: -e["ev_per_100"])[:limit]          # noqa: E731
+    by_sport = {}
+    for sport in sorted({leg["sport"] for leg in lines}):
+        mine = [leg for leg in lines if leg["sport"] == sport]
+        pairs = pickem.pair_up(mine)
+        if not pairs and len({leg["event_id"] for leg in mine}) == 1:
+            pairs = same_game_pairs(mine, doc)
+        by_sport[sport] = top(pairs)
+    every = top(pickem.pair_up(lines))
+    if not every and len(by_sport) == 1:
+        every = next(iter(by_sport.values()))
+    return every, by_sport
 
 
 def next_lines(state: dict, now: datetime) -> dict | None:
@@ -186,11 +229,28 @@ def alt_view(rows: list[dict], alt_rows: list[dict], standard_legs: list[dict], 
         return {**{k: leg.get(k) for k in ALT_FIELDS}, "gradeable": leg.get("gradeable", False),
                 "team": teams[who], "snap": leg_snapshot(leg, doc) if leg["fair_prob"] is not None else None}
 
-    pairs = pickalt.pairs(legs, standard_legs, config.PICKEM_BOARD_PAIRS)
+    def pair(p: dict) -> dict:
+        return {"legs": [slim(x) if x.get("kind") else {**_leg(x, doc), "kind": "standard"} for x in p["legs"]],
+                "hit_prob": p["hit_prob"], "break_even_payout": p["break_even_payout"],
+                "same_game": p.get("same_game", False)}
+
+    def team(leg: dict) -> str | None:
+        who = (leg["event_id"], leg["player"])
+        if who not in teams:
+            teams[who] = player_team(leg, doc)
+        return teams[who]
+
+    n = config.PICKEM_BOARD_PAIRS_MAX
+    by_sport = {}
+    for s in sorted({x["sport"] for x in legs}):
+        mine = [x for x in legs if x["sport"] == s]
+        one_game = len({x["event_id"] for x in mine}) == 1      # a lone game: pair opposite teams within it
+        by_sport[s] = [pair(p) for p in pickalt.pairs(mine, [x for x in standard_legs if x["sport"] == s], n,
+                                                      team if one_game else None)]
     return {
         "legs": [slim(leg) for leg in legs],
-        "pairs": [{"legs": [slim(x) if x.get("kind") else {**_leg(x, doc), "kind": "standard"} for x in p["legs"]],
-                   "hit_prob": p["hit_prob"], "break_even_payout": p["break_even_payout"]} for p in pairs],
+        "pairs": [pair(p) for p in pickalt.pairs(legs, standard_legs, n)],
+        "pairs_by_sport": by_sport,
         "counts": {"goblins": sum(1 for leg in legs if leg["kind"] == pickalt.GOBLIN),
                    "demons": sum(1 for leg in legs if leg["kind"] == pickalt.DEMON),
                    "priced": sum(1 for leg in legs if leg["fair_prob"] is not None)},
@@ -208,7 +268,7 @@ def board(book, ledger_entries: list[dict], settings: dict, now: datetime, state
     live = [leg for leg in book.pickem_legs(now) if parse(leg["commence_time"]) > now and leg["sport"] in sports]
     lines = better_sides(live)
     doc = _player_logs() if live else None
-    pairs = sorted(pickem.pair_up(lines), key=lambda e: -e["ev_per_100"])[:config.PICKEM_BOARD_PAIRS]
+    pairs, by_sport = board_pairs(lines, doc, config.PICKEM_BOARD_PAIRS_MAX)
     agent, _best = feed.entry_cards(book, ledger_entries, {**settings, "books": [pickem.VENUE], "markets": ["props"],
                                                            "sports": sorted(sports), "show_best": False}, now)
     be = pickem.power_break_even()
@@ -223,6 +283,7 @@ def board(book, ledger_entries: list[dict], settings: dict, now: datetime, state
                    "over_break_even": sum(1 for leg in lines if leg["fair_prob"] >= be),
                    "over_half": sum(1 for leg in lines if leg["fair_prob"] > 0.5)},
         "pairs": [_pair(e, doc) for e in pairs],
+        "pairs_by_sport": {s: [_pair(e, doc) for e in es] for s, es in by_sport.items()},
         "games": _games(lines),
         "agent_entries": [{**c, "legs": [{**leg, "snap": leg_snapshot(leg, doc)} for leg in c["legs"]]} for c in agent],
         "next_lines": next_lines(state or {}, now),

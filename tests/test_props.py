@@ -465,7 +465,9 @@ def test_alternate_markets_ride_on_the_morning_and_pick_pulls_only(monkeypatch):
     assert collector._prop_markets(NBA, "pick") == base + alt
     assert collector._prop_markets(NBA, "early") == base + alt
     assert collector._prop_markets(NBA, "closing") == base                 # 3 credits, not 6
-    assert collector._prop_markets("americanfootball_nfl", "pick") == config.PROP_MARKETS["americanfootball_nfl"]
+    nfl = "americanfootball_nfl"                                            # NFL goblins and demons too
+    assert collector._prop_markets(nfl, "pick") == config.PROP_MARKETS[nfl] + config.PROP_ALT_MARKETS[nfl]
+    assert collector._prop_markets(nfl, "closing") == config.PROP_MARKETS[nfl]
     monkeypatch.setattr(config, "PROPS_ALT", "off")
     assert collector._prop_markets(NBA, "pick") == base
 

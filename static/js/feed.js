@@ -174,7 +174,8 @@ function histBody(c, v) {
   let head, chart, table, summary, note;
   if (s.kind === "player") {
     const stat = s.stat[0].toUpperCase() + s.stat.slice(1);
-    head = `${esc(s.phrase)} in ${hits} of ${span}${rate}`;
+    const ph = /^(Over|Under) /.test(s.phrase) ? s.phrase[0].toLowerCase() + s.phrase.slice(1) : s.phrase;
+    head = s.who ? `${esc(s.who)} has had ${esc(ph)} in ${hits} of ${span}${rate}` : `${esc(s.phrase)} in ${hits} of ${span}${rate}`;
     chart = barsHtml(shown.slice().reverse(), s.line, { codes: shown.length <= 20, unit: ` ${s.stat}`, lineLabel: propLine(c, s) });
     table = `<thead><tr><th scope="col">Date</th><th scope="col">Game</th><th scope="col">${esc(stat)}</th><th scope="col">This bet</th></tr></thead>
       <tbody>${shown.map((g) => `<tr><th scope="row">${esc(day(g.date))}</th><td>${vsOpp(g)}</td><td>${fmtN(g.value)}${g.floor ? "+" : ""}</td><td>${res(g)}</td></tr>`).join("")}</tbody>`;
@@ -192,7 +193,7 @@ function histBody(c, v) {
   } else if (s.chart === "margin") {
     const f = s.teams[s.focus];
     const sp = c.market === "h2h" ? "" : (c.point > 0 ? `+${fmtN(c.point)}` : fmtN(c.point));
-    head = c.market === "h2h" ? `The ${esc(f.short)} won ${hits} of ${span}${rate}` : `The ${esc(f.short)} covered ${sp} in ${hits} of ${span}${rate}`;
+    head = c.market === "h2h" ? `${esc(f.short)} have won ${hits} of ${span}${rate}` : `${esc(f.short)} have covered ${sp} in ${hits} of ${span}${rate}`;
     chart = barsHtml(shown.slice().reverse(), s.line, { margin: true, codes: shown.length <= 20, lineLabel: c.market === "h2h" ? "win" : `needs ${s.line > 0 ? "+" : ""}${fmtN(s.line)}` });
     table = `<thead><tr><th scope="col">Date</th><th scope="col">Game</th><th scope="col">Score</th><th scope="col">This bet</th></tr></thead>
       <tbody>${shown.map((g) => `<tr><th scope="row">${esc(day(g.date))}</th><td>${vsOpp(g)}</td><td>${score(g)}</td><td>${res(g)}</td></tr>`).join("")}</tbody>`;
@@ -205,7 +206,7 @@ function histBody(c, v) {
   } else {
     const t = s.totals[v.team];
     const own = t.short.endsWith("s") ? `${t.short}'` : `${t.short}'s`;
-    head = `${s.side} ${fmtN(s.line)} in ${hits} of the ${esc(own)} ${v.range && v.range < all.length ? `last ${shown.length}` : `${all.length}`} games${rate}`;
+    head = `${s.side} ${fmtN(s.line)} has hit in ${hits} of the ${esc(own)} ${v.range && v.range < all.length ? `last ${shown.length} games` : `${all.length} games this season`}${rate}`;
     chart = barsHtml(totalBars(shown.slice().reverse(), s.line), 0, { margin: true, codes: shown.length <= 20, lineLabel: fmtN(s.line) });
     table = `<thead><tr><th scope="col">Date</th><th scope="col">Game</th><th scope="col">Score</th><th scope="col">Total</th><th scope="col">This bet</th></tr></thead>
       <tbody>${shown.map((g) => `<tr><th scope="row">${esc(day(g.date))}</th><td>${vsOpp(g)}</td><td>${score(g)}</td><td>${fmtN(g.value)}</td><td>${res(g)}</td></tr>`).join("")}</tbody>`;
@@ -249,11 +250,15 @@ function tagFor(c) {
   return { text: "Best price", cls: "", explain: "best" };
 }
 
+// The fair chance from the market: the sportsbooks' consensus (or the model built on their lines). On a
+// Forecaster pick the card's own chance is the Forecaster's, so the front still shows the books' number.
+const booksChance = (c) => (c.fair_source === "forecaster" ? c.market_fair_prob : c.fair_prob);
+
 function explainLine(c) {
   const ev = c.ev_per_100;
   if (c.kind === "edge") {
     if (c.edge_gone) return "";
-    if (c.fair_source === "forecaster") return `Forecaster ${pct(c.fair_prob)}, sportsbooks ${pct(c.market_fair_prob)}. An experiment, graded on the Scoreboard.`;
+    if (c.fair_source === "forecaster") return `The Forecaster says ${pct(c.fair_prob)}, the sportsbooks ${pct(c.market_fair_prob)}. The edge uses the Forecaster's number.`;
     if (c.scout === "props") return "Kalshi pays more than the sportsbooks' lines say it should. Picked by the Props agent.";
     return `This price pays more than the fair chance says it should. Picked by the ${AGENTS[c.scout] || "agents"}.`;
   }
@@ -282,14 +287,13 @@ function frontHtml(c) {
     </div>
     ${c.edge_gone ? `<div class="edge-note">${esc(c.edge_note || "Edge gone")} ${q("edgegone", "What does edge gone mean?")}</div>` : ""}
     <div>
-      <div class="label">${edge && !c.edge_gone ? "Estimated edge" : "Expected value"} <button class="q" type="button" data-explain="ev" aria-label="What is expected value?">?</button></div>
+      <div class="label">${edge && !c.edge_gone ? (c.fair_source === "forecaster" ? "The Forecaster's estimated edge" : "Estimated edge") : "Expected value"} <button class="q" type="button" data-explain="ev" aria-label="What is expected value?">?</button></div>
       <div class="big"><span class="value ${evClass(ev)}">${ev == null ? "n/a" : money(ev, { sign: true })}</span><span class="unit">per $100</span></div>
     </div>
     <div class="cells">
-      <div class="cell"><b>${pct(c.fair_prob)}</b><span>${c.fair_source === "forecaster" ? `Forecaster's chance ${q("forecaster", "What is the Forecaster?")}` : `Fair chance ${q("fair", "What is fair chance?")}`}</span></div>
-      <div class="cell"><b>${pct(c.prob_lose)}</b><span>Chance it loses ${q("chancelose", "Why does a good bet still lose?")}</span></div>
-      <div class="cell"><b>${dollars(100 * (c.price_decimal - 1))}</b><span>$100 wins ${q("american", "What does a $100 bet win?")}</span></div>
-      <div class="cell"><b>${esc(agoShort(c.age_minutes))}</b><span>Odds checked ${q("checked", "How fresh are these prices?")}</span></div>
+      <div class="cell"><span>Fair chance ${q("fair", "What is fair chance?")}</span><b>${pct(booksChance(c))}</b></div>
+      <div class="cell"><span>$100 wins ${q("american", "What does a $100 bet win?")}</span><b>${dollars(100 * (c.price_decimal - 1))}</b></div>
+      <div class="cell"><span>Checked ${q("checked", "How fresh are these prices?")}</span><b>${esc(agoShort(c.age_minutes))}${c.age_minutes >= 1 ? " ago" : ""}</b></div>
     </div>
     ${line ? `<p class="explain">${line}</p>` : ""}
     <div class="grow">${snapHtml(c)}</div>
@@ -332,10 +336,12 @@ function priceBlock(c) {
     <div class="kv two">
       <div><span>Expected value ${q("ev", "What is expected value?")}</span><b class="num ${evClass(ev)}">${ev == null ? "n/a" : money(ev, { sign: true })} per $100</b></div>
       <div><span>A $100 bet ${q("american", "How do American odds work?")}</span><b class="num">wins ${money(win)}</b></div>
+      ${c.fair_source === "forecaster" ? `<div><span>Sportsbooks say ${q("fair", "What is fair chance?")}</span><b class="num">${pct(c.market_fair_prob, 1)}</b></div>` : ""}
       <div><span>Chance it loses ${q("chancelose", "Why does a good bet still lose?")}</span><b class="num">${pct(c.prob_lose)}</b></div>
       ${c.stake ? `<div><span>Paper stake ${q("stake", "How is the paper stake set?")}</span><b class="num">${money(c.stake)}</b></div>` : ""}
     </div>
-    <p class="tiny muted">${good ? "The fair chance is above break-even, so this is worth more than it costs, on average."
+    <p class="tiny muted">${c.fair_source === "forecaster" ? `The Forecaster's chance is ${good ? "above" : "below"} break-even. The sportsbooks' is ${c.market_fair_prob > imp ? "above it too" : "below it, so by their numbers this loses a little"}.`
+      : good ? "The fair chance is above break-even, so this is worth more than it costs, on average."
       : "The fair chance is below break-even, so this loses a little on average."}</p>`;
 }
 

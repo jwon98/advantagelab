@@ -78,19 +78,23 @@ def client(monkeypatch):
     return TestClient(app_module.app)
 
 
-def test_api_my_bets_lists_hide_removed_but_the_record_keeps_them(client):
+def test_api_my_bets_record_matches_the_list(client):
     backend = mockbets.default_backend()
     for doc in (_bet(1, "open", LATER), _bet(3, "settled", EARLIER, "win", 9.0), _bet(4, "settled", EARLIER, "loss", -10.0)):
         backend.add({**doc, "user": USER})
     r = client.post("/api/mock-bets/remove", json={"ids": ["b4"]}, headers=HDR).json()
     assert r == {"removed": 1, "cancelled": 0}
     d = client.get("/api/mock-bets", headers=HDR).json()
-    assert {b["id"] for b in d["bets"]} == {"b1", "b3"} and d["removed"] == 1
-    assert (d["summary"]["wins"], d["summary"]["losses"], d["summary"]["profit"]) == (1, 1, -1.0)
+    assert {b["id"] for b in d["bets"]} == {"b1", "b3"}
+    # the removed loss is out of the record too: the record counts the bets listed
+    assert (d["summary"]["wins"], d["summary"]["losses"], d["summary"]["profit"]) == (1, 0, 9.0)
+    # the Scoreboard's "You" section agrees
+    sb = client.get("/api/scoreboard", headers=HDR).json()
+    assert sb["you"]["mock_bets"]["losses"] == 0 and sb["you"]["mock_bets"]["wins"] == 1
     # cancelling before the start takes it off the list and out of the record
     client.post("/api/mock-bets/remove", json={"status": "open"}, headers=HDR)
     d = client.get("/api/mock-bets", headers=HDR).json()
-    assert {b["id"] for b in d["bets"]} == {"b3"} and d["removed"] == 1 and d["summary"]["open"] == 0
+    assert {b["id"] for b in d["bets"]} == {"b3"} and d["summary"]["open"] == 0
     assert client.post("/api/mock-bets/remove", json={}, headers=HDR).status_code == 400
 
 
