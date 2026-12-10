@@ -394,22 +394,32 @@ def place_mock_bet(body: MockBetRequest, request: Request):
 
 
 class MockEntryRequest(BaseModel):
-    leg_keys: list[str] = Field(min_length=2, max_length=2)   # the two picks' bet keys, from an entry card
+    leg_keys: list[str] = Field(min_length=2, max_length=config.PICKEM_MAX_PICKS)   # the picks' bet keys
     stake: float
+    payout: float | None = None               # the payout PrizePicks shows, for a lineup with a goblin or demon
     pick_seq: int | None = None               # the agent entry behind the card, if any
     card_id: str | None = Field(default=None, max_length=300)
 
 
 @app.post("/api/mock-entries", status_code=201)
 def place_mock_entry(body: MockEntryRequest, request: Request):
-    """A mock 2-pick PrizePicks entry at the lines on the board now (never a paid call)."""
+    """A mock PrizePicks Power Play (2 to 6 picks) at the lines on the board now (never a paid call)."""
     now = now_utc()
     book = quotes.current(now)
     lines = {(r["event_id"], r["market"], r["player"], r["side"]): float(r["point"]) for r in book.rows
              if r["book"] in config.DFS_BOOKS and r.get("player") and r.get("point") is not None}
+    doc = pickemboard._player_logs()
+    wanted = set(body.leg_keys)
+    legs = [{**leg, "team": pickemboard.player_team(leg, doc)} if leg["bet_key"] in wanted else leg
+            for leg in book.pickem_legs(now)]
+    alt = []
+    if any(k.startswith("alt|") for k in wanted):
+        rows = feed.cached("altprops", lambda: _alt_rows(now))
+        alt = [{**leg, "team": pickemboard.player_team(leg, doc)} for leg in pickemboard.alt_legs(book.rows, rows, now)
+               if leg["bet_key"] in wanted]
     try:
-        return mockbets.place_entry(current_user(request), body.leg_keys, body.stake, now, book.pickem_legs(now),
-                                    lines, card=_card_ref(body.pick_seq, body.card_id))
+        return mockbets.place_entry(current_user(request), body.leg_keys, body.stake, now, legs, lines,
+                                    card=_card_ref(body.pick_seq, body.card_id), payout=body.payout, alt_legs=alt)
     except mockbets.MockBetError as exc:
         raise HTTPException(400, str(exc)) from None
 

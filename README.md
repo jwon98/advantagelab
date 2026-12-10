@@ -64,9 +64,10 @@ The app is built for a phone but works on a desktop. The first page load after a
      After the game, the card shows the final score and what $100 would have made or lost.
    - Tap a saved card (or **Details**) to open the back of the card as a popup, with the same details
      as in the feed and a **Mock bet** button.
-   - Each list has **Clear all**, after a confirm. Clearing hides items from the list but keeps them on
-     record: saves still count on the Scoreboard, and an open mock bet is cancelled only if its game
-     hasn't started.
+   - Each list has **Clear all**, after a confirm, and each bet under **Open** and **Settled** has a small
+     **×** in its top right corner to remove just that one. Removing hides items from the list but keeps them
+     on record: saves still count on the Scoreboard, and an open mock bet is cancelled (after a confirm) only
+     if its game hasn't started.
    - Switch to another tab and back: each tab comes back where you left it, without reloading.
 
 Close the tab and open the app again: your books, saves and swipes are still there (they're stored per
@@ -74,13 +75,17 @@ signed-in account). To see passed cards again, open **Feed settings** and tap **
 (it works any time, not only when the feed is empty).
 The passes stay on record for the Scoreboard's "your saves vs your passes".
 
-Optional: in the feed, tap **PrizePicks** in the switch at the top (the Feed tab then reopens on it). The best 2-pick pairs from different games are cards: swipe sideways
-through them. Each pick shows the chance the sportsbooks give it against the 57.7% each pick needs, and squares
-for the player's last 10 games against that line. Tap **Save** on a card and it appears in **My bets** under
-**Saved**. Under **Build your own**, the lines are mixed across games (each game's likeliest first). Tap one,
-and the rest of its game greys out, then tap a second to price your own pair. Under **Goblins and demons**, each NBA goblin and demon has its
-chance from the sportsbooks' alternate lines, and **Likeliest pairs** shows what each pair needs PrizePicks to
-pay ("Needs 1.55x or more"). Tap **Put in the builder** and type a payout to see what the pair is worth.
+Optional: in the feed, tap **PrizePicks** in the switch at the top (the Feed tab then reopens on it). A menu at the
+top jumps to each section: **Best pairs**, **Goblins and demons**, **All lines** and **How it works**. The 8 best
+2-pick pairs from different games are cards: swipe sideways through them. Each pick shows the chance the sportsbooks
+give it against the 57.7% each pick needs, and squares for the player's last 10 games against that line. Tap a pick
+for its popup: its chance and where it comes from, bars for his last games against the line, and his other lines.
+Tap **Save** on a card and it appears in **My bets** under **Saved**. Tap **+** on any line (or **Add to my lineup**
+on a pair) to build a lineup of 2 to 6 picks. The slip at the bottom shows the chance all of them hit, PrizePicks'
+standard payout for that many picks (3x for 2 up to 37.5x for 6) and what the lineup is worth. Each pick has an
+**×** to take it out. Picks from one game are fine when the players are on different teams. Under **Goblins and
+demons**, each NBA goblin and demon has its chance from the sportsbooks' alternate lines, and each pair says
+"Worth playing only if PrizePicks pays more than 1.44x". Put one in your lineup and type the payout the app shows.
 PrizePicks sets those payouts in its app and no data feed has them, so the app never guesses one. Lines
 arrive with the evening-before or morning prop pull and the pull 3 hours before each game. Before that the
 view says when the next lines are due.
@@ -297,8 +302,8 @@ static/                the web page: plain HTML, CSS and JavaScript modules, no 
 static/js/home.js      the home page (pull down on the first card or tap the name to get there)
 static/js/feed.js      the swipe feed (scroll-snap reel, drag to save or pass, keys, undo, flip a card)
 static/js/feedswitch.js the switch between the feed's sportsbook cards and its PrizePicks view
-static/js/pickem.js    the feed's PrizePicks view (pair cards to swipe and save, goblins and demons, build your own pair, mock entries)
-static/js/bets.js      My bets: Saved, Open and Settled lists, card details popup, clear a list
+static/js/pickem.js    the feed's PrizePicks view (section menu, pair cards, goblins and demons, line popups, a 2-6 pick lineup, mock entries)
+static/js/bets.js      My bets: Saved, Open and Settled lists, card details popup, remove one bet or clear a list
 static/js/ask.js       the Ask tab (streamed steps, answer, chart, "How we got this")
 evals/                 evals that use real Gemini and real data, their gold sets and saved results
 scripts/               collector loop for a laptop, collector job update

@@ -8,7 +8,7 @@ const HELP = `<a href="https://www.ncpgambling.org/help-treatment/national-probl
 export async function render(view, { isActive, onShow }) {
   view.innerHTML = `<section class="home" aria-labelledby="home-title">
     <p class="home-kicker">Sports betting, measured</p>
-    <h1 class="home-title" id="home-title"><span>Advantage</span><span class="lab">Lab</span></h1>
+    <h1 class="home-title" id="home-title"><span>Advantage</span> <span class="lab">Lab</span></h1>
     <p class="home-motto">Your home for betting edges that are proven.</p>
     <p class="home-sub">A team of agents checks ten sportsbooks, Kalshi and PrizePicks for prices that are out of line with the rest of the market. Every pick is locked in before the game and graded after.</p>
     <div class="home-cta">

@@ -183,6 +183,11 @@ PROP_BOOKMAKERS = _list(
 DFS_BOOKS = frozenset({"prizepicks"})
 PICKEM = _env("PICKEM", "on").lower()                    # off: no new agent entries (stored ones still grade)
 PICKEM_POWER2 = _float("PICKEM_POWER2", 3.0)             # 2-pick Power Play: both hit pays this many times the entry
+# Power Play payouts by number of picks (every pick must hit), standard lines only. PrizePicks' table as of its Sept 18,
+# 2026 update: prizepicks.com/help-center/potential-outcomes. Goblins and demons change the payout pick by pick.
+PICKEM_POWER = {2: PICKEM_POWER2, 3: _float("PICKEM_POWER3", 6.0), 4: _float("PICKEM_POWER4", 10.0),
+                5: _float("PICKEM_POWER5", 20.0), 6: _float("PICKEM_POWER6", 37.5)}
+PICKEM_MAX_PICKS = max(PICKEM_POWER)
 PICKEM_FLEX2_ALL = _float("PICKEM_FLEX2_ALL", 2.0)       # 2-pick Flex: both hit
 PICKEM_FLEX2_ONE = _float("PICKEM_FLEX2_ONE", 0.5)       # 2-pick Flex: one of two hits
 PICKEM_MIN_EV = _float("PICKEM_MIN_EV", 0.04)            # an agent entry must be worth +$4 per $100 at the fair chances
@@ -194,7 +199,7 @@ PICKEM_MAX_AGE_MINUTES = _int("PICKEM_MAX_AGE_MINUTES", 60)   # both legs' lines
 # with many lines can't fill the top of the list (two picks from one game can't simply be multiplied).
 PICKEM_BOARD_SHARE = _float("PICKEM_BOARD_SHARE", 0.3)
 PICKEM_BOARD_MIN_PER_GAME = _int("PICKEM_BOARD_MIN_PER_GAME", 4)
-PICKEM_BOARD_PAIRS = _int("PICKEM_BOARD_PAIRS", 12)     # best 2-pick pairs on the PrizePicks tab
+PICKEM_BOARD_PAIRS = _int("PICKEM_BOARD_PAIRS", 8)      # best 2-pick pairs on the PrizePicks tab
 
 # --- the feed ---------------------------------------------------------------------------------------------------
 FEED_MIN_EDGE = _float("FEED_MIN_EDGE", 0.01)            # a new user's minimum edge (the agents still need MIN_EDGE)

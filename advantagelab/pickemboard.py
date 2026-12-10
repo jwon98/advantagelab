@@ -80,12 +80,35 @@ def leg_snapshot(leg: dict, doc: dict | None) -> dict | None:
             "values": [b["value"] for b in s["bars"]]}
 
 
+STAT_MARKETS = {"basketball_nba": ("player_points", "player_rebounds", "player_assists"),
+                "americanfootball_nfl": ("player_reception_yds", "player_rush_yds")}
+
+
+def player_team(leg: dict, doc: dict | None) -> str | None:
+    """The player's team in this game, from his newest game in the logs (any stat we keep), if it's one of the two
+    teams playing. None when unknown. PrizePicks needs players from two teams, so the builder checks it."""
+    if not doc:
+        return None
+    from advantagelab import playerlogs
+
+    for market in (leg["market"], *STAT_MARKETS.get(leg["sport"], ())):
+        try:
+            rows = playerlogs.games_for(doc, leg["sport"], market, leg["player"])
+        except Exception:  # noqa: BLE001
+            return None
+        if rows:
+            team = rows[0].get("team")
+            return team if team in (leg.get("home_team"), leg.get("away_team")) else None
+    return None
+
+
 def _leg(leg: dict, doc: dict | None = None) -> dict:
     out = {k: leg.get(k) for k in LEG_FIELDS}
     out["n_books"] = len(leg.get("books") or [])
     if "top" in leg:
         out["top"] = leg["top"]
     out["snap"] = leg_snapshot(leg, doc)
+    out["team"] = player_team(leg, doc)
     return out
 
 
@@ -142,14 +165,31 @@ ALT_FIELDS = ("bet_key", "kind", "sport", "league", "event_id", "commence_time",
               "stat", "player", "side", "point", "standard_point", "pick", "fair_prob", "n_books", "priced_at", "note")
 
 
-def alt_view(rows: list[dict], alt_rows: list[dict], standard_legs: list[dict], now: datetime, sports: set) -> dict:
+def alt_legs(rows: list[dict], alt_rows: list[dict], now: datetime, sports: set | None = None) -> list[dict]:
+    """Goblins and demons with their fair chance, and whether Kalshi lists the player and stat (needed to grade a
+    mock entry with one in it)."""
+    listed = pickem.kalshi_listed(rows)
+    return [{**leg, "gradeable": (leg["event_id"], leg["market"], leg["player"]) in listed}
+            for leg in pickalt.legs(rows, alt_rows, now, sports)]
+
+
+def alt_view(rows: list[dict], alt_rows: list[dict], standard_legs: list[dict], now: datetime, sports: set,
+             doc: dict | None = None) -> dict:
     """Goblins and demons: each one's fair chance, and the likeliest pairs with the payout each needs."""
-    legs = pickalt.legs(rows, alt_rows, now, sports)
-    slim = lambda leg: {k: leg.get(k) for k in ALT_FIELDS}       # noqa: E731
+    legs = alt_legs(rows, alt_rows, now, sports)
+    teams: dict[tuple, str | None] = {}
+
+    def slim(leg: dict) -> dict:
+        who = (leg["event_id"], leg["player"])
+        if who not in teams:
+            teams[who] = player_team(leg, doc)
+        return {**{k: leg.get(k) for k in ALT_FIELDS}, "gradeable": leg.get("gradeable", False),
+                "team": teams[who], "snap": leg_snapshot(leg, doc) if leg["fair_prob"] is not None else None}
+
     pairs = pickalt.pairs(legs, standard_legs, config.PICKEM_BOARD_PAIRS)
     return {
         "legs": [slim(leg) for leg in legs],
-        "pairs": [{"legs": [slim(x) if x.get("kind") else {**_leg(x), "kind": "standard"} for x in p["legs"]],
+        "pairs": [{"legs": [slim(x) if x.get("kind") else {**_leg(x, doc), "kind": "standard"} for x in p["legs"]],
                    "hit_prob": p["hit_prob"], "break_even_payout": p["break_even_payout"]} for p in pairs],
         "counts": {"goblins": sum(1 for leg in legs if leg["kind"] == pickalt.GOBLIN),
                    "demons": sum(1 for leg in legs if leg["kind"] == pickalt.DEMON),
@@ -176,6 +216,7 @@ def board(book, ledger_entries: list[dict], settings: dict, now: datetime, state
         "generated_at": iso(now),
         "lines_at": max((leg["priced_at"] for leg in lines), default=None),
         "payout": config.PICKEM_POWER2, "break_even": be, "flex_break_even": pickem.flex_break_even(),
+        "power_payouts": {str(k): v for k, v in config.PICKEM_POWER.items()}, "max_picks": config.PICKEM_MAX_PICKS,
         "random_per_100": 100 * pickem.power_ev(0.5, 0.5),
         "legs": [_leg(leg, doc) for leg in spread_out(lines)],
         "counts": {"lines": len(lines), "games": len({leg["event_id"] for leg in lines}),
@@ -185,7 +226,7 @@ def board(book, ledger_entries: list[dict], settings: dict, now: datetime, state
         "games": _games(lines),
         "agent_entries": [{**c, "legs": [{**leg, "snap": leg_snapshot(leg, doc)} for leg in c["legs"]]} for c in agent],
         "next_lines": next_lines(state or {}, now),
-        "alt": alt_view(book.rows, alt_rows or [], lines, now, sports),
+        "alt": alt_view(book.rows, alt_rows or [], lines, now, sports, doc),
         "sport_options": [{"key": k, "name": v["label"]} for k, v in config.SPORTS.items() if k in sports],
     }
 

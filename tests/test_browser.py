@@ -457,7 +457,11 @@ def test_prizepicks_tab_pairs_builder_and_mock_entry(browser, server, pickem_mar
     assert p.locator(".tabbar a[data-tab=pickem]").count() == 0
     assert p.locator(".tabbar a[data-tab=feed]").get_attribute("href") == "#/pickem"     # the Feed tab comes back here
     page_text = p.locator(".pp").inner_text()
-    assert "57.7%" in page_text and "Best pairs right now" in page_text and "Build your own" in page_text
+    assert "57.7%" in page_text and "Best pairs right now" in page_text and "All lines" in page_text
+    # a menu jumps to each section
+    assert [a.inner_text() for a in p.locator(".pp-nav a").all()] == ["Best pairs", "Goblins and demons", "All lines", "How it works"]
+    p.locator(".pp-nav a", has_text="All lines").click()
+    p.wait_for_function("Math.abs(document.querySelector('#pp-lines').getBoundingClientRect().top - 110) < 60")
     first = p.locator(".pair").first
     assert first.locator(".leg").count() == 2 and first.locator(".meter .tick").count() == 2
     assert p.evaluate("document.documentElement.scrollWidth") <= size["viewport"]["width"]
@@ -465,31 +469,57 @@ def test_prizepicks_tab_pairs_builder_and_mock_entry(browser, server, pickem_mar
     for a in p.locator(".tabbar a").all():
         bb = a.bounding_box()
         assert bb["width"] > 40 and a.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
-    # build your own: two picks from different games
-    lines = p.locator(".line-btn:not(.goblin):not(.demon)")
-    lines.nth(0).click()
-    assert "Pick one more" in p.locator(".tray").inner_text()
-    # the rest of that game is greyed out: two picks from one game don't simply multiply
-    assert p.locator(".line-btn.blocked").count() > 0
-    assert "Same game as your first pick" in p.locator(".line-btn.blocked").first.inner_text()
-    other = p.locator(".line-btn:not(.goblin):not(.demon)", has_text="Ja Morant").first
-    if "Jayson Tatum" in lines.nth(0).inner_text() or "Jalen Duren" in lines.nth(0).inner_text():
-        other.click()
-    else:
-        p.locator(".line-btn:not(.goblin):not(.demon)", has_text="Jayson Tatum").first.click()
-    tray = p.locator(".tray").inner_text()
-    assert "Both hit" in tray and "per $100" in tray
-    # goblins and demons: priced from the books, a pair shows the payout it needs, the builder takes a payout
+    # a lineup: picks from any game, up to 6, the payout follows the number of picks
+    adds = p.locator("#pp-lines .lr-add")
+    assert adds.count() == 4
+    adds.nth(0).click()
+    assert "Add one more pick" in p.locator(".tray").inner_text()
+    adds.nth(1).click()
+    adds.nth(2).click()
+    assert p.locator(".slip-n").inner_text() == "3" and "pays 6x" in p.locator(".slip-bar").inner_text()
+    p.locator(".slip-bar").click()
+    slip = p.locator(".tray").inner_text()
+    assert "Chance all 3 hit" in slip and "per $100" in slip and "breaks even if it pays at least" in slip
+    # one pick out with its x
+    p.locator(".slip-x").first.click()
+    assert p.locator(".slip-n").inner_text() == "2" and "pays 3x" in p.locator(".slip-bar").inner_text()
+    p.locator(".tray [data-clear]").click()
+    assert p.locator(".tray").is_hidden()
+    # tap a line: its popup, with its chance, where it comes from, and the player's goblin and demon
+    p.locator("#pp-lines .lr-main", has_text="Jayson Tatum").first.click()
+    pop = p.locator(".sheet")
+    pop.wait_for()
+    text = pop.inner_text()
+    assert "Fair chance" in text and "Last games against this line" in text and "Where the chance comes from" in text
+    assert "Jayson Tatum's other lines" in text and pop.locator(".pop-line").count() == 2
+    pop.get_by_role("button", name="Add to my lineup").click()
+    p.wait_for_selector(".sheet", state="detached")
+    assert p.locator(".slip-n").inner_text() == "1"
+    # his goblin can't go in too: one pick per player
+    p.locator("#pp-lines .lr-main", has_text="Jayson Tatum").first.click()
+    p.locator(".sheet .pop-line").first.click()
+    assert "already in your lineup" in p.locator(".sheet").inner_text()
+    assert p.locator(".sheet [data-pop-add]").is_disabled()
+    p.locator(".sheet").get_by_role("button", name="Close").click()
+    p.locator(".tray [data-slip]").click()
+    p.locator(".tray [data-clear]").click()
+    # goblins and demons: a pair goes into the lineup, which then takes the payout the app shows
     alt_text = p.locator(".pp").inner_text()
     assert "Goblins and demons" in alt_text and "Likeliest pairs" in alt_text and "Goblins, likeliest first (4)" in alt_text
-    p.locator(".tray [data-clear]").click()
-    p.locator("[data-use-alt]").first.click()
-    tray = p.locator(".tray").inner_text()
-    assert "to break even" in tray and "Mock entries use standard lines" in tray
-    p.locator(".tray [data-payout]").fill("1.0")
-    assert "per $100" in p.locator("[data-payout-out]").inner_text() and "−$" in p.locator("[data-payout-out]").inner_text()
-    assert p.locator(".tray [data-mock]").count() == 0
-    p.locator(".tray [data-clear]").click()
+    assert "Worth playing only if PrizePicks pays more than" in alt_text
+    p.locator("#pp-alt [data-add-pair]").first.click()
+    slip = p.locator(".tray").inner_text()
+    assert "Worth playing only if PrizePicks pays more than" in slip and "Payout PrizePicks shows" in slip
+    assert p.locator(".tray [data-mock-mine]").is_disabled()
+    p.locator(".tray [data-payout]").fill("1.5")
+    assert "per $100" in p.locator("[data-payout-out]").inner_text()
+    assert p.locator(".tray [data-mock-mine]").is_enabled()
+    p.locator(".tray [data-mock-mine]").click()
+    assert "2-pick Power Play" in p.locator(".sheet").inner_text() and "the payout you typed" in p.locator(".sheet").inner_text()
+    p.locator(".sheet input").fill("10")
+    p.locator(".sheet [data-place]").click()
+    p.wait_for_function("document.querySelector('#toast').innerText.includes('Mock entry placed')")
+    p.wait_for_function("document.querySelector('.tray').hidden")             # the lineup empties once it's entered
     assert p.evaluate("document.documentElement.scrollWidth") <= size["viewport"]["width"]
     # save the second pair: it shows as saved and lands in My bets, Saved
     second = p.locator(".pp-card.pair").nth(1)
@@ -500,11 +530,17 @@ def test_prizepicks_tab_pairs_builder_and_mock_entry(browser, server, pickem_mar
     p.locator(".sheet input").fill("20")
     assert "+$40.00" in p.locator(".sheet").inner_text()
     p.locator(".sheet [data-place]").click()
-    p.wait_for_selector("#toast:not([hidden])")
-    assert "Mock entry placed" in p.locator("#toast").inner_text()
+    p.wait_for_function("document.querySelector('#toast').innerText.includes('Mock entry placed')")
     p.goto(server + "/?noprefetch#/bets?tab=open")
     p.wait_for_selector("[data-view=bets] .item")
-    assert "PrizePicks 2-pick" in p.locator("[data-view=bets] .item").first.inner_text()
+    open_text = p.locator("[data-view=bets]").inner_text()
+    assert "PrizePicks 2-pick, 3x" in open_text and "(your payout)" in open_text
+    # one open entry out with its x: the game hasn't started, so it asks, then cancels it
+    n = p.locator("[data-view=bets] .item").count()
+    p.locator("[data-view=bets] .item-x").first.click()
+    assert "Cancel this mock bet?" in p.locator(".sheet").inner_text()
+    p.locator(".sheet").get_by_role("button", name="Cancel and remove").click()
+    p.wait_for_function(f"document.querySelectorAll('[data-view=bets] .item').length === {n - 1}")
     p.goto(server + "/?noprefetch#/bets?tab=saved")
     p.wait_for_function("document.querySelector('[data-view=bets]').innerText.includes('PrizePicks')")
     ctx.close()

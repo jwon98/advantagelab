@@ -207,6 +207,53 @@ def make_entry(pair: list[dict]) -> dict:
     }
 
 
+def power_payout(picks: int) -> float | None:
+    """PrizePicks' standard Power Play payout for this many picks (None outside 2 to 6)."""
+    return config.PICKEM_POWER.get(picks)
+
+
+def make_lineup(legs_: list[dict], payout: float | None = None) -> dict:
+    """A Power Play of 2 to 6 picks (the user's own lineup). `payout`: the payout PrizePicks shows for a lineup with
+    a goblin or demon in it (those change the payout pick by pick). Without it, the standard table for the number of
+    picks. The chance all hit is the product of the picks' chances: exact for picks in different games, an estimate
+    for picks in one game (their players' stats can move together)."""
+    legs_ = sorted(legs_, key=lambda leg: (leg["commence_time"], leg["bet_key"]))
+    n = len(legs_)
+    custom = payout is not None
+    pay = float(payout) if custom else power_payout(n)
+    hit = math.prod(leg["fair_prob"] for leg in legs_)
+    key = entry_key([leg["bet_key"] for leg in legs_])
+    out = {
+        "entry_key": key, "id": "pickem-" + hashlib.sha1(key.encode("utf-8")).hexdigest()[:12],
+        "venue": VENUE, "venue_name": VENUE_NAME, "play": "power", "picks": n, "payout": pay, "custom_payout": custom,
+        "legs": legs_, "bet": " + ".join(leg["pick"] for leg in legs_),
+        "sports": sorted({leg["sport"] for leg in legs_}), "commence_time": legs_[0]["commence_time"],
+        "last_start": max(leg["commence_time"] for leg in legs_),
+        "same_game": len({leg["event_id"] for leg in legs_}) < n,
+        "hit_prob": hit, "prob_lose": 1 - hit, "break_even_payout": 1 / hit if hit > 0 else None,
+        "ev_per_100": 100 * (pay * hit - 1),
+    }
+    if n == 2 and not custom:
+        out["flex_ev_per_100"] = 100 * flex_ev(legs_[0]["fair_prob"], legs_[1]["fair_prob"])
+    return out
+
+
+def lineup_problems(legs_: list[dict]) -> list[str]:
+    """Why PrizePicks wouldn't take this lineup (empty: it would). 2 to 6 picks, no player twice, and players from
+    at least two teams (a leg's `team`, when known: two picks from one game are fine if the players are opponents)."""
+    out = []
+    n = len(legs_)
+    if n < 2 or n > config.PICKEM_MAX_PICKS:
+        out.append(f"A lineup has 2 to {config.PICKEM_MAX_PICKS} picks.")
+    names = [_player(leg) for leg in legs_]
+    if len(set(names)) < len(names):
+        out.append("The same player is in this lineup twice. Pick different players.")
+    teams = [leg.get("team") for leg in legs_]
+    if n >= 2 and all(teams) and len(set(teams)) == 1:
+        out.append("PrizePicks needs players from at least two teams.")
+    return out
+
+
 def _player(leg: dict) -> tuple:
     return (leg["sport"], props.norm_name(leg["player"]))
 
@@ -405,18 +452,35 @@ def leg_result(leg: dict, kind: str, value: float | None) -> str | None:
     return "win" if diff > 0 else "loss" if diff < 0 else "tie"
 
 
-def entry_result(results: list[str]) -> tuple[str, float]:
-    """(result, payout multiple) for a 2-pick Power Play from its legs' results, by PrizePicks' rules."""
-    if "dnp" in results:
-        return "void", 1.0                     # a player who didn't play: the 2-pick entry is refunded
+def entry_result(results: list[str], payout: float | None = None, custom: bool = False) -> tuple[str, float]:
+    """(result, payout multiple) for a Power Play from its legs' results, by PrizePicks' rules.
+
+    2 picks: a player who didn't play refunds the entry, a hit and a tie pay 1.5x, two ties refund.
+    3 to 6 picks: a tie or a player who didn't play takes that pick out, and the lineup is paid as the smaller one
+    (a 4-pick with one tie and three hits pays the 3-pick payout). Fewer than 2 picks left: refunded.
+    `payout`: the lineup's payout when every pick hits (default: the standard table). `custom`: a lineup with a goblin
+    or demon, whose smaller-lineup payout isn't published, so a tie or a player who didn't play refunds it."""
+    n = len(results)
+    full = payout if payout is not None else power_payout(n)
+    if n == 2 and not custom:
+        if "dnp" in results:
+            return "void", 1.0                 # a player who didn't play: the 2-pick entry is refunded
+        if "loss" in results:
+            return "loss", 0.0
+        wins, ties = results.count("win"), results.count("tie")
+        if wins == 2:
+            return "win", full
+        if wins == 1 and ties == 1:
+            return "partial", TIE_WITH_HIT
+        return "void", 1.0                     # two ties: one pick left, under the minimum, so refunded
     if "loss" in results:
         return "loss", 0.0
-    wins, ties = results.count("win"), results.count("tie")
-    if wins == 2:
-        return "win", config.PICKEM_POWER2
-    if wins == 1 and ties == 1:
-        return "partial", TIE_WITH_HIT
-    return "void", 1.0                         # two ties: one pick left, under the minimum, so refunded
+    wins = results.count("win")
+    if wins == n:
+        return "win", full
+    if custom or wins < 2:
+        return "void", 1.0
+    return "partial", power_payout(wins)
 
 
 def settled_index(settled_rows: list[dict]) -> dict[tuple, dict[str, list[dict]]]:

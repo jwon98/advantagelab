@@ -20,7 +20,7 @@ export function render(view) {
       <dt>Props scout</dt>
       <dd>The same idea for player ladders ("Jayson Tatum: 25+ points"). A curve for each player is fitted to the books' over/unders and only used between their lines. Kalshi's own settlement grades the picks.</dd>
       <dt>Pick'em scout</dt>
-      <dd>A PrizePicks 2-pick pays 3x when both picks hit, so each pick needs a 57.7% chance. The scout prices every pick from the books' lines for the same player and stat, and logs a pair only if it's worth $4 or more per $100. Goblins and demons are priced too, but never logged, because their payouts are set in the app and no data feed has them.</dd>
+      <dd>A PrizePicks 2-pick pays 3x when both picks hit, so each pick needs a 57.7% chance. The scout prices every pick from the books' lines for the same player and stat, and logs a pair only if it's worth $4 or more per $100. Goblins and demons are priced too, but never logged, because their payouts are set in the app and no data feed has them. In the feed's PrizePicks view you can build your own lineup of 2 to 6 picks and see what it's worth.</dd>
       <dt>Logic scout</dt>
       <dd>Kalshi prices that contradict each other, like "wins by over 5.5" priced above "wins by over 3.5". If the gap beats the fees, buying both sides pays at least $1 for less than $1. Traders took about $40 million this way on Polymarket (<a href="https://arxiv.org/abs/2508.03474" target="_blank" rel="noopener">Saguillo and others, 2025</a>). Ours had found four by Dec 6, all in college games, worth about $1.50 in all.</dd>
       <dt>Forecaster</dt>

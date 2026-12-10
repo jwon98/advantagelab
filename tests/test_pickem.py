@@ -518,9 +518,16 @@ def test_mock_entry_place_and_refusals():
     doc = mockbets.place_entry("u", keys, 10, NOW, legs, backend=backend)
     assert doc["kind"] == "entry" and doc["to_win"] == 20 and doc["price_decimal"] == 3.0
     assert doc["expected_profit"] == pytest.approx(10 * (3 * doc["fair_prob"] - 1), abs=0.01)
-    with pytest.raises(mockbets.MockBetError, match="different games"):
-        mockbets.place_entry("u", [key("Jayson Tatum"), key("Jalen Duren")], 10, NOW, legs, backend=backend)
-    with pytest.raises(mockbets.MockBetError, match="exactly two"):
+    # one game is fine when the players are opponents (PrizePicks needs two teams), refused when they're teammates
+    team = {"Jayson Tatum": "Boston Celtics", "Jalen Duren": "Detroit Pistons", "Ja Morant": "Memphis Grizzlies",
+            "Deni Avdija": "Portland Trail Blazers"}
+    with_teams = [{**leg, "team": team[leg["player"]]} for leg in legs]
+    same = mockbets.place_entry("u", [key("Jayson Tatum"), key("Jalen Duren", "Under")], 10, NOW, with_teams, backend=backend)
+    assert same["same_game"] and same["payout"] == 3.0
+    mates = [{**leg, "team": "Boston Celtics"} for leg in legs]
+    with pytest.raises(mockbets.MockBetError, match="two teams"):
+        mockbets.place_entry("u", [key("Jayson Tatum"), key("Jalen Duren", "Under")], 10, NOW, mates, backend=backend)
+    with pytest.raises(mockbets.MockBetError, match="2 to 6"):
         mockbets.place_entry("u", [key("Jayson Tatum")], 10, NOW, legs, backend=backend)
     with pytest.raises(mockbets.MockBetError, match="now 25.5"):
         mockbets.place_entry("u", [key("Jayson Tatum", line=21.5), key("Ja Morant")], 10, NOW, legs,
@@ -529,6 +536,49 @@ def test_mock_entry_place_and_refusals():
         mockbets.place_entry("u", keys, 10, START_A + timedelta(minutes=1), legs, backend=backend)
     # cancel before the first game, as with any mock bet
     assert mockbets.cancel("u", doc["id"], NOW, backend)["status"] == "cancelled"
+
+
+def test_lineups_of_three_or_more_and_goblins_with_the_payout_the_user_reads():
+    from advantagelab import pickalt
+
+    backend = mockbets.MemoryBackend()
+    legs = quotes.QuoteBook(all_rows(), NOW).pickem_legs(NOW)
+    three = [key("Jayson Tatum"), key("Ja Morant"), key("Deni Avdija", "Under")]
+    doc = mockbets.place_entry("u", three, 10, NOW, legs, backend=backend)
+    by = {leg["bet_key"]: leg for leg in legs}
+    hit = math.prod(by[k]["fair_prob"] for k in three)
+    assert doc["picks"] == 3 and doc["payout"] == 6.0 and doc["to_win"] == 50 and not doc["custom_payout"]
+    assert doc["fair_prob"] == pytest.approx(hit)
+    assert doc["expected_profit"] == pytest.approx(10 * (6 * hit - 1), abs=0.01)
+    # a goblin in the lineup: the payout has to come from the app, and it's what the entry pays
+    goblin = next(leg for leg in pickalt.legs(all_rows(), alt_rows(), NOW)
+                  if leg["player"] == "Ja Morant" and leg["kind"] == "goblin")
+    goblin = {**goblin, "gradeable": True}
+    with pytest.raises(mockbets.MockBetError, match="payout PrizePicks shows"):
+        mockbets.place_entry("u", [key("Jayson Tatum"), goblin["bet_key"]], 10, NOW, legs, backend=backend, alt_legs=[goblin])
+    g = mockbets.place_entry("u", [key("Jayson Tatum"), goblin["bet_key"]], 10, NOW, legs, backend=backend,
+                             alt_legs=[goblin], payout=2.25)
+    assert g["custom_payout"] and g["payout"] == 2.25 and g["to_win"] == 12.5
+    # the same player's standard line and goblin can't both go in
+    with pytest.raises(mockbets.MockBetError, match="same player"):
+        mockbets.place_entry("u", [key("Ja Morant"), goblin["bet_key"]], 10, NOW, legs, backend=backend,
+                             alt_legs=[goblin], payout=2)
+    with pytest.raises(mockbets.MockBetError, match="2 to 6"):
+        mockbets.place_entry("u", [f"k{i}" for i in range(7)], 10, NOW, legs, backend=backend)
+
+
+def test_bigger_lineups_drop_a_tie_or_a_missing_player_to_the_smaller_payout():
+    assert pickem.entry_result(["win"] * 6) == ("win", 37.5)
+    assert pickem.entry_result(["win", "win", "win"]) == ("win", 6.0)
+    assert pickem.entry_result(["win", "win", "win", "tie"]) == ("partial", 6.0)       # paid as a 3-pick
+    assert pickem.entry_result(["win", "dnp", "win"]) == ("partial", 3.0)              # paid as a 2-pick
+    assert pickem.entry_result(["win", "dnp", "tie"]) == ("void", 1.0)                 # one pick left: refunded
+    assert pickem.entry_result(["win", "loss", "dnp"]) == ("loss", 0.0)
+    # with a goblin or demon, the smaller payout isn't published: refunded
+    assert pickem.entry_result(["win", "win"], 1.8, custom=True) == ("win", 1.8)
+    assert pickem.entry_result(["win", "tie", "win"], 4.5, custom=True) == ("void", 1.0)
+    assert pickem.entry_result(["win", "loss"], 1.8, custom=True) == ("loss", 0.0)
+    assert [pickem.power_payout(n) for n in range(2, 7)] == [3.0, 6.0, 10.0, 20.0, 37.5]
 
 
 def test_mock_entries_settle_from_kalshi(monkeypatch):

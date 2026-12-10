@@ -11,7 +11,10 @@ import { closeSheet, explain, openSheet, toast } from "./sheet.js";
 const LISTS = ["saved", "open", "settled"];
 const LIST_NAMES = { saved: "Saved", open: "Open", settled: "Settled" };
 const RESULT = { win: "Won", loss: "Lost", push: "Push", void: "Void" };
-const ENTRY_RESULT = { win: "Won", loss: "Lost", partial: "Paid 1.5x", void: "Refunded" };
+const ENTRY_RESULT = { win: "Won", loss: "Lost", partial: "Paid less", void: "Refunded" };
+const entryPill = (b) => (b.result === "partial" && b.multiple ? `Paid ${Number(b.multiple).toFixed(2).replace(/\.?0+$/, "")}x` : ENTRY_RESULT[b.result] || esc(b.result));
+const picks = (b) => (b.legs && b.legs.length) || b.picks || 2;
+const xBtn = (b) => `<button class="item-x" type="button" data-remove-bet="${esc(b.id)}" aria-label="Remove ${esc(b.bet)} from this list">×</button>`;
 const LEG_RESULT = { win: "hit", loss: "miss", tie: "tie", dnp: "didn't play" };
 const q = (key, label) => `<button class="q" type="button" data-explain="${key}" aria-label="${esc(label)}">?</button>`;
 const started = (iso) => new Date(iso) <= new Date();
@@ -24,7 +27,7 @@ function savedEntryHtml(it, i) {
     const now = it.now;
     return `<div class="item">
       <div class="top"><div class="title">${esc(c.bet)}</div><span class="pill">${esc(countdown(c.commence_time))}</span></div>
-      <div class="sub">PrizePicks 2-pick, pays ${c.payout || 3}x if both hit · first game ${esc(startTime(c.commence_time))}</div>
+      <div class="sub">PrizePicks ${(c.legs || []).length || 2}-pick, pays ${c.payout || 3}x if ${(c.legs || []).length > 2 ? "all" : "both"} hit · first game ${esc(startTime(c.commence_time))}</div>
       <div class="sub">${now ? `Worth now: <span class="${evClass(now.ev_per_100)}">${money(now.ev_per_100, { sign: true })} per $100</span>, both hit ${pct(now.hit_prob)}`
         : `<span class="down">${esc(it.note || "Not available at the same lines now.")}</span>`}</div>
       ${now ? `<div class="acts"><button class="btn primary small" type="button" data-mock="${i}">Mock entry</button></div>` : ""}</div>`;
@@ -32,7 +35,7 @@ function savedEntryHtml(it, i) {
   if (it.state === "final") {
     const legs = (it.leg_results || []).map((l) => `${esc(l.pick)}: ${l.value == null ? "" : `${l.value}, `}${LEG_RESULT[l.result] || esc(l.result)}`).join(". ");
     return `<div class="item">
-      <div class="top"><div class="title">${esc(c.bet)}</div><span class="pill ${it.result === "partial" ? "win" : it.result}">${ENTRY_RESULT[it.result] || esc(it.result)}</span></div>
+      <div class="top"><div class="title">${esc(c.bet)}</div><span class="pill ${it.result === "partial" ? "win" : it.result}">${entryPill(it)}</span></div>
       <div class="sub">${legs}. Settled by Kalshi's player stats.</div>
       <div class="sub">A $100 entry would have ${it.profit_per_100 > 0 ? "made" : it.profit_per_100 < 0 ? "lost" : "returned"}
         <b class="${evClass(it.profit_per_100)}">${money(Math.abs(it.profit_per_100))}</b>.</div></div>`;
@@ -79,13 +82,14 @@ function openHtml(b) {
   const going = started(b.commence_time);
   const pill = `<span class="pill">${going ? "Started" : esc(countdown(b.commence_time))}</span>`;
   if (b.kind === "entry") {
-    return `<div class="item">
+    const n = picks(b);
+    return `<div class="item has-x">${xBtn(b)}
       <div class="top"><div class="title">${esc(b.bet)}</div>${pill}</div>
-      <div class="sub">PrizePicks 2-pick · first game ${esc(startTime(b.commence_time))}</div>
-      <div class="sub"><b>${money(b.stake)}</b> entry. Pays <b class="up">${money(b.to_win, { sign: true })}</b> if both hit.
+      <div class="sub">PrizePicks ${n}-pick${b.custom_payout ? `, ${b.payout}x (your payout)` : `, ${b.payout || 3}x`} · first game ${esc(startTime(b.commence_time))}</div>
+      <div class="sub"><b>${money(b.stake)}</b> entry. Pays <b class="up">${money(b.to_win, { sign: true })}</b> if ${n === 2 ? "both" : `all ${n}`} hit.
         Chance it loses ${pct(b.prob_lose)}. Expected result <span class="${evClass(b.expected_profit)}">${money(b.expected_profit, { sign: true })}</span>.</div></div>`;
   }
-  return `<div class="item">
+  return `<div class="item has-x">${xBtn(b)}
     <div class="top"><div class="title">${esc(b.bet)}</div>${pill}</div>
     <div class="sub">${esc(b.away_team)} at ${esc(b.home_team)} · ${esc(startTime(b.commence_time))}</div>
     <div class="sub"><b>${money(b.stake)}</b> at ${esc(b.venue_name || b.venue)} ${american(b.price_american)}. Wins <b class="up">${money(b.to_win, { sign: true })}</b>.
@@ -95,14 +99,14 @@ function openHtml(b) {
 function settledHtml(b) {
   if (b.kind === "entry") {
     const legs = (b.leg_results || []).map((l) => `${esc(l.pick)}: ${l.value == null ? "" : `${l.value}, `}${LEG_RESULT[l.result] || esc(l.result)}`).join(". ");
-    return `<div class="item">
-      <div class="top"><div class="title">${esc(b.bet)}</div><span class="pill ${b.result === "partial" ? "win" : b.result}">${ENTRY_RESULT[b.result] || esc(b.result)}</span></div>
+    return `<div class="item has-x">${xBtn(b)}
+      <div class="top"><div class="title">${esc(b.bet)}</div><span class="pill ${b.result === "partial" ? "win" : b.result}">${entryPill(b)}</span></div>
       <div class="sub">${legs ? `${legs}. ` : ""}Settled by Kalshi's player stats.</div>
       <div class="sub">${money(b.stake)} entry: <b class="${evClass(b.profit)}">${money(b.profit, { sign: true })}</b>${b.note ? `. ${esc(b.note)}` : ""}</div></div>`;
   }
   const score = b.home_score != null ? ` · final ${esc(b.away_team)} ${b.away_score}, ${esc(b.home_team)} ${b.home_score}`
     : String(b.market || "").startsWith("player_") ? " · settled by Kalshi" : "";
-  return `<div class="item">
+  return `<div class="item has-x">${xBtn(b)}
     <div class="top"><div class="title">${esc(b.bet)}</div><span class="pill ${b.result}">${RESULT[b.result] || esc(b.result)}</span></div>
     <div class="sub">${esc(b.away_team)} at ${esc(b.home_team)}${score}</div>
     <div class="sub">${money(b.stake)} at ${american(b.price_american)}: <b class="${evClass(b.profit)}">${money(b.profit, { sign: true })}</b>${b.result === "void" ? `. ${esc(b.note || "No final score was found, so the bet was voided.")}` : ""}</div></div>`;
@@ -161,11 +165,11 @@ export async function render(view, { isCurrent, onShow }) {
         ${upcoming.length ? `<p class="section-title">Upcoming</p>${upcoming.map((it) => savedHtml(it, items.indexOf(it))).join("")}` : ""}
         ${rest.length ? `<p class="section-title">Started and finished</p>${rest.map((it) => savedHtml(it, items.indexOf(it))).join("")}` : ""}`;
     } else if (list === "open") {
-      body = `<p class="small muted">Mock bets ${q("mock", "What is a mock bet?")} waiting for their games${open.length ? `: ${money(s.open_stake)} at stake` : ""}. Each one is graded after the final score. Clearing the list cancels the bets whose games haven't started.</p>
+      body = `<p class="small muted">Mock bets ${q("mock", "What is a mock bet?")} waiting for their games${open.length ? `: ${money(s.open_stake)} at stake` : ""}. Each one is graded after the final score. Tap × to remove one. Removing a bet whose game hasn't started cancels it.</p>
         ${open.length ? open.map(openHtml).join("") : EMPTY.open}`;
     } else {
       body = `${mine.bets.length || s.settled ? recordHtml(s, mine.removed || 0) : ""}
-        <p class="small muted">Graded after the final score, at the price you confirmed, by the same referee code as the agents' picks.</p>
+        <p class="small muted">Graded after the final score, at the price you confirmed, by the same referee code as the agents' picks. Tap × to remove one from this list. Your record still counts it.</p>
         ${settled.length ? settled.map(settledHtml).join("") : EMPTY.settled}`;
     }
     view.innerHTML = `<div class="page bets">
@@ -224,6 +228,30 @@ export async function render(view, { isCurrent, onShow }) {
     });
   }
 
+  // The "x" on one bet. A settled bet, or one under way, only leaves the list (it still counts). An open bet whose
+  // game hasn't started is cancelled too, so that one asks first.
+  async function removeOne(id) {
+    const b = mine.bets.find((x) => x.id === id);
+    if (!b) return;
+    const go = async () => {
+      try {
+        const r = await api.removeMockBets({ ids: [id] });
+        toast(r.cancelled ? "Mock bet cancelled and removed" : "Removed. Your record still counts it.");
+        await reload("bets");
+      } catch (err) { toast(err.message); }
+    };
+    if (b.status !== "open" || started(b.commence_time)) return go();
+    const sheet = openSheet(`<h2>Cancel this mock bet?</h2><p class="prose">${esc(b.bet)}. Its game hasn't started, so removing it cancels it.</p>
+      <div class="actions"><button class="btn" type="button" data-close>Keep it</button><button class="btn primary" type="button" data-go>Cancel and remove</button></div>`,
+    { label: "Cancel this mock bet?" });
+    sheet.addEventListener("click", async (e) => {
+      const t = e.target.closest("button");
+      if (!t) return;
+      if ("close" in t.dataset) return closeSheet();
+      if ("go" in t.dataset) { t.disabled = true; closeSheet(); await go(); }
+    });
+  }
+
   const sortedSaved = () => saved.items.slice().sort((a, b) => (a.saved_at < b.saved_at ? 1 : -1));
   const onClick = async (e) => {
     const t = e.target.closest("button");
@@ -238,6 +266,7 @@ export async function render(view, { isCurrent, onShow }) {
       return;
     }
     if ("clear" in t.dataset) return confirmClear();
+    if (t.dataset.removeBet) return removeOne(t.dataset.removeBet);
     if (t.dataset.mock) {
       const it = sortedSaved()[Number(t.dataset.mock)];
       if (it.card.market === "pickem") openMockEntry(it.now, { pickSeq: it.card.pick_seq, cardId: it.card.id });
