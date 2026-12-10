@@ -5,6 +5,7 @@
 // All chances come from the server's code. This page only multiplies two chances (3 x p1 x p2 - 1, or the payout
 // you type for goblins and demons) so the builder can answer as you tap.
 import { api } from "./api.js";
+import { feedSwitch } from "./feedswitch.js";
 import { ago, esc, evClass, money, pct, startTime } from "./format.js";
 import { openMockEntry } from "./mockbet.js";
 import { explain, toast } from "./sheet.js";
@@ -95,14 +96,15 @@ function emptyHtml(data) {
     : n.paused ? n.paused
     : `The next lines should arrive around <b>${esc(new Date(n.at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" }))}</b> (${esc(n.league)}).`;
   return `<div class="empty"><h2>No PrizePicks lines right now</h2>
-    <p>PrizePicks lines come with our player prop pulls: one in the morning for the day's games, and one about 3 hours before each game. Once a game starts, its lines leave the board.</p>
+    <p>PrizePicks lines come with our player prop pulls: one the evening before (or that morning), and one about 3 hours before each game. Once a game starts, its lines leave the board.</p>
     <p>${next}</p>
     <a class="btn" href="#/scoreboard">See how past entries did</a></div>`;
 }
 
-export async function render(view, { isCurrent, onShow }) {
+export async function render(view, { actions, isCurrent, onShow }) {
   let data = await api.pickem();
   if (!isCurrent()) return;
+  feedSwitch(actions, "pickem");
   let fetchedAt = Date.now();
   const be = data.break_even, pay = data.payout;
   let sport = "all";

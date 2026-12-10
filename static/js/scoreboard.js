@@ -1,9 +1,10 @@
-// Scoreboard: the referee's grades. Agents first (blue), simple baselines after (gray), each with a 95% range,
-// then the calibration check of the fair chance, the user's own record, and the latest picks.
+// Scoreboard: the referee's grades. A plain summary first, then each agent (blue) next to simple ways of betting the
+// same games (gray), each with a 95% range. Tapping a row opens what that agent or strategy is and how it did. The
+// deeper checks (calibration, the props fix, the Forecaster, PrizePicks, the logic scout, the ledger) fold away below.
 // Every number comes from /api/scoreboard, which computes it from recorded prices and final scores.
 import { api } from "./api.js";
 import { american, countdown, esc, money, pct, startTime } from "./format.js";
-import { explain } from "./sheet.js";
+import { closeSheet, explain, openSheet } from "./sheet.js";
 
 const RULES = {
   min_edge: "edge under the minimum", max_edge: "edge too big to trust", enough_books: "too few books agree",
@@ -12,6 +13,50 @@ const RULES = {
   one_per_ladder: "a better line on the same Kalshi ladder",
 };
 const RESULT = { win: "Won", loss: "Lost", push: "Push", void: "Void" };
+
+// What each row of the chart is, for the popup a tap opens. `explain` adds a "?" with the longer glossary entry.
+const PAPER = (title, url, text) => ({ title, url, text });
+const INFO = {
+  agents: { kind: "Agents", what: "Every pick any agent logged, added up. Each pick went into the ledger before its game started, and code graded it after the final score.",
+    how: "The scouts below look for prices that are out of line with the rest of the market. A pick only gets logged if it passes the risk rules: an edge between $2 and $12 per $100, enough books behind the fair chance, a fresh price, and time before the start." },
+  "scout:price": { kind: "Agent", name: "Price scout", what: "Compares each sportsbook's price with the average of all the other books. When one book is out of line with the rest, it takes that book's price.",
+    how: "Code removes each book's cut, averages the other books into a fair chance, and flags a price worth at least $2 more per $100 than that.",
+    paper: PAPER("Kaunitz, Zhong and Kreiner (2017)", "https://arxiv.org/pdf/1710.02824", "Betting the book that's out of line made 3.5% over 10 years of past games, and 6.2% with real money, until the bookmakers limited their accounts.") },
+  "scout:market": { kind: "Agent", name: "Market scout", what: "Looks at Kalshi lines no sportsbook offers, like \"wins by over 9.5\", and prices them from the sportsbooks' main line.",
+    how: "A bell curve around the books' line gives each Kalshi line a fair chance. It only buys at 50¢ or more, because cheap long shots on Kalshi lose the most.",
+    paper: PAPER("Bürgi, Deng and Whelan (2025)", "https://www.ucd.ie/economics/t4media/WP2025_19.pdf", "Kalshi contracts at 10¢ or less lost over 60% of the money put in. Contracts above 70¢ earned small returns.") },
+  "scout:props": { kind: "Agent", name: "Props scout", explain: "props", what: "Kalshi player props, like \"Tatum 25+ points\", priced from the sportsbooks' over/under lines for the same player.",
+    how: "A model fitted to each player's lines at the books gives every Kalshi line a fair chance. Kalshi prices that pay more than that, by $2 or more per $100, become picks. This is the fixed model, live since Dec 6." },
+  "scout:props_v1": { kind: "Agent", name: "Props scout, first model", explain: "propsfix", what: "The props scout's picks before the Dec 6 fix. The first model guessed too narrow a spread for small stats like assists, so it saw edges that weren't there.",
+    how: "The ledger can't be edited, so these picks stay and are graded like any other. They're shown apart so they don't blur the fixed model's record." },
+  "scout:forecaster": { kind: "Agent", name: "Forecaster", explain: "forecaster", what: "The one scout that asks a language model who wins. It reads team stats and a news search, and never sees the odds.",
+    how: "Its chance has to beat the sportsbooks' price by $4 or more per $100 before it becomes a pick. Every forecast is logged before the game, picked or not.",
+    paper: PAPER("Prophet Arena (2025)", "https://arxiv.org/html/2510.17638v2", "Top language models about tied the market on forecasts, and fell behind close to game time, when markets take in news faster.") },
+  best_card: { kind: "For comparison", what: "For each finished game, the side the feed's best price card would have shown: the better price at the US sportsbooks, by our fair chance.",
+    how: "This is what you'd get by betting the feed's best price on every game, with no agent filter. It shows whether the agents add anything over just shopping for the best price." },
+  favorite: { kind: "For comparison", what: "Bet the favorite in every game's moneyline, at the best US sportsbook price.",
+    how: "A common habit. Favorites win more often, but their prices pay less, so this mostly shows the books' cut." },
+  random: { kind: "For comparison", what: "Bet a side at random. Shown as the average of both sides, so it's what a coin flip would make on average.",
+    how: "It loses about the books' cut. Any agent worth having should do better than this." },
+  saves: { kind: "You", what: "The cards you swiped right, graded as if you'd bet $100 on each at the price on the card." , how: "This shows whether your own picks beat the cards you passed." },
+  passes: { kind: "You", what: "The cards you swiped left, graded as if you'd bet $100 on each at the price on the card.", how: "If these do better than your saves, your instincts cost you money." },
+  mock: { kind: "You", what: "Your settled mock bets, as profit per $100 of stake.", how: "Mock bets use the price you confirmed. Nothing real is placed." },
+  "props:before": { kind: "Props fix", explain: "propsfix", what: "Every props pick made with the first model, before the Dec 6 fix.", how: "Graded as usual. The ledger can't be edited." },
+  "props:kept": { kind: "Props fix", explain: "propsfix", what: "Earlier props picks the fixed model would also have made, on the same prices.", how: "If the fix is right, these should do better than the dropped ones over time." },
+  "props:dropped": { kind: "Props fix", explain: "propsfix", what: "Earlier props picks the fixed model would not have made. It prices them under +$2 per $100.", how: "These were the first model's mistakes, if the fix is right." },
+  "props:after": { kind: "Props fix", explain: "propsfix", what: "Props picks made with the fixed model, since Dec 6.", how: "The fixed model's own record." },
+};
+
+// One plain sentence on what a row's range says.
+function plainVerdict(r) {
+  const { n, mean, low, high } = r.roi;
+  if (!n) return r.kind === "agent" ? "No graded picks yet." : "No finished games yet.";
+  if (low == null) return "Only one bet, far too few to tell anything.";
+  const amount = `${mean < 0 ? "lost" : "made"} ${money(Math.abs(mean))} for every $100 bet`;
+  if (low > 0) return `On average it ${amount}, and even the low end of the 95% range is above zero.`;
+  if (high < 0) return `On average it ${amount}, and even the high end of the 95% range is below zero.`;
+  return `On average it ${amount}. The 95% range runs from ${per100(low)} to ${per100(high)}, which includes zero, so it can't be told apart from luck yet.`;
+}
 const per100 = (v) => (v == null ? "n/a" : money(v, { sign: true }));
 
 function record(r) {
@@ -22,15 +67,6 @@ function record(r) {
   if (!r.n && r.open) return `${r.open} ${unit}${r.open === 1 ? "" : "s"} waiting for a result`;
   if (!r.n && r.kind === "agent") return "No picks yet";
   return `${r.n} graded ${unit}${r.n === 1 ? "" : "s"}, ${wl}${open}`;
-}
-
-function verdict(r) {
-  const { n, low, high } = r.roi;
-  if (!n) return r.kind === "agent" ? "No graded picks yet" : "No finished games yet";
-  if (low == null) return "One bet. Far too few to tell anything";
-  if (low > 0) return "Above zero, even at the low end of the range";
-  if (high < 0) return "Below zero, even at the high end of the range";
-  return "The range includes zero: can't be told apart from luck yet";
 }
 
 // --- the range chart: one row per strategy, dot = average return per $100, line = 95% range --------------------
@@ -45,6 +81,7 @@ function rangeChart(rows) {
   const ticks = niceTicks(lo, hi);
   const axis = ticks.map((t) => `<span class="tick" style="left:${x(t)}%">${t === 0 ? "$0" : (t > 0 ? "+" : "−") + "$" + Math.abs(t)}</span>`).join("");
   const grid = ticks.map((t) => `<span class="gridline ${t === 0 ? "zero" : ""}" style="left:${x(t)}%"></span>`).join("");
+  let group = null;
   const body = rows.map((r, i) => {
     const m = r.roi.mean;
     const mark = m == null ? `<span class="nodata"><span>no data yet</span></span>`
@@ -53,14 +90,18 @@ function rangeChart(rows) {
     const range = r.roi.low != null ? `${per100(r.roi.low)} to ${per100(r.roi.high)}` : "";
     const nw = (v) => `<span class="nowrap">${esc(per100(v))}</span>`;      // never break after a minus sign
     const rangeHtml = r.roi.low != null ? `${nw(r.roi.low)} to ${nw(r.roi.high)}` : "";
-    const label = `${r.label}: ${m == null ? "no data yet" : `${per100(m)} per $100`}${range ? `, 95% range ${range}` : ""}, ${record(r)}`;
-    return `<div class="rc-row ${r.kind}" tabindex="0" data-i="${i}" aria-label="${esc(label)}">
+    const label = `${r.label}: ${m == null ? "no data yet" : `${per100(m)} per $100 bet`}${range ? `, 95% range ${range}` : ""}, ${record(r)}`;
+    const info = INFO[r.key];
+    const head = r.kind !== group && (r.kind === "agent" || r.kind === "baseline") && rows.some((x) => x.kind !== r.kind)
+      ? `<div class="rc-group">${r.kind === "agent" ? "Agents" : "For comparison"}</div>` : "";
+    group = r.kind;
+    return `${head}<div class="rc-row ${r.kind}${info ? " open-info" : ""}" tabindex="0" data-i="${i}" ${info ? `data-key="${esc(r.key)}" role="button"` : ""} aria-label="${esc(label)}${info ? ". Tap for what this is." : ""}">
       <div class="rc-label"><b>${esc(r.label)}</b><span>${esc(record(r))}</span></div>
       <div class="rc-plot">${grid}${mark}</div>
       <div class="rc-value"><b>${per100(m)}</b><span>${rangeHtml}</span></div>
     </div>`;
   }).join("");
-  return `<div class="rc" role="group" aria-label="Average return per $100 bet, with 95% range">
+  return `<div class="rc" role="group" aria-label="Average profit or loss on a $100 bet, with 95% range">
     ${body}
     <div class="rc-row rc-axis" aria-hidden="true"><div class="rc-label"></div><div class="rc-plot">${axis}</div><div class="rc-value"></div></div>
   </div>`;
@@ -84,7 +125,7 @@ function statsTable(rows) {
     <td>${r.clv.n ? per100(r.clv.mean) : "n/a"}</td>
     <td>${r.beat_close == null ? "n/a" : pct(r.beat_close)}</td></tr>`).join("");
   return `<details class="table-view"><summary>Show as a table</summary><div class="table-scroll"><table class="num">
-    <thead><tr><th scope="col">Strategy</th><th scope="col">Bets</th><th scope="col">Won–lost</th><th scope="col">Return per $100</th>
+    <thead><tr><th scope="col">Strategy</th><th scope="col">Bets</th><th scope="col">Won–lost</th><th scope="col">Profit per $100 bet</th>
     <th scope="col">95% range</th><th scope="col">Closing line value <button class="q" type="button" data-explain="clv" aria-label="What is closing line value?">?</button></th><th scope="col">Beat the close</th></tr></thead>
     <tbody>${tr}</tbody></table></div></details>`;
 }
@@ -142,7 +183,7 @@ function pickItem(p) {
   const started = new Date(p.commence_time) <= Date.now();
   const pill = p.status === "open" ? `<span class="pill">${started ? "Waiting for the result" : esc(countdown(p.commence_time))}</span>` : `<span class="pill ${p.result}">${RESULT[p.result] || esc(p.result)}</span>`;
   const graded = p.status === "graded"
-    ? `<div class="sub">Return ${per100(p.return_per_100)} per $100. Closing line value ${p.clv_prob == null ? `n/a${p.close_note ? ` (${esc(p.close_note.toLowerCase())})` : ""}` : per100(100 * p.clv_prob)}.</div>` : "";
+    ? `<div class="sub">Result ${per100(p.return_per_100)} on a $100 bet. Closing line value ${p.clv_prob == null ? `n/a${p.close_note ? ` (${esc(p.close_note.toLowerCase())})` : ""}` : per100(100 * p.clv_prob)}.</div>` : "";
   return `<div class="item"><div class="top"><div class="title">${esc(p.bet)}</div>${pill}</div>
     <div class="sub">${esc(p.away_team)} at ${esc(p.home_team)} · ${esc(startTime(p.commence_time))}</div>
     <div class="sub">${esc(p.venue_name)} ${american(p.price_american)}, estimated edge ${per100(p.ev_per_100)} per $100. Ledger #${p.seq} · <span class="num">${esc(p.hash)}</span></div>
@@ -195,8 +236,7 @@ function logicSection(l) {
     : `The best one paid ${cents(-c.margin)} per $1 after fees: "${esc(c.legs[0])}" and "${esc(c.legs[1])}".`) : "";
   const last = l.last.at ? `<p class="small">Latest sweep, ${esc(when(l.last.at))}: <b>${count(l.last.markets)}</b> open Kalshi market${l.last.markets === 1 ? "" : "s"}, <b>${count(l.last.pairs)}</b> linked pair${l.last.pairs === 1 ? "" : "s"} checked.
     ${count(l.last.crossed)} pair${l.last.crossed === 1 ? "" : "s"} crossed before fees, <b>${count(l.last.arbs)}</b> after fees.</p>` : "";
-  return `<h2 class="sb-h">Logic scout</h2>
-    <p class="small muted">Linked Kalshi markets have to agree. "Wins by over 5.5" can't cost more than "wins by over 3.5". When they disagree by more than Kalshi's fees, buying both sides pays at least $1 for less than $1 <button class="q" type="button" data-explain="logic" aria-label="How does the logic scout work?">?</button>. It covers every sport and player prop Kalshi lists here, at no cost, every 30 minutes.</p>
+  return `<p class="small muted">Linked Kalshi markets have to agree. "Wins by over 5.5" can't cost more than "wins by over 3.5". When they disagree by more than Kalshi's fees, buying both sides pays at least $1 for less than $1 <button class="q" type="button" data-explain="logic" aria-label="How does the logic scout work?">?</button>. It covers every sport and player prop Kalshi lists here, at no cost, every 30 minutes.</p>
     ${last}
     <div class="stats">
       <div class="stat"><b>${count(l.runs)}</b><span>Checks since ${esc(l.since ? new Date(l.since).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "the start")}</span></div>
@@ -240,8 +280,7 @@ function forecasterSection(f, recent) {
         </tbody></table></div>
       <p class="small">${f.compared < 30 ? `Only ${f.compared} finished game${f.compared === 1 ? "" : "s"}, too few to tell much. ` : ""}Lower is better in every row.</p>`
     : `<p class="small">No forecast game has finished yet. Grades appear after the final scores.</p>`;
-  return `<h2 class="sb-h">Forecaster vs the market</h2>
-    <p class="small muted">An experiment <button class="q" type="button" data-explain="forecaster" aria-label="What is the Forecaster?">?</button>. A language model forecasts each game from team stats and injury news, without seeing the odds. Each forecast goes into the ledger before the game, next to the sportsbooks' view at that moment. Research says the market usually wins this contest.</p>
+  return `<p class="small muted">An experiment <button class="q" type="button" data-explain="forecaster" aria-label="What is the Forecaster?">?</button>. A language model forecasts each game from team stats and injury news, without seeing the odds. Each forecast goes into the ledger before the game, next to the sportsbooks' view at that moment. Research says the market usually wins this contest.</p>
     <div class="stats">
       <div class="stat"><b>${count(f.forecasts)}</b><span>Forecasts logged</span></div>
       <div class="stat"><b>${count(f.graded)}</b><span>Games finished</span></div>
@@ -266,8 +305,7 @@ function propsFixSection(f) {
     : `<p class="small">No props pick since the fix. The fixed model hasn't found a Kalshi price that beats the sportsbooks by at least +$2 per $100.</p>`;
   const item = (d) => `<div class="item"><div class="top"><div class="title">${esc(d.bet)}</div>${d.result ? `<span class="pill ${d.result}">${RESULT[d.result] || esc(d.result)}</span>` : `<span class="pill">Waiting</span>`}</div>
     <div class="sub">First model ${per100(d.old_ev_per_100)} per $100. Fixed model ${d.fixed_ev_per_100 == null ? "no fair chance" : per100(d.fixed_ev_per_100)}${d.fixed_ev_per_100 == null ? ` (${esc(d.why)})` : ""}. Ledger #${d.seq}</div></div>`;
-  return `<h2 class="sb-h">Props scout: before and after the fix</h2>
-    <p class="small muted">On Dec 6 we found a flaw in the props model <button class="q" type="button" data-explain="propsfix" aria-label="What was wrong with the props model?">?</button>.
+  return `<p class="small muted">On Dec 6 we found a flaw in the props model <button class="q" type="button" data-explain="propsfix" aria-label="What was wrong with the props model?">?</button>.
       For players without their own ladder of lines, it borrowed a spread that was too narrow for small stats like assists, so it saw edges that weren't there.
       The fix went live ${esc(fixed)}. The ledger can't be edited, so the earlier picks stay in it and are graded as usual. They're kept apart here and in the table above.</p>
     ${f.refit_ready ? `<p class="small">We re-priced each earlier pick with the fixed model, on the same sportsbook prices and the same Kalshi price.
@@ -307,8 +345,7 @@ function pickemSection(p) {
         ${p.closing_ev.n ? `At the sportsbooks' closing lines, the entries were worth ${per100(p.closing_ev.mean)} per $100 on average.` : ""}
         ${legs.beat_close.n ? `PrizePicks' line moved toward the pick before the start on ${pct(legs.beat_close.share)} of the picks where it moved.` : ""}</p>`
     : "";
-  return `<h2 class="sb-h">Pick'em scout (PrizePicks 2-pick)</h2>
-    <p class="small muted">PrizePicks pays 3x when both picks hit, so each pick needs ${pct(p.break_even, 1)} <button class="q" type="button" data-explain="breakeven" aria-label="Why 57.7%?">?</button>.
+  return `<p class="small muted">PrizePicks pays 3x when both picks hit, so each pick needs ${pct(p.break_even, 1)} <button class="q" type="button" data-explain="breakeven" aria-label="Why 57.7%?">?</button>.
       The scout prices every PrizePicks line with the sportsbooks' own lines, and logs an entry when two picks from different games clear the bar <button class="q" type="button" data-explain="pickem" aria-label="How does the pick'em scout work?">?</button>. Picking at random loses ${money(-p.random_per_100)} per $100.</p>
     <div class="stats">
       <div class="stat"><b>${count(p.entries)}</b><span>Entries logged</span></div>
@@ -325,7 +362,7 @@ function pickemSection(p) {
 function youSection(you) {
   const rows = [you.saves, you.passes, you.mock_roi];
   const anything = rows.some((r) => r.n);
-  return `<h2 class="sb-h">You</h2>
+  return `<h2 class="sb-h">How your swipes did</h2>
     <p class="small muted">Your saves and passes are graded at the price on the card, as if you'd bet $100 on each. ${you.waiting ? `${you.waiting} of your swipes are for games that haven't finished.` : ""}</p>
     ${anything ? rangeChart(rows) : `<p class="small">Nothing to grade yet. Swipe some cards in the feed, or place a mock bet, and come back after the games.</p>`}
     <div class="stats" style="margin-top:12px">
@@ -334,6 +371,63 @@ function youSection(you) {
       <div class="stat"><b>${money(you.mock_bets.profit, { sign: true })}</b><span>Mock bet profit</span></div>
       <div class="stat"><b>${you.mock_bets.open}</b><span>Mock bets open</span></div>
     </div>`;
+}
+
+// A folded section with its title and a one-line hint of what's inside.
+function more(title, hint, inner) {
+  return `<details class="sb-more"><summary><span class="sb-more-title">${esc(title)}</span><span class="sb-more-hint">${esc(hint)}</span></summary>
+    <div class="sb-more-body">${inner}</div></details>`;
+}
+
+// The short answer, at the top: did the agents make money, and is it more than luck?
+function summaryBox(s, ledger) {
+  const all = s.rows.find((r) => r.key === "agents") || s.rows.find((r) => r.kind === "agent");
+  const random = s.rows.find((r) => r.key === "random");
+  if (!all || !all.n) return "";
+  const m = all.roi.mean;
+  const clv = all.clv && all.clv.n ? `They got a better price than the closing price on <b>${pct(all.beat_close)}</b> of picks
+    <button class="q" type="button" data-explain="clv" aria-label="What is the closing price?">?</button>, the usual early sign of a real edge.` : "";
+  return `<div class="sb-summary">
+    <p class="sb-q">If you'd bet $100 on every agent pick</p>
+    <div class="sb-big"><b class="${m < 0 ? "down" : "up"}">${money(m, { sign: true })}</b><span>on each bet, on average</span></div>
+    <div class="stats">
+      <div class="stat"><b>${all.wins}–${all.losses}${all.pushes ? `–${all.pushes}` : ""}</b><span>Won–lost, ${all.n} graded</span></div>
+      <div class="stat"><b>${money(all.profit, { sign: true })}</b><span>Total on $100 bets</span></div>
+      ${random && random.roi.n ? `<div class="stat"><b>${money(random.roi.mean, { sign: true })}</b><span>A random side, per $100</span></div>` : ""}
+    </div>
+    <p class="small">${esc(plainVerdict(all))} ${clv}</p>
+    <p class="tiny muted">${all.open ? `${all.open} pick${all.open === 1 ? "" : "s"} waiting for a result. ` : ""}${ledger.ok ? "The ledger check passed: no pick was changed or added after its game." : ""}</p>
+  </div>`;
+}
+
+// The popup for one row of the chart: what it is, how it picks, how it did, and its latest picks.
+function openRow(r, picks) {
+  const info = INFO[r.key];
+  if (!info) return;
+  const name = info.name || r.label;
+  const group = r.key === "agents" ? null : r.key.startsWith("scout:") ? r.key.slice(6) : null;
+  const mine = r.key === "agents" ? picks : group ? picks.filter((p) => p.group === group) : [];
+  const graded = r.roi.n
+    ? `<div class="stats">
+        <div class="stat"><b>${r.key === "random" ? r.roi.n : `${r.wins}–${r.losses}${r.pushes ? `–${r.pushes}` : ""}`}</b><span>${r.key === "random" ? "Games" : "Won–lost"}</span></div>
+        <div class="stat"><b class="${r.roi.mean < 0 ? "down" : "up"}">${per100(r.roi.mean)}</b><span>Per $100 bet</span></div>
+        ${r.clv && r.clv.n ? `<div class="stat"><b>${r.beat_close == null ? "n/a" : pct(r.beat_close)}</b><span>Beat the closing price</span></div>` : ""}
+      </div>` : "";
+  const html = `<p class="sb-kind">${esc(info.kind)}</p><h2>${esc(name)}</h2>
+    <p class="prose">${esc(info.what)}</p>
+    <h3 class="small">How it picks</h3><p class="prose small">${esc(info.how)}</p>
+    ${info.paper ? `<p class="small muted">The research: <a href="${esc(info.paper.url)}" target="_blank" rel="noopener">${esc(info.paper.title)}</a>. ${esc(info.paper.text)}</p>` : ""}
+    <h3 class="small">How it did</h3>
+    ${graded}
+    <p class="small">${esc(plainVerdict(r))}${r.open ? ` ${r.open} more waiting for a result.` : ""}</p>
+    ${mine.length ? `<h3 class="small">Latest picks</h3><div class="fc-list">${mine.slice(0, 5).map(pickItem).join("")}</div>` : ""}
+    <div class="actions">${info.explain ? `<button class="btn" type="button" data-explain="${esc(info.explain)}">More on this</button>` : ""}
+      <a class="btn" href="#/how">How it works</a><button class="btn primary" type="button" data-close>Close</button></div>`;
+  const sheet = openSheet(html, { label: name });
+  sheet.querySelector("[data-close]").addEventListener("click", closeSheet);
+  sheet.querySelector("a[href='#/how']").addEventListener("click", () => closeSheet());
+  const ex = sheet.querySelector("[data-explain]");
+  if (ex) ex.addEventListener("click", () => explain(ex.dataset.explain));
 }
 
 export async function render(view, { isCurrent, onShow, onHide }) {
@@ -352,47 +446,62 @@ export async function render(view, { isCurrent, onShow, onHide }) {
       ? new Date(data.baselines.built_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : null;
     view.innerHTML = `<div class="page sb">
       <h1>Scoreboard</h1>
-      <p class="lede">Every agent pick is graded by code after the game, next to simple ways of betting the same games.</p>
+      <p class="lede">Did the agents' picks make money? Every pick is locked in before the game and graded by code after it, next to simple ways of betting the same games.</p>
       <div class="seg sb-filter" role="group" aria-label="Sport">${data.sports.map((o) =>
         `<button type="button" data-sport="${esc(o.key)}" aria-pressed="${o.key === sport}">${esc(o.name)}</button>`).join("")}</div>
-      ${ledgerLine(data.ledger)}
 
-      <h2 class="sb-h">Return per $100 bet <button class="q" type="button" data-explain="roi" aria-label="What is return?">?</button></h2>
-      <p class="small muted">The dot is the average. The line is the 95% range <button class="q" type="button" data-explain="range" aria-label="What is the 95% range?">?</button>.
-        Zero means breaking even. A range that crosses zero can't be told apart from luck.</p>
-      ${noPicks ? `<div class="notice warn">No agent picks yet. Since the first price check, no price has cleared the risk rules. That's the honest result so far: the main lines have been efficient. The baselines below show what simple strategies did on the same games.</div>` : ""}
+      ${summaryBox(s, data.ledger)}
+
+      <h2 class="sb-h">Agent by agent</h2>
+      <p class="small muted">Each row is one agent, or a simple way of betting the same games for comparison. The dot is the average
+        profit or loss on a $100 bet <button class="q" type="button" data-explain="roi" aria-label="What is profit per $100 bet?">?</button>.
+        The bar is the 95% range <button class="q" type="button" data-explain="range" aria-label="What is the 95% range?">?</button>: where the true average
+        likely sits. A bar that crosses $0 can't be told apart from luck yet. <b>Tap a row</b> to see what it is.</p>
+      ${noPicks ? `<div class="notice warn">No agent picks yet. Since the first price check, no price has cleared the risk rules. That's the honest result so far: the main lines have been efficient. The rows below show what simple strategies did on the same games.</div>` : ""}
       ${rangeChart(s.rows)}
-      <ul class="verdicts small">${s.rows.filter((r) => r.n).map((r) => `<li><b>${esc(r.label)}:</b> ${esc(verdict(r))}.</li>`).join("")}</ul>
       ${statsTable(s.rows)}
-      <p class="tiny muted">Baselines use the last scheduled price check before each game, at the best price among the US sportsbooks we track (not Kalshi). Random side is the average of both sides. Closing line value <button class="q" type="button" data-explain="clv" aria-label="What is closing line value?">?</button> compares the price with the fair chance just before the start.
-        ${built ? `Baselines updated ${esc(built)} from ${s.games} finished game${s.games === 1 ? "" : "s"}.` : "No finished games have been graded yet. The first ones appear after tonight's games end."}</p>
-      ${activityLine(data.baselines.activity, data.baselines.first_day)}
-
-      <h2 class="sb-h">Is the fair chance right?</h2>
-      <p class="small muted">Every card's expected value rests on the fair chance. If it's right, things we gave a 40% chance should happen about 40% of the time, so the dots should sit near the diagonal.</p>
-      <div class="cal-wrap">${calibrationChart(cal)}</div>
-      ${cal.brier != null ? `<p class="small">Brier score <b class="num">${cal.brier.toFixed(3)}</b> across ${cal.markets} bets <button class="q" type="button" data-explain="brier" aria-label="What is a Brier score?">?</button>. A coin flip scores 0.250. Lower is better.</p>` : ""}
-      ${ab ? `<p class="small">On the agents' ${ab.n} graded pick${ab.n === 1 ? "" : "s"}: the fair chance scored <b class="num">${ab.fair.toFixed(3)}</b>, the picked book's own price scored <b class="num">${ab.price.toFixed(3)}</b>. If the fair chance keeps scoring lower, the outlier prices really were off.</p>` : ""}
-      ${calibrationTable(cal)}
-
-      ${propsFixSection(s.props_fix)}
-
-      ${forecasterSection(s.forecaster, (s.forecaster?.recent || []))}
-
-      ${sport === "all" ? pickemSection(data.pickem) : ""}
-
-      ${logicSection(data.logic)}
+      <p class="tiny muted">Comparison rows use the last scheduled price check before each game, at the best price among the US sportsbooks we track (not Kalshi).
+        ${built ? `Updated ${esc(built)} from ${s.games} finished game${s.games === 1 ? "" : "s"}.` : "No finished games have been graded yet."}</p>
 
       ${youSection(data.you)}
 
-      <h2 class="sb-h">Agent picks by game day</h2>
-      <p class="small muted">Open a day to see each pick, its price and its ledger entry. Return is the average per $100 bet on that day's graded picks.</p>
+      <h2 class="sb-h">Every pick, by game day</h2>
+      <p class="small muted">Open a day to see each pick, its price, its result and its ledger entry.</p>
       ${picksByDay(data.picks.filter((p) => sport === "all" || p.sport === sport))}
+
+      <h2 class="sb-h">Go deeper</h2>
+      ${more("Can these grades be trusted?", "The tamper check, and how many prices the agents turned down", `${ledgerLine(data.ledger)}${activityLine(data.baselines.activity, data.baselines.first_day)}`)}
+      ${more("Is the fair chance right?", cal.brier != null ? `Brier ${cal.brier.toFixed(3)} vs 0.250 for a coin flip` : "Not enough finished games yet", `
+        <p class="small muted">Every card's expected value rests on the fair chance. If it's right, things we gave a 40% chance should happen about 40% of the time, so the dots should sit near the diagonal.</p>
+        <div class="cal-wrap">${calibrationChart(cal)}</div>
+        ${cal.brier != null ? `<p class="small">Brier score <b class="num">${cal.brier.toFixed(3)}</b> across ${cal.markets} bets <button class="q" type="button" data-explain="brier" aria-label="What is a Brier score?">?</button>. A coin flip scores 0.250. Lower is better.</p>` : ""}
+        ${ab ? `<p class="small">On the agents' ${ab.n} graded pick${ab.n === 1 ? "" : "s"}: the fair chance scored <b class="num">${ab.fair.toFixed(3)}</b>, the picked book's own price scored <b class="num">${ab.price.toFixed(3)}</b>. If the fair chance keeps scoring lower, the prices the agents took really were off.</p>` : ""}
+        ${calibrationTable(cal)}`)}
+      ${s.props_fix ? more("Props scout: before and after the fix", "A flaw found on Dec 6, and what the fix changed", propsFixSection(s.props_fix)) : ""}
+      ${s.forecaster ? more("Forecaster vs the market", s.forecaster.compared ? `Brier ${s.forecaster.brier.toFixed(3)} vs the market's ${s.forecaster.market_brier.toFixed(3)}. Lower is better` : "No finished games yet", forecasterSection(s.forecaster, (s.forecaster?.recent || []))) : ""}
+      ${data.logic ? more("Logic scout", `${count(data.logic.found)} free bet${data.logic.found === 1 ? "" : "s"} after fees in ${count(data.logic.pair_checks)} pairs checked`, logicSection(data.logic)) : ""}
+      ${sport === "all" && data.pickem ? more("PrizePicks scout", `${count(data.pickem.entries)} entr${data.pickem.entries === 1 ? "y" : "ies"} logged so far`, pickemSection(data.pickem)) : ""}
     </div>`;
   };
   draw();
 
+  const rowsNow = () => {
+    const sec = data.by_sport[sport];
+    return [...sec.rows, ...(sec.props_fix ? sec.props_fix.rows : []), data.you.saves, data.you.passes, data.you.mock_roi];
+  };
+  const openKey = (key) => {
+    const r = rowsNow().find((x) => x.key === key);
+    if (!r) return;
+    hide();
+    openRow(r, data.picks.filter((p) => sport === "all" || p.sport === sport));
+  };
+  const onKeyRow = (e) => {
+    const row = e.target.closest && e.target.closest(".rc-row[data-key]");
+    if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openKey(row.dataset.key); }
+  };
   const onClick = (e) => {
+    const row = e.target.closest(".rc-row[data-key]");
+    if (row && !e.target.closest("button, a")) { openKey(row.dataset.key); return; }
     const t = e.target.closest("button");
     if (!t) return;
     if (t.dataset.sport && t.dataset.sport !== sport) {
@@ -428,6 +537,7 @@ export async function render(view, { isCurrent, onShow, onHide }) {
   const hide = () => { tip.hidden = true; current = null; };
   const follow = () => { if (current) place(); };      // focusing an element scrolls it into view: keep the tip on it
   view.addEventListener("click", onClick);
+  view.addEventListener("keydown", onKeyRow);
   view.addEventListener("pointerover", show);
   view.addEventListener("focusin", show);
   view.addEventListener("pointerleave", hide);
@@ -451,6 +561,7 @@ export async function render(view, { isCurrent, onShow, onHide }) {
   });
   return () => {
     view.removeEventListener("click", onClick);
+    view.removeEventListener("keydown", onKeyRow);
     view.removeEventListener("pointerover", show);
     view.removeEventListener("focusin", show);
     view.removeEventListener("pointerleave", hide);

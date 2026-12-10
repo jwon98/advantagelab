@@ -9,6 +9,7 @@
 //   reload()       rebuild the page from scratch (after the user changes the feed's settings)
 import { prefetch } from "./api.js";
 import { closeAllSheets } from "./sheet.js";
+import { FEED_VIEWS, lastFeedView, rememberFeedView } from "./feedswitch.js";
 
 const PAGES = {
   home: () => import("./home.js"),
@@ -104,8 +105,13 @@ async function route() {
   const from = active;
   active = page;
   document.body.dataset.page = page;
+  // PrizePicks is a view inside the Feed tab: the tab stays lit, and it goes back to whichever view was used last
+  rememberFeedView(page);
+  const tab = FEED_VIEWS.includes(page) ? "feed" : page;
+  const feedTab = document.querySelector('.tabbar a[data-tab="feed"]');
+  if (feedTab) feedTab.setAttribute("href", `#/${lastFeedView()}`);
   for (const a of document.querySelectorAll(".tabbar a")) {
-    if (a.dataset.tab === page) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
   const p = pages.get(page);
   if (p && !p.failed) {

@@ -238,6 +238,22 @@ def test_scoreboard_rows_filter_and_tooltip(page, graded, server):
     page.wait_for_selector(".rc")
     labels = page.locator(".rc .rc-row:not(.rc-axis) .rc-label b").all_inner_texts()
     assert labels[:4] == ["Price scout (outlier prices)", "Best price card side", "Always the favorite", "Random side"]
+    assert page.locator(".rc .rc-group").all_inner_texts() == ["Agents", "For comparison"]
+    assert "If you'd bet $100 on every agent pick" in page.locator(".sb-summary").inner_text()
+    # a row opens what that agent is, how it picks and how it did
+    page.locator(".rc-row[data-key='scout:price']").click()
+    sheet = page.locator(".sheet")
+    assert "Price scout" in sheet.inner_text() and "How it picks" in sheet.inner_text() and "How it did" in sheet.inner_text()
+    assert "Kaunitz" in sheet.inner_text()
+    page.keyboard.press("Escape")
+    page.locator(".rc-row[data-key=random]").focus()
+    page.keyboard.press("Enter")
+    assert "For comparison" in page.locator(".sheet").inner_text()
+    page.keyboard.press("Escape")
+    # the deeper sections are folded until opened
+    assert not page.locator(".ledger-line").is_visible()
+    for d in page.locator("details.sb-more > summary").all():
+        d.click()
     assert "Ledger check passed" in page.locator(".ledger-line").inner_text()
     assert "Most common reasons" in page.locator(".sb").inner_text()
     assert page.locator(".cal .cal-dot").count() >= 1
@@ -246,6 +262,7 @@ def test_scoreboard_rows_filter_and_tooltip(page, graded, server):
     page.get_by_role("button", name="How does the logic scout work?").click()
     assert "pays at least $1 whatever happens" in page.locator(".sheet").inner_text()
     page.keyboard.press("Escape")
+    page.mouse.move(0, 0)                                    # off the page, so no hover competes with the focus
     page.locator(".cal .cal-dot").first.focus()
     assert page.locator(".sb-tip").is_visible() and "happened" in page.locator(".sb-tip").inner_text()
     page.get_by_role("button", name="NFL", exact=True).click()
@@ -349,7 +366,7 @@ def test_ask_streams_steps_answer_chart_and_query(page, graded, server, monkeypa
     text = newest.inner_text()
     assert "Query refused" in text and "reasoning: medium" in text and "There is 1 pick." in text
     assert page.evaluate("document.documentElement.scrollWidth") <= 360
-    for a in page.locator(".tabbar a").all():                # six tabs fit a small phone without clipping
+    for a in page.locator(".tabbar a").all():                # the tabs fit a small phone without clipping
         assert a.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
 
     page.goto(server + "/?noprefetch#/feed")                            # the answers stay while the app is open
@@ -396,6 +413,7 @@ def test_forecaster_in_card_details_and_on_the_scoreboard(forecasted, page, serv
     app_module.feed.clear_cache()                               # the details sheet cached "no baselines yet"
     page.goto(server + "/?noprefetch#/scoreboard")
     page.wait_for_selector(".sb")
+    page.locator("details.sb-more > summary", has_text="Forecaster vs the market").click()      # folded until opened
     sb = page.locator(".sb").inner_text()
     assert "Forecaster vs the market" in sb and "Forecasts logged" in sb and "Who wins: Brier" in sb
     assert "Only 1 finished game, too few to tell much" in sb and "1 of 1 games" in sb
@@ -431,8 +449,13 @@ def test_prizepicks_tab_pairs_builder_and_mock_entry(browser, server, pickem_mar
     p.goto(server + "/?noprefetch#/feed")
     p.wait_for_selector(".reel .slide")
     assert p.locator(".card.entry").count() == 0
-    p.locator(".tabbar a[data-tab=pickem]").click()
+    # PrizePicks is the other side of the feed's switch, and the Feed tab stays lit
+    p.locator(".feed-switch a", has_text="PrizePicks").click()
     p.wait_for_selector(".pair")
+    assert p.locator(".tabbar a[data-tab=feed]").get_attribute("aria-current") == "page"
+    assert p.locator(".feed-switch:visible a[aria-current=page]").inner_text() == "PrizePicks"
+    assert p.locator(".tabbar a[data-tab=pickem]").count() == 0
+    assert p.locator(".tabbar a[data-tab=feed]").get_attribute("href") == "#/pickem"     # the Feed tab comes back here
     page_text = p.locator(".pp").inner_text()
     assert "57.7%" in page_text and "Best pairs right now" in page_text and "Build your own" in page_text
     first = p.locator(".pair").first
@@ -543,7 +566,7 @@ def test_my_bets_lists_details_and_clear_all(page, market, server):
     page.wait_for_function("document.querySelectorAll('.reel .card').length === 0")     # the bet card left the feed
     page.locator(".tabbar a[data-tab=bets]").click()
     page.wait_for_selector(".seg.three")
-    assert page.locator(".tabbar a").count() == 6
+    assert page.locator(".tabbar a").count() == 5
     tabs = page.get_by_role("tab")
     assert [t.inner_text().split()[0] for t in tabs.all()] == ["Saved", "Open", "Settled"]
     assert page.locator("[data-list=saved] .count").inner_text() == "2" and page.locator("[data-list=open] .count").inner_text() == "1"
@@ -738,7 +761,7 @@ def test_home_page_and_the_way_back_from_the_feed(browser, server, market, monke
     p.goto(server + "/?noprefetch")                                     # no address: home
     p.wait_for_selector(".home-title")
     text = p.locator(".home").inner_text()
-    assert "Advantage" in text and "Lab" in text and "proven, not promised" in text and "21+" in text
+    assert "Advantage" in text and "Lab" in text and "betting edges that are proven." in text and "21+" in text
     assert p.locator(".topbar .brand svg").count() == 0                 # a wordmark, no logo
     assert p.evaluate("document.documentElement.scrollWidth") <= 390
     p.get_by_role("link", name="Open the feed").click()

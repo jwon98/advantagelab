@@ -1,12 +1,12 @@
 # Advantage Lab: design doc
 
-A team of agents that hunts for sports bets where one price looks wrong next to the rest of the market, shows
+A team of agents that hunts for sports bets where one price is out of line with the rest of the market, shows
 each as a swipeable card, and grades every pick after the game. Paper trading only.
 
 ## 1. User story
 
 > As a sports bettor who wants to know whether a bet really has an edge, I want an agent team to find bets
-> where the price looks wrong, explain each one with real numbers, and honestly grade how its past picks did,
+> where the price is off, explain each one with real numbers, and honestly grade how its past picks did,
 > so that I only risk money on edges that hold up, and I can see when they don't.
 
 Plenty of "AI picks" accounts post big win rates. None can prove it. Here the product is the record.

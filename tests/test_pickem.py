@@ -154,6 +154,26 @@ def test_legs_are_priced_from_the_books():
     assert all(leg["gradeable"] for leg in legs.values())
 
 
+def test_an_over_only_line_in_the_standard_market_is_a_goblin_not_a_pick():
+    """Dec 9: the Odds API listed Justin Jefferson over 56.5 (Over only) next to his standard 81.5 (both sides).
+    The 56.5 is a goblin with a lower payout. Priced as a standard pick it made a fake +$16 per $100 pair."""
+    from advantagelab import pickalt
+
+    g, _mu, _sd, _main, pp = PLAYERS["Jayson Tatum"]
+    goblin = {**base(g, "Jayson Tatum", "prizepicks"), "point": pp - 2, "side": "Over",
+              "price_decimal": 1.73, "price_american": -137}
+    rows = all_rows() + [goblin]
+    legs = legs_by_key(rows)
+    assert key("Jayson Tatum", line=pp - 2) not in legs
+    assert key("Jayson Tatum") in legs and key("Jayson Tatum", "Under") in legs
+    assert pickem.two_sided(rows) >= {(g, "player_points", "Jayson Tatum", pp)}
+    assert (g, "player_points", "Jayson Tatum", pp - 2) not in pickem.two_sided(rows)
+    # the goblins section still measures its goblins and demons from the two-sided standard line
+    for leg in pickalt.legs(rows, alt_rows(), NOW):
+        if leg["player"] == "Jayson Tatum":
+            assert leg["standard_point"] == pp
+
+
 def test_whole_number_line_counts_a_tie_as_half_a_win():
     rows = all_rows(pp_lines={"Jalen Duren": 14.0})
     leg = legs_by_key(rows)[key("Jalen Duren", line=14.0)]

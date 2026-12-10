@@ -22,7 +22,7 @@ from __future__ import annotations
 from datetime import datetime
 from statistics import NormalDist, median
 
-from advantagelab import config
+from advantagelab import config, pickem
 from advantagelab.timeutil import parse
 
 ALT = "_alternate"
@@ -108,10 +108,7 @@ def fair(ladder_books: dict[str, list[tuple[float, float]]], line: float) -> tup
 
 def legs(rows: list[dict], alt_rows: list[dict], now: datetime, sports: set[str] | None = None) -> list[dict]:
     """Every PrizePicks goblin and demon on the board for games that haven't started, with its fair chance."""
-    standard = {}
-    for r in rows:
-        if r["book"] == VENUE and r.get("player") and r.get("point") is not None and not r["market"].endswith(ALT):
-            standard[(r["event_id"], r["market"], r["player"])] = float(r["point"])
+    standard = {(e, m, p): x for e, m, p, x in pickem.two_sided([r for r in rows if not r["market"].endswith(ALT)])}
     lad = ladders(rows, alt_rows)
     out, seen = [], set()
     for r in alt_rows:

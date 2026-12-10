@@ -1,7 +1,7 @@
 # Advantage Lab
 
 Every AI picks service claims a high win rate, and none of them can prove it. Advantage Lab is a team of
-agents that looks for sports bets where one price looks wrong compared with the rest of the market, at
+agents that looks for sports bets where one price is out of line with the rest of the market, at
 sportsbooks and on Kalshi. It shows each one as a card in a swipe feed, explains it with checked
 numbers, and grades every pick after the game against prices recorded before it started.
 **Paper and mock bets only. 21+.** Nothing here places a real bet or links to a betting site.
@@ -14,7 +14,7 @@ on each new pull: three in plain code, plus a Forecaster that makes its own fore
 model, without seeing the odds. A fifth, the Props Scout, prices Kalshi's player-prop ladders from the
 sportsbooks' prop lines, one game at a time, about 3 hours before each start. On the same prop pull, the
 Pick'em Scout prices every PrizePicks pick from the sportsbooks' lines and looks for 2-pick entries worth
-more than PrizePicks' fixed 3x payout assumes. The **PrizePicks** tab shows every PrizePicks line priced
+more than PrizePicks' fixed 3x payout assumes. The feed's **PrizePicks** view shows every PrizePicks line priced
 that way and the best 2-pick pairs right now, plus PrizePicks' goblins and demons (easier and harder lines
 with their own payouts) with the payout a pair of them needs to break even. A Risk Manager keeps only bets with a positive expected value after fees,
 and logs them in a hash-chained ledger. Language-model agents write each card (a Trend agent with SQL,
@@ -74,27 +74,34 @@ signed-in account). To see passed cards again, open **Feed settings** and tap **
 (it works any time, not only when the feed is empty).
 The passes stay on record for the Scoreboard's "your saves vs your passes".
 
-Optional: open the **PrizePicks** tab. The best 2-pick pairs from different games are cards: swipe sideways
+Optional: in the feed, tap **PrizePicks** in the switch at the top (the Feed tab then reopens on it). The best 2-pick pairs from different games are cards: swipe sideways
 through them. Each pick shows the chance the sportsbooks give it against the 57.7% each pick needs, and squares
 for the player's last 10 games against that line. Tap **Save** on a card and it appears in **My bets** under
 **Saved**. Under **Build your own**, the lines are mixed across games (each game's likeliest first). Tap one,
 and the rest of its game greys out, then tap a second to price your own pair. Under **Goblins and demons**, each NBA goblin and demon has its
 chance from the sportsbooks' alternate lines, and **Likeliest pairs** shows what each pair needs PrizePicks to
 pay ("Needs 1.55x or more"). Tap **Put in the builder** and type a payout to see what the pair is worth.
-PrizePicks sets those payouts in its app and no data feed has them, so the tab never guesses one. Lines
+PrizePicks sets those payouts in its app and no data feed has them, so the app never guesses one. Lines
 arrive with the evening-before or morning prop pull and the pull 3 hours before each game. Before that the
-tab says when the next lines are due.
+view says when the next lines are due.
 
 ### 2. Check the agents' record on the Scoreboard
 
 1. Open the **Scoreboard** tab.
    - You should see, from the top:
-     - **Ledger check passed**: the number of entries and picks, and that every fingerprint (hash)
-       matches. This re-checks the whole hash chain each time the page loads.
-     - **Return per $100 bet**: a chart with one row per scout (blue) next to the baselines on the same
-       games (gray): **Random side**, **Always the favorite**, **Best price card side**. The dot is the
-       average and the line is the 95% range. Under it, a plain verdict per row and a table with
-       picks, wins and losses, closing line value and how often the pick beat the closing price.
+     - **If you'd bet $100 on every agent pick**: the average profit or loss on each $100 bet, the record,
+       the total, a random side for comparison, and one plain sentence on whether it's more than luck.
+     - **Agent by agent**: a chart with one row per agent (blue, under **Agents**) next to simple ways of
+       betting the same games (gray, under **For comparison**): **Best price card side**, **Always the
+       favorite**, **Random side**. The dot is the average profit or loss on a $100 bet and the bar is the
+       95% range. **Show as a table** adds closing line value and how often each beat the closing price.
+2. Tap a row, for example **Market scout**.
+   - You should see a popup: what the agent is, how it picks, the research behind it, how it did in plain
+     words, and its latest picks.
+3. Below: **How your swipes did** (your saves vs your passes), and **Every pick, by game day**.
+   Under **Go deeper**, each section opens with a tap:
+     - **Can these grades be trusted?**: **Ledger check passed**, the number of entries and picks, and that
+       every fingerprint (hash) matches. This re-checks the whole hash chain each time the page loads.
      - **Is the fair chance right?**: a calibration plot and Brier score.
      - **Props scout: before and after the fix**: on Dec 6 a flaw in the props model was fixed. The
        picks it made before stay in the ledger, shown apart: all of them, the ones the fixed model would
@@ -105,13 +112,9 @@ tab says when the next lines are due.
        Until games finish it lists the latest forecasts and says no games are graded yet.
      - **Logic scout**: how many Kalshi price pairs were checked for contradictions, how many crossed
        before and after fees, and the closest one.
-     - **Pick'em scout (PrizePicks 2-pick)**: logged entries and how they did, or, until there are any,
-       how many PrizePicks picks were priced, the best one, and the 57.7% break-even. This section shows
-       under **All** only.
-     - **You**: your saves vs your passes, graded as $100 bets, and your mock bets.
-     - **Agent picks by game day**: one folded row per day with its picks, record and average return.
-       Tap a day to see each pick with its price and ledger entry.
-2. Tap **NBA** or **NFL** at the top to filter. Tap any **?** for a plain explanation.
+     - **PrizePicks scout**: logged entries and how they did, or, until there are any, how many PrizePicks
+       picks were priced, the best one, and the 57.7% break-even. This section shows under **All** only.
+4. Tap **NBA** or **NFL** at the top to filter. Tap any **?** for a plain explanation.
 
 The sample is small (the forward test runs Dec 4 to 9), so expect wide ranges that cross zero. The page
 says so rather than claiming a result.
@@ -284,7 +287,7 @@ advantagelab/snapshot.py    "Past games" on a card: each team's or player's rece
 advantagelab/playerlogs.py  player game logs for that: NBA from Kalshi's settled player stats, NFL from nflverse,
                             topped up hourly by the collector
 advantagelab/cardinfo.py    the back of a card: team form, every line for a player, the Forecaster's view (code only)
-advantagelab/pickemboard.py the PrizePicks tab: every line priced from the books, best 2-pick pairs, next lines due
+advantagelab/pickemboard.py the feed's PrizePicks view: every line priced from the books, best 2-pick pairs, next lines due
 advantagelab/pickalt.py     PrizePicks goblins and demons: fair chances from the books' alternate ladders, the
                             payout a pair needs to break even
 advantagelab/users.py       per-user settings (books, sports, bet types, minimum edge), swipes, saved cards,
@@ -293,7 +296,8 @@ advantagelab/ask.py         Ask tab: per-user read-only database, SQL writer, an
 static/                the web page: plain HTML, CSS and JavaScript modules, no build step
 static/js/home.js      the home page (pull down on the first card or tap the name to get there)
 static/js/feed.js      the swipe feed (scroll-snap reel, drag to save or pass, keys, undo, flip a card)
-static/js/pickem.js    the PrizePicks tab (pair cards to swipe and save, goblins and demons, build your own pair, mock entries)
+static/js/feedswitch.js the switch between the feed's sportsbook cards and its PrizePicks view
+static/js/pickem.js    the feed's PrizePicks view (pair cards to swipe and save, goblins and demons, build your own pair, mock entries)
 static/js/bets.js      My bets: Saved, Open and Settled lists, card details popup, clear a list
 static/js/ask.js       the Ask tab (streamed steps, answer, chart, "How we got this")
 evals/                 evals that use real Gemini and real data, their gold sets and saved results

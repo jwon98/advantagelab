@@ -109,16 +109,29 @@ def kalshi_listed(rows: list[dict]) -> set[tuple]:
             if r.get("book") == "kalshi" and is_prop(r.get("market")) and r.get("player")}
 
 
+def two_sided(rows: list[dict]) -> set[tuple]:
+    """(event_id, market, player, point) of every PrizePicks line listed with both Over and Under. A standard
+    PrizePicks line always has both. The Odds API sometimes puts a goblin or demon (Over only, a different
+    payout) in the standard market too, e.g. Dec 9: Justin Jefferson over 56.5 next to his 81.5."""
+    sides: dict[tuple, set] = {}
+    for r in rows:
+        if r.get("book") == VENUE and r.get("player") and r.get("point") is not None:
+            sides.setdefault((r["event_id"], r["market"], r["player"], float(r["point"])), set()).add(r.get("side"))
+    return {k for k, s in sides.items() if {"Over", "Under"} <= s}
+
+
 def legs(rows: list[dict], now: datetime, listed: set[tuple] | None = None,
          fairs: dict[str, dict] | None = None) -> list[dict]:
-    """Every PrizePicks line in `rows` that the sportsbooks in the same rows can price.
+    """Every standard PrizePicks line in `rows` (both sides listed) that the sportsbooks in the same rows can price.
     `listed`: from kalshi_listed (None: don't check). `fairs`: props.fairs of the same rows, if already made."""
     prop_rows = [r for r in rows if is_prop(r.get("market"))]
     fairs = props.fairs(prop_rows) if fairs is None else fairs
+    standard = two_sided(prop_rows)
     out, seen = [], set()
     for r in prop_rows:
         if (r.get("book") != VENUE or not r.get("player") or r.get("point") is None
-                or r.get("side") not in ("Over", "Under")):
+                or r.get("side") not in ("Over", "Under")
+                or (r["event_id"], r["market"], r["player"], float(r["point"])) not in standard):
             continue
         key = bet_key(r["event_id"], r["market"], r["side"], r["point"], r["player"])
         info = fairs.get(key)

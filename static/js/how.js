@@ -2,7 +2,7 @@
 export function render(view) {
   view.innerHTML = `<div class="page prose">
     <h1>How it works</h1>
-    <p class="lede">A team of agents looks for bets where the price looks wrong. A referee grades every pick after the game. It's paper betting only. Nothing here places a real bet.</p>
+    <p class="lede">A team of agents looks for bets priced out of line with the rest of the market. A referee grades every pick after the game. It's paper betting only. Nothing here places a real bet.</p>
 
     <h2>1. Collect prices</h2>
     <p>A scheduled job records about ten sportsbooks' prices at 11 am, 3 pm and 6 pm Eastern for today's and tomorrow's games, and again just before each start. Player props are recorded once ahead of time (the evening before or that morning) and again 3 hours before the start. Kalshi is recorded every 5 minutes. Opening the app never fetches prices. You see the newest recorded ones, with their age.</p>

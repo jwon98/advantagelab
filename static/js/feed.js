@@ -3,6 +3,7 @@
 // Tap a card (or "More") to flip it: the back has everything we know about that bet.
 // Buttons and keys do the same: ← pass, → save, ↑ ↓ move, Enter flips. Every swipe can be undone from the toast.
 import { api } from "./api.js";
+import { feedSwitch } from "./feedswitch.js";
 import { american, ago, countdown, esc, evClass, money, pct, startTime } from "./format.js";
 import { openMockBet } from "./mockbet.js";
 import { closeSheet, explain, openSheet, sheetOpen, toast } from "./sheet.js";
@@ -776,6 +777,7 @@ export async function render(view, { actions, isCurrent, isActive, reload }) {
   actions.innerHTML = `<button class="icon-btn" type="button" id="open-settings" aria-label="Feed settings: books, sports, bet types, passed cards">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>`;
   actions.querySelector("#open-settings").addEventListener("click", () => openSettings(rerender));
+  feedSwitch(actions, "feed");
 
   const cards = data.cards.slice();
   view.innerHTML = `<div class="reel" id="reel" tabindex="0" aria-label="Bet cards. Scroll for the next card. Tap a card for more."></div>`;
