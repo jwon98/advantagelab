@@ -871,3 +871,51 @@ def test_tapping_the_feed_again_goes_back_to_the_first_card(page, market):
     page.wait_for_function("document.getElementById('reel').scrollTop > 100")
     page.locator(".tabbar a[data-tab=feed]").click()
     page.wait_for_function("document.getElementById('reel').scrollTop < 2")
+
+
+def test_ask_opens_as_a_side_pane_on_wide_screens(browser, server, market, graded, monkeypatch):
+    from tests.test_ask import FakeAsk, plan
+
+    q = "How many picks are there?"
+    FakeAsk({q: [plan("SELECT COUNT(*) AS picks FROM picks")]}, {q: "There is 1 pick."}).install(monkeypatch)
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    p = ctx.new_page()
+    pin_clock(p)
+    errors = []
+    p.on("pageerror", lambda e: errors.append(str(e)))
+    p.goto(server + "/?noprefetch#/feed")
+    p.wait_for_selector(".card")
+    assert p.locator(".ask-handle").is_visible() and not p.locator(".ask-pane").is_visible()
+    p.click('.tabbar a[data-tab="ask"]')                       # the tab opens the pane, the feed stays
+    p.wait_for_selector("#ask-input-pane")
+    assert p.evaluate("location.hash") == "#/feed" and p.locator(".card").first.is_visible()
+    assert p.evaluate("document.activeElement.id") == "ask-input-pane"
+    p.wait_for_function("(() => { const r = document.querySelector('.ask-pane').getBoundingClientRect();"
+                        " return Math.abs(r.right - innerWidth) < 1; })()")     # the slide-in has finished
+    p.wait_for_timeout(300)
+    pane = p.locator(".ask-pane").bounding_box()
+    assert abs(pane["x"] + pane["width"] - 1280) < 1 and 360 <= pane["width"] <= 440
+    main = p.locator("main").bounding_box()
+    assert main["x"] + main["width"] <= pane["x"] + 1                  # the page narrows, it isn't covered
+    p.keyboard.type(q)
+    p.keyboard.press("Enter")
+    p.wait_for_selector(".ask-pane .ask-answer")
+    assert "There is 1 pick." in p.locator(".ask-pane .ask-run").inner_text()
+    assert p.locator(".ask-pane .ask-form").is_visible()              # the box stays in reach above the answer
+    p.keyboard.press("ArrowRight")                                    # typing in the pane never swipes a card
+    p.click('.tabbar a[data-tab="scoreboard"]')
+    p.wait_for_selector("body[data-page=scoreboard]")
+    assert p.locator(".ask-pane .ask-answer").is_visible()            # still open, answer kept, beside another tab
+    p.locator("#ask-input-pane").focus()
+    p.keyboard.press("Escape")                                        # snaps away to the right
+    p.wait_for_function("!document.body.classList.contains('ask-open')")
+    assert p.locator(".ask-handle").is_visible()
+    p.click(".ask-handle")
+    p.wait_for_function("document.body.classList.contains('ask-open')")
+    p.reload()                                                        # remembered between visits
+    p.wait_for_function("document.body.classList.contains('ask-open')")
+    p.goto(server + "/?noprefetch#/ask")                              # an #/ask link opens the pane, not a page
+    p.wait_for_function("location.hash !== '#/ask'")
+    assert p.locator("#ask-input").count() == 0
+    assert not errors, errors
+    ctx.close()

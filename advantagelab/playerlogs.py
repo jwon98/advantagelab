@@ -11,6 +11,10 @@ on Dec 8, 2026, about 341 NBA games since late October. That's the players with 
 feed shows. nflverse lists every player: a rushing game counts when he had a carry, a receiving game when he had a
 target. nflverse updates after each week's games, so the newest NFL week can be missing for a day or two.
 
+Who played (derived/player_status.json, for Ask's player_games table, participation.py): Kalshi settles a player's
+markets as "Confirmed DNP" when he sits, so the same settled markets also give the NBA games each listed player
+missed. NFL: nflverse's snap counts (every player who was on the field for a snap, each game).
+
 The log is built once with a backfill, then topped up by the collector every LOG_REFRESH_MINUTES with the markets
 settled since the last top-up. It feeds the stats snapshot on the front of a prop card and the game log on its back.
 Code only, no model call.
@@ -34,6 +38,8 @@ from advantagelab.props import match_name
 
 log = logging.getLogger("advantagelab.playerlogs")
 REL = "derived/player_logs.json"
+STATUS_REL = "derived/player_status.json"
+STATUS_VERSION = 1
 VERSION = 2          # 2: the final stat from the game's "no" rungs (a "yes" rung's value can be mid-game)
 LOG_REFRESH_MINUTES = 60
 OVERLAP_SECONDS = 6 * 3600        # re-read a little before the last top-up, in case of late settlements
@@ -83,6 +89,58 @@ def reduce(markets: list[dict], sport: str, series: str) -> list[dict]:
     return out
 
 
+def dnp_rows(markets: list[dict], sport: str) -> list[dict]:
+    """One row per player and game where Kalshi settled the player's markets as "Confirmed DNP"."""
+    names = TEAMS.get(sport, {})
+    rungs: dict[tuple, list[dict]] = {}
+    for m in markets:
+        player = kalshi_player(m)
+        if player and parse_event_ticker(m.get("event_ticker", ""), sport):
+            rungs.setdefault((m["event_ticker"].split("-", 1)[1], player), []).append(m)
+    out = []
+    for (game, player), ms in rungs.items():
+        if final_stat(ms)[0] != "dnp":
+            continue
+        day, (away, home) = parse_event_ticker(ms[0]["event_ticker"], sport)
+        team = _player_team(ms[0].get("ticker", ""), (away, home))
+        if team is None:
+            continue
+        out.append({"sport": sport, "player": player, "team": names.get(team, team),
+                    "opponent": names.get(home if team == away else away), "home": team == home,
+                    "date": day.isoformat(), "game": game})
+    return out
+
+
+def snap_rows(text: str, games: list[dict]) -> list[dict]:
+    """nflverse snap counts → one row per player and game he was on the field for, dated from the results table."""
+    import csv
+    import io
+
+    from advantagelab.sources.nflverse import TEAMS as NFL_CODES
+
+    by_id = {g["game_id"]: g for g in games if g.get("game_id")}
+    out = []
+    for r in csv.DictReader(io.StringIO(text)):
+        g = by_id.get(r.get("game_id"))
+        team = NFL_CODES.get(r.get("team", ""))
+        if not g or not team or not r.get("player") or r.get("game_type") not in ("REG", "WC", "DIV", "CON", "SB", "POST"):
+            continue
+
+        def num(col: str) -> float:
+            try:
+                return float(r.get(col) or 0)
+            except ValueError:
+                return 0.0
+
+        home = g["home_team"] == team
+        out.append({"sport": "americanfootball_nfl", "player": r["player"], "team": team,
+                    "opponent": g["away_team"] if home else g["home_team"], "home": home, "date": g["game_date"],
+                    "game": g["game_id"], "position": r.get("position") or None,
+                    "offense_snaps": int(num("offense_snaps")), "offense_pct": round(num("offense_pct"), 3),
+                    "defense_snaps": int(num("defense_snaps")), "st_snaps": int(num("st_snaps"))})
+    return out
+
+
 def _key(r: dict) -> str:
     return f"{r['market']}|{r['game']}|{r['player']}"
 
@@ -96,6 +154,9 @@ def refresh(now: datetime, client=None, backfill: bool = False, doc: dict | None
         doc = snapshots.load_json(REL)
     if not doc or backfill or doc.get("version") != VERSION:
         doc = {"version": VERSION, "rows": {}, "since": {}}
+    status = None if backfill else snapshots.load_json(STATUS_REL)
+    if not status or status.get("version") != STATUS_VERSION:
+        status = {"version": STATUS_VERSION, "dnp": {}, "snaps": [], "since": {}}
     rows = {_key(r): r for r in _all_rows(doc)}
     added, errors = 0, {}
     try:
@@ -103,6 +164,12 @@ def refresh(now: datetime, client=None, backfill: bool = False, doc: dict | None
         from advantagelab.sources import nflverse
 
         games = (stats.load_doc("americanfootball_nfl") or {}).get("games", [])
+        try:
+            snaps = snap_rows(nflverse.fetch_csv(config.NFLVERSE_SNAPS_URL), games)
+            if snaps:
+                status["snaps"] = snaps
+        except Exception as exc:  # noqa: BLE001
+            errors["snaps"] = exc.__class__.__name__
         fresh = nfl_rows(nflverse.fetch_csv(config.NFLVERSE_PLAYER_WEEK_URL), games)
         if fresh:
             rows = {k: r for k, r in rows.items() if r["sport"] != "americanfootball_nfl"}
@@ -113,15 +180,20 @@ def refresh(now: datetime, client=None, backfill: bool = False, doc: dict | None
         errors["nflverse"] = exc.__class__.__name__
     for sport, series_list in SERIES.items():
         for series in series_list:
-            since = doc["since"].get(series)
-            start = int(BACKFILL_FROM[sport].timestamp()) if since is None else since - OVERLAP_SECONDS
+            first = int(BACKFILL_FROM[sport].timestamp())
+            starts = [first if doc["since"].get(series) is None else doc["since"][series] - OVERLAP_SECONDS,
+                      first if status["since"].get(series) is None else status["since"][series] - OVERLAP_SECONDS]
+            start = min(starts)            # the status file may need its own backfill (it started on Dec 10)
             markets = client._paged("/markets", {"series_ticker": series, "status": "settled", "limit": 1000,
                                                  "min_settled_ts": start}, "markets", max_pages=MAX_PAGES)
             for r in reduce(markets, sport, series):
                 k = _key(r)
                 added += k not in rows
                 rows[k] = r
+            for r in dnp_rows(markets, sport):
+                status["dnp"][f"{r['game']}|{r['player']}"] = r
             doc["since"][series] = int(now.timestamp())
+            status["since"][series] = int(now.timestamp())
     doc["rows"] = {}
     for r in rows.values():
         doc["rows"].setdefault(r["sport"], {}).setdefault(r["market"], []).append(r)
@@ -131,8 +203,11 @@ def refresh(now: datetime, client=None, backfill: bool = False, doc: dict | None
     doc["updated_at"] = now.isoformat()
     doc["counts"] = {s: {m: len(v) for m, v in ms.items()} for s, ms in doc["rows"].items()}
     snapshots.save_json(REL, doc)
+    status["updated_at"] = now.isoformat()
+    status["counts"] = {"dnp": len(status["dnp"]), "snaps": len(status["snaps"])}
+    snapshots.save_json(STATUS_REL, status)
     clear_cache()
-    return {"added": added, "counts": doc["counts"], **({"errors": errors} if errors else {})}
+    return {"added": added, "counts": doc["counts"], "status": status["counts"], **({"errors": errors} if errors else {})}
 
 
 def nfl_rows(text: str, games: list[dict]) -> list[dict]:
@@ -209,6 +284,22 @@ def load(max_age: float = 600) -> dict | None:
                 doc["index"][(sport, market)] = idx
     with _lock:
         _cache["doc"] = (time.monotonic(), doc)
+    return doc
+
+
+def load_status(max_age: float = 600) -> dict | None:
+    """Who played: Kalshi's confirmed DNPs (NBA) and nflverse snap counts (NFL). Read only by Ask."""
+    with _lock:
+        hit = _cache.get("status")
+        if hit and time.monotonic() - hit[0] < max_age:
+            return hit[1]
+    try:
+        doc = snapshots.load_json(STATUS_REL)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Could not read player status: %s", exc.__class__.__name__)
+        doc = None
+    with _lock:
+        _cache["status"] = (time.monotonic(), doc)
     return doc
 
 

@@ -70,6 +70,9 @@ NFLVERSE_GAMES_URL = _env("NFLVERSE_GAMES_URL", "https://github.com/nflverse/nfl
 NFLVERSE_PLAYER_WEEK_URL = _env("NFLVERSE_PLAYER_WEEK_URL",
                                 "https://github.com/nflverse/nflverse-data/releases/download/stats_player/stats_player_week_2026.csv")
 
+NFLVERSE_SNAPS_URL = _env("NFLVERSE_SNAPS_URL",
+                          "https://github.com/nflverse/nflverse-data/releases/download/snap_counts/snap_counts_2026.csv")
+
 # --- The Odds API (sportsbooks) ----------------------------------------------------------------
 ODDS_API_KEY = _env("ODDS_API_KEY")
 ODDS_API_BASE = _env("ODDS_API_BASE", "https://api.the-odds-api.com/v4")

@@ -17,6 +17,8 @@ import gzip
 import json
 import logging
 import re
+import threading
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -106,7 +108,11 @@ def save(source: str, sport: str, label: str, at: datetime, raw, rows: list[dict
 # --- reading rows back ---------------------------------------------------------------------------------------
 
 _ROWS_NAME = re.compile(r"^(?P<sport>.+?)_(?P<hms>\d{6})_(?P<label>.+)\.jsonl\.gz$")
-_rows_cache: dict[str, list[dict]] = {}     # files never change once written, so caching is safe
+# Files never change once written, so caching is safe. Bounded: a new Kalshi snapshot lands every 5 minutes, and
+# an unbounded cache kept every one of them for the life of the instance. Least recently used files go first.
+ROWS_CACHE_MAX_ROWS = 120_000
+_rows_cache: "OrderedDict[str, list[dict]]" = OrderedDict()
+_rows_lock = threading.Lock()
 
 
 def list_rows(source: str, day: str, sport: str | None = None, label_prefix: str = "") -> list[dict]:
@@ -133,11 +139,18 @@ def list_rows(source: str, day: str, sport: str | None = None, label_prefix: str
 def read_rows(rel: str) -> list[dict]:
     b = bucket()
     where = f"gs://{b.name}/{PREFIX}/{rel}" if b is not None else str(local_root() / rel)
-    if where in _rows_cache:
-        return _rows_cache[where]
+    with _rows_lock:
+        if where in _rows_cache:
+            _rows_cache.move_to_end(where)
+            return _rows_cache[where]
     data = b.blob(f"{PREFIX}/{rel}").download_as_bytes() if b is not None else (local_root() / rel).read_bytes()
     rows = [json.loads(line) for line in gzip.decompress(data).decode("utf-8").splitlines() if line.strip()]
-    _rows_cache[where] = rows
+    with _rows_lock:
+        _rows_cache[where] = rows
+        total = sum(len(v) for v in _rows_cache.values())
+        while total > ROWS_CACHE_MAX_ROWS and len(_rows_cache) > 1:
+            _k, old = _rows_cache.popitem(last=False)
+            total -= len(old)
     return rows
 
 

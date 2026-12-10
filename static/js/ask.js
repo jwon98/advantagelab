@@ -29,8 +29,9 @@ const topicHtml = (x, counts) => `<button class="topic${x.mine ? " mine" : ""}" 
     <span class="topic-name">${esc(x.name)}</span>
     <span class="topic-d">${esc(x.d)}</span></button>`;
 const history = [];          // this visit's answers, newest first (kept while the app is open)
-let redraw = null;           // the page on screen now, if any (a run keeps going if you switch tabs)
+const redraws = new Set();   // every place Ask is drawn (the tab, the side pane): a run keeps going if you switch
 let busy = false;
+const redrawAll = () => { for (const fn of redraws) fn(); };
 
 const fmt = (v) => (v == null ? "—" : typeof v === "number"
   ? v.toLocaleString("en-US", { maximumFractionDigits: 2 }) : String(v));
@@ -131,15 +132,16 @@ function onEvent(run, e) {
   else if (e.type === "done") run.done = e;
 }
 
-export async function render(view, { isCurrent }) {
+export async function render(view, { isCurrent, pane = false }) {
   const info = await api.askInfo();
   if (!isCurrent()) return;
-  view.innerHTML = `<div class="page ask">
-    <h1>Ask</h1>
-    <p class="lede">Questions about the agents' record, the baselines, game results, or your own bets. Each answer comes from a database query you can read <button class="q" type="button" data-explain="ask" aria-label="How does Ask work?">?</button>.</p>
+  const id = pane ? "ask-input-pane" : "ask-input";
+  view.innerHTML = `<div class="page ask${pane ? " in-pane" : ""}">
+    ${pane ? "" : "<h1>Ask</h1>"}
+    <p class="lede">${pane ? "Ask about the agents' record, game results, who played, or your own bets, while you browse." : "Questions about the agents' record, the baselines, game results, who played, or your own bets."} Each answer comes from a database query you can read <button class="q" type="button" data-explain="ask" aria-label="How does Ask work?">?</button>.</p>
     <form class="ask-form" autocomplete="off">
-      <label class="sr" for="ask-input">Your question</label>
-      <input id="ask-input" name="q" type="text" maxlength="300" placeholder="Which agent has the best average closing line value?" required>
+      <label class="sr" for="${id}">Your question</label>
+      <input id="${id}" name="q" type="text" maxlength="300" placeholder="${pane ? "Ask a question" : "Which agent has the best average closing line value?"}" required>
       <button class="btn primary" type="submit">Ask</button>
     </form>
     <div class="chips ask-examples" aria-label="Example questions">${info.examples.map((q) => `<button class="chip" type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
@@ -152,10 +154,10 @@ export async function render(view, { isCurrent }) {
 
   const runs = view.querySelector(".ask-runs");
   const form = view.querySelector("form");
-  const input = view.querySelector("#ask-input");
+  const input = view.querySelector(`#${id}`);
   const button = form.querySelector("button[type=submit]");
   const drawAll = () => { runs.innerHTML = history.map(panelHtml).join(""); button.disabled = busy; };
-  redraw = drawAll;
+  redraws.add(drawAll);
   drawAll();
 
   const ask = async (question) => {
@@ -165,17 +167,17 @@ export async function render(view, { isCurrent }) {
     const run = { question, steps: [], refused: [], sql: "", title: "", result: null, answer: null, error: null, done: null, finished: false };
     history.unshift(run);
     if (history.length > 6) history.pop();
-    redraw?.();
+    redrawAll();
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    document.querySelector(".ask-run")?.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+    view.querySelector(".ask-run")?.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
     try {
-      await askStream(question, (e) => { onEvent(run, e); redraw?.(); });
+      await askStream(question, (e) => { onEvent(run, e); redrawAll(); });
     } catch (err) {
       run.error = err.message || "Something went wrong. Try again.";
     }
     run.finished = true;
     busy = false;
-    redraw?.();
+    redrawAll();
   };
 
   form.addEventListener("submit", (e) => { e.preventDefault(); ask(input.value); });
@@ -190,5 +192,5 @@ export async function render(view, { isCurrent }) {
     }
     else if (t.dataset.explain) explain(t.dataset.explain);
   });
-  return () => { if (redraw === drawAll) redraw = null; };
+  return () => { redraws.delete(drawAll); };
 }

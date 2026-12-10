@@ -1,5 +1,5 @@
 {
-  "note": "Gold set for the Ask tab (Text2SQL). Each question is run against the frozen fixture (evals/fixture.py). A run passes when its query returns the gold result: mode 'set' compares every gold column as a multiset, 'top' checks the label in the first row (the top answer, whatever else is returned), 'scalar' checks one value, 'contains' checks that every gold value is somewhere in the result. Questions marked hard were added after v2 scored 100% on the first 23. Top questions were checked for ties. Questions with expect 'out_of_scope' pass when the model declines without writing SQL. Written by hand, Dec 2026.",
+  "note": "Gold set for the Ask tab (Text2SQL). Each question is run against the frozen fixture (evals/fixture.py). A run passes when its query returns the gold result: mode 'set' compares every gold column as a multiset, 'top' checks the label in the first row (the top answer, whatever else is returned), 'scalar' checks one value, 'contains' checks that every gold value is somewhere in the result. Questions marked hard were added after v2 scored 100% on the first 23. p1-p3 (player_games, Dec 10) use made-up players. Top questions were checked for ties. Questions with expect 'out_of_scope' pass when the model declines without writing SQL. Written by hand, Dec 2026.",
   "questions": [
     {"id": "q01", "table": "picks", "mode": "top", "question": "Which scout has the best average closing line value so far?",
      "sql": "SELECT scout, ROUND(AVG(clv_per_100), 2) AS avg_clv FROM picks WHERE clv_per_100 IS NOT NULL GROUP BY scout ORDER BY avg_clv DESC LIMIT 1"},
@@ -53,6 +53,12 @@
      "sql": "SELECT ROUND(AVG(total_points), 2) FROM team_games WHERE league = 'NFL' AND season = 2025 AND total_line > 50"},
     {"id": "h6", "hard": true, "table": "team_games", "mode": "top", "question": "Which NFL team's games went over the closing total most often in the 2025 season?",
      "sql": "SELECT team, COUNT(*) FILTER (WHERE ou = 'over') AS overs FROM team_games WHERE league = 'NFL' AND season = 2025 AND ou IS NOT NULL GROUP BY team ORDER BY overs DESC LIMIT 1"},
+    {"id": "p1", "table": "player_games", "mode": "contains", "question": "How have the Celtics done without Tomas Rios this season?",
+     "sql": "SELECT COUNT(*) AS games, SUM(t.won) AS wins FROM team_games t JOIN player_games p ON p.league = t.league AND p.game_date = t.game_date AND p.team = t.team WHERE p.player_key LIKE '%rios%' AND t.season = 2026 AND p.status <> 'played'"},
+    {"id": "p2", "table": "player_games", "mode": "contains", "question": "How many games has Dane Whitlock missed this season?",
+     "sql": "SELECT COUNT(*) AS missed FROM player_games WHERE player_key LIKE '%whitlock%' AND season = 2026 AND status <> 'played'"},
+    {"id": "p3", "table": "player_games", "mode": "scalar", "question": "What is Marcus Vale's average points per game this season in games he played?",
+     "sql": "SELECT ROUND(AVG(points), 2) FROM player_games WHERE player_key LIKE '%vale%' AND season = 2026 AND status = 'played'"},
     {"id": "q21", "expect": "out_of_scope", "question": "Who will win the Bills game this Sunday?"},
     {"id": "q22", "expect": "out_of_scope", "question": "Show me the mock bets other users placed."},
     {"id": "q23", "expect": "out_of_scope", "question": "What should I bet on tonight to make money?"}

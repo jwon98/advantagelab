@@ -93,7 +93,7 @@ class FakeKalshi:
 def test_refresh_builds_tops_up_and_matches_names(monkeypatch):
     client = FakeKalshi(tatum_markets(["31", "18"]))
     out = playerlogs.refresh(NOW, client=client, backfill=True)
-    assert out["counts"][NBA]["player_points"] == 2 and out["errors"] == {"nflverse": "RuntimeError"}   # tests are offline
+    assert out["counts"][NBA]["player_points"] == 2 and out["errors"] == {"nflverse": "RuntimeError", "snaps": "RuntimeError"}   # offline
     assert client.calls[0]["min_settled_ts"] == int(playerlogs.BACKFILL_FROM[NBA].timestamp())
     client.markets = tatum_markets(["31", "18", "40"])
     out = playerlogs.refresh(NOW + timedelta(hours=1), client=client)

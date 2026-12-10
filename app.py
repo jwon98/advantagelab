@@ -305,7 +305,19 @@ def ask_data(user: str) -> dict:
         games += (stats.load_doc(sport) or {}).get("games", [])
     return {"entries": feed.ledger_entries(), "bench": feed.cached("baselines", scoreboard.load),
             "logic": feed.cached("logic", logicwatch.load), "games": games,
+            "players": feed.cached("player_games", lambda: _player_games(games)),
             "bets": mockbets.kept(mockbets.list_for(user)), "swipes": users.swipes(user)}
+
+
+def _player_games(games: list[dict]) -> list[dict]:
+    """Ask's player_games rows (participation.py). Never fatal: Ask works without them."""
+    from advantagelab import participation, playerlogs
+
+    try:
+        return participation.rows(playerlogs.load(), playerlogs.load_status(), stats.team_rows(games))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("player_games not built: %s", exc.__class__.__name__)
+        return []
 
 
 @app.get("/api/forecasts/{event_id}")

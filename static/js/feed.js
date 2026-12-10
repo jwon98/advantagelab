@@ -1028,7 +1028,7 @@ export async function render(view, { actions, isCurrent, isActive, reload }) {
 
   function onKey(e) {
     if (!isActive() || sheetOpen() || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.target.closest && e.target.closest("input, textarea, select, .mhit")) return;
+    if (e.target.closest && e.target.closest("input, textarea, select, .mhit, .ask-pane")) return;
     const i = currentIndex();
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (e.target.closest && e.target.closest(".back-body")) return;      // scrolling the back of a card

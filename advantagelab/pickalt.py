@@ -152,26 +152,48 @@ def pairs(alt_legs: list[dict], standard_legs: list[dict], limit: int = 8, team=
     each needs PrizePicks to pay. Without the real payouts they can only be ranked by their chance to hit both.
     `team(leg)`: the player's team. Given, two players from opposite teams of one game can pair too (`same_game`,
     where the chance both hit is an estimate). For a sport with a single game on the board."""
-    pool = [leg for leg in alt_legs if leg["fair_prob"] is not None]
+    # Best-first over the pairs, likeliest first, without listing them all: a slate of 10 games has about 2,400
+    # goblins and demons, so every pair would be millions of candidates (a full list ran the service out of memory
+    # on Dec 10). Each goblin or demon `a` walks its partners in falling chance; the heap always holds each one's
+    # next unseen partner, so pairs come out in the same order a full sort would give them.
+    import heapq
+
+    pool = sorted((leg for leg in alt_legs if leg["fair_prob"] is not None), key=lambda x: -x["fair_prob"])
     std = [leg for leg in standard_legs if leg.get("fair_prob") is not None]
-    cands = []
-    for i, a in enumerate(pool):
-        for b in pool[i + 1:] + std:
-            if a["player"] == b["player"]:
+    # a's partners: the goblins and demons after it (each pair of two counted once) and every standard line
+    merged = sorted([(leg["fair_prob"], 1, i, leg) for i, leg in enumerate(pool)]
+                    + [(leg["fair_prob"], 0, -1, leg) for leg in std], key=lambda t: -t[0])
+
+    def ok(a: dict, b: dict) -> bool:
+        if a["player"] == b["player"]:
+            return False
+        if a["event_id"] == b["event_id"]:
+            return not (team is None or team(a) is None or team(b) is None or team(a) == team(b))
+        return True
+
+    heap = []                       # (-chance both hit, a's index in pool, position in merged)
+
+    def push(i: int, start: int) -> None:
+        for pos in range(start, len(merged)):
+            _p, is_alt, j, b = merged[pos]
+            if is_alt and j <= i:
                 continue
-            same = a["event_id"] == b["event_id"]
-            if same and (team is None or team(a) is None or team(b) is None or team(a) == team(b)):
-                continue
-            hit = a["fair_prob"] * b["fair_prob"]
-            cands.append({"legs": [a, b], "hit_prob": hit, "break_even_payout": 1 / hit, "same_game": same})
-    cands.sort(key=lambda c: -c["hit_prob"])
+            heapq.heappush(heap, (-pool[i]["fair_prob"] * b["fair_prob"], i, pos))
+            return
+
+    for i in range(len(pool)):
+        push(i, 0)
     out, used = [], set()
-    for c in cands:
-        keys = {leg["bet_key"] for leg in c["legs"]}
-        if keys & used:
+    while heap and len(out) < limit:
+        neg, i, pos = heapq.heappop(heap)
+        a, b = pool[i], merged[pos][3]
+        if a["bet_key"] in used:
+            continue                # a is taken: none of its later pairs can be used
+        if b["bet_key"] in used or not ok(a, b):
+            push(i, pos + 1)
             continue
-        used |= keys
-        out.append(c)
-        if len(out) >= limit:
-            break
+        used |= {a["bet_key"], b["bet_key"]}
+        hit = -neg
+        out.append({"legs": [a, b], "hit_prob": hit, "break_even_payout": 1 / hit,
+                    "same_game": a["event_id"] == b["event_id"]})
     return out

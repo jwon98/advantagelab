@@ -99,3 +99,16 @@ point gives (CARD_VERSION 4, so every card was rewritten). Result on 4 live card
 point 14 words or fewer (mean 11.9), 0 points dropped by the number check, about the same tokens per card.
 The card also stopped listing each point's cited facts under it. They're one tap away under "The facts
 behind these".
+
+**8. Ask: who played (Dec 10).** "How have the Lakers done without Luka this season?" got "we don't track
+player participation". New table `player_games` (`advantagelab/participation.py`): NBA from Kalshi's settled
+player markets (a stat line = played, "Confirmed DNP" = sat, no market for a player after his first game for
+the team = 'not listed', likely out), NFL from nflverse snap counts. Three gold questions on made-up players
+(p1–p3). First run: 1 of 3 passed. The model declined p1 without a query ("we have no record of Tomas Rios"),
+because the notes told it to say so when a player isn't in the table, and it guessed instead of looking.
+Change: the notes say it can't know who is in the table without querying, so a named player always gets a
+query. p2's answers were right ("missed 2 games, played in 10") but its query broke the count down by status,
+and the gold check wanted one number in the first row, so p2 moved to the "contains" check (re-scored, no new
+model calls). Second run: pass@1, pass@3 and pass^3 all 1.00 on the 3 (`results/ask_players_2026-12-10.json`).
+On real data: Lakers 16–5 with Dončić, 2–0 in the 2 games Kalshi confirmed he sat. Not re-run: the other 29
+gold questions on the new prompt.

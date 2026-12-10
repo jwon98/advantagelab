@@ -10,6 +10,7 @@
 import { prefetch } from "./api.js";
 import { closeAllSheets } from "./sheet.js";
 import { FEED_VIEWS, lastFeedView, rememberFeedView } from "./feedswitch.js";
+import { initPane, openPane, WIDE } from "./askpane.js";
 
 const PAGES = {
   home: () => import("./home.js"),
@@ -93,6 +94,11 @@ async function route() {
     history.replaceState(null, "", "#/bets?tab=saved");
     name = "bets";
   }
+  if (name === "ask" && WIDE.matches) {      // wide screens: Ask opens beside the page instead of replacing it
+    openPane();
+    name = active || "home";
+    history.replaceState(null, "", `#/${name}`);
+  }
   const page = PAGES[name] ? name : "home";
   closeAllSheets();
   if (active === page) return;
@@ -170,4 +176,5 @@ document.addEventListener("click", (e) => {
 });
 
 window.addEventListener("hashchange", route);
+initPane();
 route();

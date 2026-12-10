@@ -20,17 +20,17 @@ before-and-after rounds.
 ## Ask eval: gold set, pass@1, pass@k, pass^k
 
 ```powershell
-uv run python -m evals.ask_eval --k 3 --label v2                  # all 29 questions, 3 runs each
+uv run python -m evals.ask_eval --k 3 --label v2                  # all 32 questions, 3 runs each
 uv run python -m evals.ask_eval --k 3 --label try --only q01 h3   # a few questions
 uv run python -m evals.ask_eval --rescore evals\results\ask_v1_2026-12-04.json   # re-score, no model calls
 ```
 
-- `ask_gold.json` has 29 questions: 20 standard, 6 harder (joins, date filters, your own table, empty
-  results) and 3 the agent must decline (a prediction, betting advice, someone else's bets). Each
+- `ask_gold.json` has 32 questions: 20 standard, 6 harder (joins, date filters, your own table, empty
+  results), 3 on who played (made-up players, p1–p3) and 3 the agent must decline (a prediction, betting advice, someone else's bets). Each
   answerable question has hand-written gold SQL and a scoring mode (`set`, `top`, `scalar`, `contains`).
 - `fixture.py` builds the database the questions run on: real NBA and NFL results
   (`data/team_games_2025_2026.json`) plus a seeded, made-up record of picks, baselines, mock bets and
-  swipes for a test user. It's synthetic and deterministic, so the gold answers never change.
+  swipes for a test user, and three made-up players in `player_games`. It's synthetic and deterministic, so the gold answers never change.
 - The real Ask pipeline runs (`advantagelab/ask.py`). Scoring is code, not a model: the agent's result
   must hold the gold values. Numbers match within 0.005, and a share may come back as a percent.
 - pass@1 is the share of runs that pass. pass@k is the share of questions with at least one passing run.

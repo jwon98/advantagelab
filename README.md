@@ -133,31 +133,38 @@ says so rather than claiming a result.
 
 ### 3. Ask a question about the record in plain English
 
-1. Open the **Ask** tab. Tap the example **Which agent has the best average closing line value so far?**
-   (or type it and press **Ask**).
+1. Open the **Ask** tab. On a phone it's a full page. On a computer screen 1,100 px or wider it opens as a pane on
+   the right, next to the tab you're on, so you can keep using the feed or the Scoreboard while you ask. Close it
+   with **»** or Esc, and open it again with the **Ask** tab or the **Ask** handle on the right edge. Tap the example
+   **Which agent has the best average closing line value so far?** (or type it and press **Ask**).
    - You should see, within about 5 to 30 seconds: the steps appear as they happen (loading the
      data, writing the query, the read-only check, rows returned, writing the answer). Then a short
      answer with "✓ Every number above was checked against the query result.", a table, and a bar
      chart when there are two or more agents to compare. Tap **How we got this** to see the exact SQL, the rows, the time and the tokens used.
    - If no picks have been graded yet, the answer says so plainly instead of making something up.
-2. Ask **How are my mock bets doing so far?** This reads only your own rows. Each question gets a fresh
+2. Ask **How have the Lakers done without Luka Dončić this season?**
+   - You should see: the Lakers' record and average margin with him and without him, and how the games without
+     him are known (Kalshi settled his markets "Confirmed DNP", or listed no market for him). On Dec 10 that was
+     16–5 with him and 2–0 in the 2 games Kalshi confirmed he sat. Who played comes from Kalshi's settled player
+     markets for NBA (players Kalshi lists props for) and nflverse snap counts for NFL.
+3. Ask **How are my mock bets doing so far?** This reads only your own rows. Each question gets a fresh
    database that holds only the signed-in person's bets and swipes.
-3. Ask **Who wins the Knicks game tonight?**
+4. Ask **Who wins the Knicks game tonight?**
    - You should see: a polite refusal and no SQL. The agent describes the past and doesn't predict games.
 
 ## Concepts used, and where they live
 
 | Group | Concept | Where to see it | File |
 |---|---|---|---|
-| Multi-agent | Parallel fan-out | The Price, Market, Logic and Forecaster agents run in parallel on each pull, and the Props agent on each prop pull. Each card shows which agent found it ("Outlier price", "Longshot bias", "Model", "Player prop"). The collector logs each agent's candidates, and the trace shows the four side by side. | [advantagelab/scouts/\_\_init\_\_.py](advantagelab/scouts/__init__.py), [advantagelab/forecaster.py](advantagelab/forecaster.py), [advantagelab/scouts/props.py](advantagelab/scouts/props.py) |
+| Multi-agent | Parallel fan-out | The Price, Market, Logic and Forecaster agents run in parallel on each pull, and the Props agent on each prop pull. Each card shows which agent found it ("Outlier price", "Longshot bias", "Forecaster", "Player prop"). The collector logs each agent's candidates, and the trace shows the four side by side. | [advantagelab/scouts/\_\_init\_\_.py](advantagelab/scouts/__init__.py), [advantagelab/forecaster.py](advantagelab/forecaster.py), [advantagelab/scouts/props.py](advantagelab/scouts/props.py) |
 | Multi-agent | Generator/critic | The Advocate writes pros, the Skeptic writes cons and critiques the pros, and the Editor writes the card. Shown on the back of a card (tap it to flip). | [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py) |
 | Text2SQL | Named entity matching | Kalshi spells players its own way ("Michael Porter Jr.") and the sportsbooks theirs. Code matches the two by normalized name (accents, punctuation and suffixes removed), then by a unique last name with the same first initial, and never guesses. Unmatched names are counted in each collector run ("players matched to Kalshi"). Teams are matched the same way from Kalshi's ticker codes. On the first real pull, 53 of 54 Kalshi players matched. The one miss had no sportsbook line. | [advantagelab/props.py](advantagelab/props.py), [advantagelab/kalshi_venue.py](advantagelab/kalshi_venue.py) |
 | Tools and harnesses | Human-in-the-loop approval | Nothing is bet without the user: swipe to save or pass (with undo), and a mock bet needs a confirm step. If the price changed since the user saw it, they must confirm the new price. | [static/js/feed.js](static/js/feed.js), [static/js/mockbet.js](static/js/mockbet.js), [advantagelab/mockbets.py](advantagelab/mockbets.py) |
 | Tools and harnesses | Guardrails | The Risk Manager's rules (rejections are logged with reasons). The Pick'em agent's own rules: each pick 55–75%, 3+ books, a fresh line, gradeable, different games, no player twice, and the entry worth +$4 per $100. No number on a card unless code verified it against the cited facts or a re-run query. For game totals, no pro that rests on a trend pointing the other way. Read-only SQL with no file or network access. Banned words ("lock", "guaranteed"). Paper bets only. | [advantagelab/risk.py](advantagelab/risk.py), [advantagelab/pickem.py](advantagelab/pickem.py), [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py), [advantagelab/stats.py](advantagelab/stats.py) |
 | Memory and context | Memory across sessions | Your books, filters, saves, swipes and mock bets are kept per signed-in account (Identity-Aware Proxy email → Firestore). | [advantagelab/users.py](advantagelab/users.py) |
-| Text2SQL | Text2SQL with permissions on data access, and charts | The Ask tab. A fresh in-memory database per question holds the shared tables plus only your own `my_mock_bets` and `my_swipes`. The SQL, the result and a chart are shown. | [advantagelab/ask.py](advantagelab/ask.py), [static/js/ask.js](static/js/ask.js) |
+| Text2SQL | Text2SQL with permissions on data access, and charts | The Ask tab (a side pane on wide screens). A fresh in-memory database per question holds the shared tables, including who played each game (`player_games`), plus only your own `my_mock_bets` and `my_swipes`. The SQL, the result and a chart are shown. | [advantagelab/ask.py](advantagelab/ask.py), [advantagelab/participation.py](advantagelab/participation.py), [static/js/ask.js](static/js/ask.js), [static/js/askpane.js](static/js/askpane.js) |
 | Reasoning | Dynamic reasoning effort | Ask writes SQL at "low" reasoning, and a refused or failed query is retried once at "medium" (shown in the steps). Card writers run at "low", the Trend agent and the judge at "medium". The Forecaster runs its news search at "low" and its forecast at "high", the one step where reasoning is the product. Each span in the trace records its level. | [advantagelab/ask.py](advantagelab/ask.py), [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py), [advantagelab/forecaster.py](advantagelab/forecaster.py) |
-| Evaluation | Offline eval suite with a gold dataset, pass@k and pass^k | 29 gold questions with hand-written SQL, each run 3 times: pass@1, pass@3, pass^3. Exact gold tests for all the betting math. | [evals/ask_eval.py](evals/ask_eval.py), [evals/ask_gold.json](evals/ask_gold.json), [tests/test_oddsmath.py](tests/test_oddsmath.py) |
+| Evaluation | Offline eval suite with a gold dataset, pass@k and pass^k | 32 gold questions with hand-written SQL, each run 3 times: pass@1, pass@3, pass^3. Exact gold tests for all the betting math. | [evals/ask_eval.py](evals/ask_eval.py), [evals/ask_gold.json](evals/ask_gold.json), [tests/test_oddsmath.py](tests/test_oddsmath.py) |
 | Evaluation | Model-as-a-judge with a rubric and golden examples | Does each trend sentence say what its SQL computed? The judge is calibrated on 12 labeled examples first. | [evals/judge_trends.py](evals/judge_trends.py) |
 | Evaluation | Online evals and a hill-climbing write-up | Every pick is graded live against baselines on the Scoreboard, and every forecast against the market. Seven before-and-after rounds are written up in evals/hillclimb.md. | [advantagelab/referee.py](advantagelab/referee.py), [advantagelab/scoreboard.py](advantagelab/scoreboard.py), [evals/hillclimb.md](evals/hillclimb.md) |
 | Observability | Tracing with OpenTelemetry, exported to Cloud Trace | Each collector run is one trace: the edge-finding agents fan out side by side, then the Risk Manager, the referee, and each card's Trend agent, Advocate, Skeptic and Editor, with tokens and reasoning level on each model call. Each Ask question is one trace too, and the Ask tab shows its trace id under "How we got this". Open Trace Explorer in the Google Cloud console to see them. | [advantagelab/tracing.py](advantagelab/tracing.py) |
@@ -173,7 +180,7 @@ don't. How to run each eval and what it measures: [evals/README.md](evals/README
 
 | Eval | Result |
 |---|---|
-| Ask, 29 gold questions × 3 runs | pass@1 1.00, pass^3 1.00. 0 of 78 written answers dropped by the number check. |
+| Ask, 32 gold questions × 3 runs (Dec 10) | pass@1 0.98, pass@3 1.00, pass^3 0.94. Of the 2 failed runs, one was a Gemini timeout and one a right answer in a shape the scorer doesn't accept. 0 of 86 written answers dropped by the number check. |
 | Card faithfulness, 23 live cards | 1 point dropped before it was shown. 0 problems when everything shown was re-checked. |
 | Trend judge | Calibration 12 of 12. Current prompt: 10 of 11 trends faithful (was 11 of 14 before the fix). |
 | Ladder calibration | Waiting for settled games. To be re-run on Dec 8. |
@@ -305,6 +312,7 @@ advantagelab/pickalt.py     PrizePicks goblins and demons: fair chances from the
 advantagelab/users.py       per-user settings (books, sports, bet types, minimum edge), swipes, saved cards,
                             bringing back passed cards (Firestore)
 advantagelab/ask.py         Ask tab: per-user read-only database, SQL writer, answer writer, number and chart checks
+advantagelab/participation.py  who played each game (Ask's player_games): Kalshi DNPs, NFL snap counts
 static/                the web page: plain HTML, CSS and JavaScript modules, no build step
 static/js/home.js      the home page (pull down on the first card or tap the name to get there)
 static/js/feed.js      the swipe feed (scroll-snap reel, drag to save or pass, keys, undo, flip a card)
@@ -312,6 +320,7 @@ static/js/feedswitch.js the switch between the feed's sportsbook cards and its P
 static/js/pickem.js    the feed's PrizePicks view (section menu, pair cards, goblins and demons, line popups, a 2-6 pick lineup, mock entries)
 static/js/bets.js      My bets: Saved, Open and Settled lists, card details popup, remove one bet or clear a list
 static/js/ask.js       the Ask tab (streamed steps, answer, chart, "How we got this")
+static/js/askpane.js   Ask as a side pane on wide screens
 evals/                 evals that use real Gemini and real data, their gold sets and saved results
 scripts/               collector loop for a laptop, collector job update
 tests/                 offline tests (recorded API responses, no network)

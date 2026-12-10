@@ -69,8 +69,8 @@ Every pick is graded live after its game, next to baselines. As of Dec 10:
 Six days can't prove a profit. CLV is the early signal.
 
 Offline (details in `evals/README.md`):
-- 403 tests with a fake model, including hand-computed gold cases for the odds math.
-- Ask: 29 gold questions, 3 runs each on real Gemini. pass@1, pass@3 and pass^3 all 1.00.
+- 411 tests with a fake model, including hand-computed gold cases for the odds math.
+- Ask: 32 gold questions, 3 runs each on real Gemini: pass@1 0.98, pass@3 1.00, pass^3 0.94.
 - Cards: on 23 live cards, 1 point was dropped for an unsupported number. Nothing shown had one.
 - Trends: a judge model, calibrated on 12 labeled examples, rated 10 of 11 faithful.
 

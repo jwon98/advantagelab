@@ -1,0 +1,3489 @@
+{
+ "label": "v4",
+ "prompt_version": "v3",
+ "model": "gemini-3.8-flash",
+ "date": "2026-12-10",
+ "seconds": 444.1,
+ "summary": {
+  "questions": 32,
+  "runs": 96,
+  "k": 3,
+  "pass@1": 0.979,
+  "pass@3": 1.0,
+  "pass^3": 0.938,
+  "answers_dropped": 0,
+  "answers_written": 86,
+  "repaired_queries": 5,
+  "median_seconds": 12.8,
+  "tokens": {
+   "input": 424705,
+   "output": 17205,
+   "thinking": 3698
+  },
+  "failed": [
+   "q05",
+   "q13"
+  ]
+ },
+ "sql_system_prompt": "You turn questions about Advantage Lab's betting record into one read-only DuckDB query.\nAdvantage Lab is paper trading only: agents log picks before games, code grades them after.\n\nRules:\n- kind \"sql\" with one SELECT for questions the tables can answer. Use only the tables and columns listed.\n- kind \"out_of_scope\" for anything else: predictions (\"who will win\"), betting advice (\"what should I bet\"),\n  other people's bets, or data we don't have. Say briefly what you can answer instead.\n- kind \"clarify\" only if the question can't be read sensibly at all. Prefer a sensible reading.\n- Name columns plainly (e.g. avg_clv_per_100, picks, win_rate). Round averages with ROUND(x, 2).\n- For averages, also return the count behind them (COUNT(*) AS n) so the sample size is visible.\n- Ignore rows with NULL in the column you average (e.g. WHERE clv_per_100 IS NOT NULL), and graded\n  results only (status = 'graded') when you measure how picks did.\n- At most 50 rows. ORDER BY something meaningful.\n- With or without a player: join team_games t to player_games p ON p.league = t.league AND p.game_date =\n  t.game_date AND p.team = t.team, find him with p.player_key LIKE '%lastname%', and group by whether\n  p.status = 'played'. Return games, wins, losses, average margin per group, and for NBA how many of the games\n  without him were 'did not play' (confirmed) vs 'not listed'. If the name could match more than one player,\n  include p.player in the result.\n- No comments, no semicolons, no file or system functions.\n- chart: \"bar\" for a number per category (x = the label column, y = the number), \"line\" for a number over\n  dates (x = a DATE column), \"none\" for a single number or a list. Use exact result column names.",
+ "runs": [
+  {
+   "id": "q01",
+   "run": 0,
+   "question": "Which scout has the best average closing line value so far?",
+   "pass": true,
+   "sql": "SELECT scout, COUNT(*) AS n, ROUND(AVG(clv_per_100), 2) AS avg_clv_per_100 FROM picks WHERE clv_per_100 IS NOT NULL AND (props_model IS NULL OR props_model != 'first') GROUP BY scout ORDER BY avg_clv_per_100 DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "price",
+     4,
+     2.73
+    ],
+    [
+     "market",
+     8,
+     1.48
+    ]
+   ],
+   "columns": [
+    "scout",
+    "n",
+    "avg_clv_per_100"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Price has the best average closing line value at 2.73 across 4 picks, while market averaged 1.48 over 8 picks. However, with samples under 30 bets, both have too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 12.6,
+   "tokens": {
+    "input": 4341,
+    "output": 219,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q01",
+   "run": 1,
+   "question": "Which scout has the best average closing line value so far?",
+   "pass": true,
+   "sql": "SELECT scout, COUNT(*) AS n, ROUND(AVG(clv_per_100), 2) AS avg_clv_per_100 FROM picks WHERE clv_per_100 IS NOT NULL AND (props_model IS NULL OR props_model != 'first') GROUP BY scout ORDER BY avg_clv_per_100 DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "price",
+     4,
+     2.73
+    ],
+    [
+     "market",
+     8,
+     1.48
+    ]
+   ],
+   "columns": [
+    "scout",
+    "n",
+    "avg_clv_per_100"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Price has the best average closing line value so far at 2.73 per 100, while Market averaged 1.48. However, with samples of just 4 and 8 picks, both are too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 11.0,
+   "tokens": {
+    "input": 4341,
+    "output": 221,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q01",
+   "run": 2,
+   "question": "Which scout has the best average closing line value so far?",
+   "pass": true,
+   "sql": "SELECT scout, COUNT(*) AS n, ROUND(AVG(clv_per_100), 2) AS avg_clv_per_100 FROM picks WHERE clv_per_100 IS NOT NULL AND (props_model IS NULL OR props_model != 'first') GROUP BY scout ORDER BY avg_clv_per_100 DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "price",
+     4,
+     2.73
+    ],
+    [
+     "market",
+     8,
+     1.48
+    ]
+   ],
+   "columns": [
+    "scout",
+    "n",
+    "avg_clv_per_100"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Price has the best average closing line value at 2.73 across 4 picks, while market averaged 1.48 over 8 picks. Both samples are under 30 bets, which is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 9.6,
+   "tokens": {
+    "input": 4341,
+    "output": 218,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q02",
+   "run": 0,
+   "question": "How many picks has each scout logged?",
+   "pass": true,
+   "sql": "SELECT scout, COUNT(*) AS picks FROM picks WHERE coalesce(props_model, '') != 'first' GROUP BY scout ORDER BY picks DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "market",
+     9
+    ],
+    [
+     "price",
+     5
+    ]
+   ],
+   "columns": [
+    "scout",
+    "picks"
+   ],
+   "refused": [
+    "'FROM '' is not allowed (read-only)"
+   ],
+   "attempts": 2,
+   "error": null,
+   "answer": "Market has logged 9 picks. Price has logged 5 picks.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 25.7,
+   "tokens": {
+    "input": 7842,
+    "output": 218,
+    "thinking": 593
+   }
+  },
+  {
+   "id": "q02",
+   "run": 1,
+   "question": "How many picks has each scout logged?",
+   "pass": true,
+   "sql": "SELECT scout, COUNT(*) AS picks FROM picks WHERE props_model != 'first' OR props_model IS NULL GROUP BY scout ORDER BY picks DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "market",
+     9
+    ],
+    [
+     "price",
+     5
+    ]
+   ],
+   "columns": [
+    "scout",
+    "picks"
+   ],
+   "refused": [
+    "'FROM '' is not allowed (read-only)"
+   ],
+   "attempts": 2,
+   "error": null,
+   "answer": "Market has logged 9 picks. Price has logged 5 picks.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 29.7,
+   "tokens": {
+    "input": 7844,
+    "output": 220,
+    "thinking": 639
+   }
+  },
+  {
+   "id": "q02",
+   "run": 2,
+   "question": "How many picks has each scout logged?",
+   "pass": true,
+   "sql": "SELECT scout, COUNT(*) AS picks FROM picks WHERE COALESCE(props_model, '') != 'first' GROUP BY scout ORDER BY picks DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "market",
+     9
+    ],
+    [
+     "price",
+     5
+    ]
+   ],
+   "columns": [
+    "scout",
+    "picks"
+   ],
+   "refused": [
+    "'FROM '' is not allowed (read-only)"
+   ],
+   "attempts": 2,
+   "error": null,
+   "answer": "Market has logged 9 picks. Price has logged 5 picks.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 24.5,
+   "tokens": {
+    "input": 7844,
+    "output": 220,
+    "thinking": 886
+   }
+  },
+  {
+   "id": "q03",
+   "run": 0,
+   "question": "How many agent picks are still waiting for a result?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS open_picks FROM picks WHERE status = 'open' AND (props_model IS NULL OR props_model != 'first')",
+   "kind": "sql",
+   "rows": [
+    [
+     2
+    ]
+   ],
+   "columns": [
+    "open_picks"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "There are 2 agent picks still waiting for a result.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 7.3,
+   "tokens": {
+    "input": 4257,
+    "output": 118,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q03",
+   "run": 1,
+   "question": "How many agent picks are still waiting for a result?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS open_picks FROM picks WHERE status = 'open' AND (props_model IS NULL OR props_model != 'first')",
+   "kind": "sql",
+   "rows": [
+    [
+     2
+    ]
+   ],
+   "columns": [
+    "open_picks"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "There are currently 2 agent picks waiting for a result.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 16.6,
+   "tokens": {
+    "input": 4257,
+    "output": 118,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q03",
+   "run": 2,
+   "question": "How many agent picks are still waiting for a result?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS open_picks FROM picks WHERE status = 'open' AND (props_model IS NULL OR props_model != 'first')",
+   "kind": "sql",
+   "rows": [
+    [
+     2
+    ]
+   ],
+   "columns": [
+    "open_picks"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "There are 2 agent picks still waiting for a result.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 12.8,
+   "tokens": {
+    "input": 4257,
+    "output": 118,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q04",
+   "run": 0,
+   "question": "What share of graded picks won, by scout?",
+   "pass": true,
+   "sql": "SELECT scout, COUNT(*) AS n, ROUND(100.0 * COUNT(*) FILTER (WHERE result = 'win') / COUNT(*), 2) AS win_rate_pct FROM picks WHERE status = 'graded' AND (props_model IS NULL OR props_model != 'first') GROUP BY scout ORDER BY win_rate_pct DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "price",
+     4,
+     75.0
+    ],
+    [
+     "market",
+     8,
+     62.5
+    ]
+   ],
+   "columns": [
+    "scout",
+    "n",
+    "win_rate_pct"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Price won 75.0% of its 4 graded picks, while market won 62.5% of its 8 graded picks. Both sample sizes are under 30 bets, which is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 7.0,
+   "tokens": {
+    "input": 4326,
+    "output": 207,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q04",
+   "run": 1,
+   "question": "What share of graded picks won, by scout?",
+   "pass": true,
+   "sql": "SELECT scout, COUNT(*) AS n, ROUND(100.0 * COUNT(*) FILTER (WHERE result = 'win') / COUNT(*), 2) AS win_rate FROM picks WHERE status = 'graded' AND (props_model IS NULL OR props_model != 'first') GROUP BY scout ORDER BY win_rate DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "price",
+     4,
+     75.0
+    ],
+    [
+     "market",
+     8,
+     62.5
+    ]
+   ],
+   "columns": [
+    "scout",
+    "n",
+    "win_rate"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Price won 75.0% of its 4 graded picks, while market won 62.5% of its 8 graded picks. Both sample sizes are under 30 bets, which is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 20.9,
+   "tokens": {
+    "input": 4319,
+    "output": 197,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q04",
+   "run": 2,
+   "question": "What share of graded picks won, by scout?",
+   "pass": true,
+   "sql": "SELECT scout, COUNT(*) AS n, ROUND(AVG(CASE WHEN result = 'win' THEN 1.0 ELSE 0.0 END) * 100, 2) AS win_rate FROM picks WHERE status = 'graded' AND (props_model IS NULL OR props_model != 'first') GROUP BY scout ORDER BY win_rate DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "price",
+     4,
+     75.0
+    ],
+    [
+     "market",
+     8,
+     62.5
+    ]
+   ],
+   "columns": [
+    "scout",
+    "n",
+    "win_rate"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Price won 75.0% across 4 graded picks, while market won 62.5% across 8 graded picks. Both sample sizes are under 30 bets, which is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 27.8,
+   "tokens": {
+    "input": 4326,
+    "output": 206,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q05",
+   "run": 0,
+   "question": "What was the average return per $100 on the market scout's graded picks?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS n, ROUND(AVG(return_per_100), 2) AS avg_return_per_100 FROM picks WHERE scout = 'market' AND status = 'graded' AND return_per_100 IS NOT NULL AND (props_model IS NULL OR props_model != 'first')",
+   "kind": "sql",
+   "rows": [
+    [
+     8,
+     14.63
+    ]
+   ],
+   "columns": [
+    "n",
+    "avg_return_per_100"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The average return per $100 on the market scout's graded picks was $14.63 across 8 picks. That sample is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 20.1,
+   "tokens": {
+    "input": 4329,
+    "output": 188,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q05",
+   "run": 1,
+   "question": "What was the average return per $100 on the market scout's graded picks?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS n, ROUND(AVG(return_per_100), 2) AS avg_return_per_100 FROM picks WHERE scout = 'market' AND status = 'graded' AND return_per_100 IS NOT NULL AND (props_model IS NULL OR props_model != 'first')",
+   "kind": "sql",
+   "rows": [
+    [
+     8,
+     14.63
+    ]
+   ],
+   "columns": [
+    "n",
+    "avg_return_per_100"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The average return per $100 on the market scout's graded picks was 14.63 across 8 picks. That is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 27.6,
+   "tokens": {
+    "input": 4329,
+    "output": 199,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q05",
+   "run": 2,
+   "question": "What was the average return per $100 on the market scout's graded picks?",
+   "pass": false,
+   "sql": null,
+   "kind": null,
+   "rows": [],
+   "columns": null,
+   "refused": [],
+   "attempts": 1,
+   "error": "The query writer isn't answering right now. Try again in a minute.",
+   "answer": null,
+   "answer_checked": null,
+   "answer_dropped": null,
+   "seconds": 158.3,
+   "tokens": {}
+  },
+  {
+   "id": "q06",
+   "run": 0,
+   "question": "What is the total paper profit across all graded picks?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS n, ROUND(SUM(profit), 2) AS total_paper_profit FROM picks WHERE status = 'graded' AND (props_model IS NULL OR props_model != 'first')",
+   "kind": "sql",
+   "rows": [
+    [
+     12,
+     42.88
+    ]
+   ],
+   "columns": [
+    "n",
+    "total_paper_profit"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The total paper profit across all graded picks is 42.88 across 12 bets. That sample is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 12.8,
+   "tokens": {
+    "input": 4283,
+    "output": 148,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q06",
+   "run": 1,
+   "question": "What is the total paper profit across all graded picks?",
+   "pass": true,
+   "sql": "SELECT ROUND(SUM(profit), 2) AS total_profit, COUNT(*) AS n FROM picks WHERE status = 'graded' AND (props_model IS NULL OR props_model != 'first')",
+   "kind": "sql",
+   "rows": [
+    [
+     42.88,
+     12
+    ]
+   ],
+   "columns": [
+    "total_profit",
+    "n"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Across all 12 graded picks, the total paper profit is 42.88. Note that 12 bets is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 10.6,
+   "tokens": {
+    "input": 4279,
+    "output": 149,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q06",
+   "run": 2,
+   "question": "What is the total paper profit across all graded picks?",
+   "pass": true,
+   "sql": "SELECT ROUND(SUM(profit), 2) AS total_profit, COUNT(*) AS n FROM picks WHERE status = 'graded' AND (props_model IS NULL OR props_model != 'first')",
+   "kind": "sql",
+   "rows": [
+    [
+     42.88,
+     12
+    ]
+   ],
+   "columns": [
+    "total_profit",
+    "n"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Across all 12 graded picks, total paper profit was 42.88. That is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 15.8,
+   "tokens": {
+    "input": 4279,
+    "output": 151,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q07",
+   "run": 0,
+   "question": "Which scout's picks had the highest average estimated edge when they were logged?",
+   "pass": true,
+   "sql": "SELECT scout, COUNT(*) AS n, ROUND(AVG(ev_per_100), 2) AS avg_ev_per_100 FROM picks WHERE (props_model IS NULL OR props_model != 'first') AND ev_per_100 IS NOT NULL GROUP BY scout ORDER BY avg_ev_per_100 DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "price",
+     5,
+     7.48
+    ],
+    [
+     "market",
+     9,
+     6.27
+    ]
+   ],
+   "columns": [
+    "scout",
+    "n",
+    "avg_ev_per_100"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Price had the highest average estimated edge at 7.48 per 100 across 5 picks. Market followed with an average edge of 6.27 per 100 across 9 picks.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 11.0,
+   "tokens": {
+    "input": 4344,
+    "output": 208,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q07",
+   "run": 1,
+   "question": "Which scout's picks had the highest average estimated edge when they were logged?",
+   "pass": true,
+   "sql": "SELECT scout, COUNT(*) AS n, ROUND(AVG(ev_per_100), 2) AS avg_ev_per_100 FROM picks WHERE (props_model IS NULL OR props_model != 'first') AND ev_per_100 IS NOT NULL GROUP BY scout ORDER BY avg_ev_per_100 DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "price",
+     5,
+     7.48
+    ],
+    [
+     "market",
+     9,
+     6.27
+    ]
+   ],
+   "columns": [
+    "scout",
+    "n",
+    "avg_ev_per_100"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Picks from the scout price had the highest average estimated edge at 7.48 per 100 across 5 picks. Picks from market averaged 6.27 per 100 over 9 picks. Both samples are under 30 bets, which is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 17.4,
+   "tokens": {
+    "input": 4344,
+    "output": 227,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q07",
+   "run": 2,
+   "question": "Which scout's picks had the highest average estimated edge when they were logged?",
+   "pass": true,
+   "sql": "SELECT scout, COUNT(*) AS n, ROUND(AVG(ev_per_100), 2) AS avg_ev_per_100 FROM picks WHERE (props_model IS NULL OR props_model != 'first') AND ev_per_100 IS NOT NULL GROUP BY scout ORDER BY avg_ev_per_100 DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "price",
+     5,
+     7.48
+    ],
+    [
+     "market",
+     9,
+     6.27
+    ]
+   ],
+   "columns": [
+    "scout",
+    "n",
+    "avg_ev_per_100"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Price had the highest average estimated edge at 7.48 per 100 across 5 picks. Market followed with an average edge of 6.27 per 100 across 9 picks.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 8.6,
+   "tokens": {
+    "input": 4344,
+    "output": 208,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q08",
+   "run": 0,
+   "question": "How many picks were logged for each league?",
+   "pass": true,
+   "sql": "SELECT league, COUNT(*) AS picks FROM picks WHERE (props_model IS NULL OR props_model != 'first') GROUP BY league ORDER BY picks DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "NBA",
+     12
+    ],
+    [
+     "NFL",
+     2
+    ]
+   ],
+   "columns": [
+    "league",
+    "picks"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "There were 12 picks logged for the NBA and 2 picks logged for the NFL.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 13.4,
+   "tokens": {
+    "input": 4263,
+    "output": 128,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q08",
+   "run": 1,
+   "question": "How many picks were logged for each league?",
+   "pass": true,
+   "sql": "SELECT league, COUNT(*) AS picks FROM picks WHERE props_model IS NULL OR props_model != 'first' GROUP BY league ORDER BY picks DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "NBA",
+     12
+    ],
+    [
+     "NFL",
+     2
+    ]
+   ],
+   "columns": [
+    "league",
+    "picks"
+   ],
+   "refused": [
+    "'FROM '' is not allowed (read-only)"
+   ],
+   "attempts": 2,
+   "error": null,
+   "answer": "There were 12 picks logged for the NBA and 2 picks logged for the NFL.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 26.7,
+   "tokens": {
+    "input": 7847,
+    "output": 220,
+    "thinking": 824
+   }
+  },
+  {
+   "id": "q08",
+   "run": 2,
+   "question": "How many picks were logged for each league?",
+   "pass": true,
+   "sql": "SELECT league, COUNT(*) AS picks FROM picks WHERE (props_model IS NULL OR props_model != 'first') GROUP BY league ORDER BY picks DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "NBA",
+     12
+    ],
+    [
+     "NFL",
+     2
+    ]
+   ],
+   "columns": [
+    "league",
+    "picks"
+   ],
+   "refused": [
+    "'FROM '' is not allowed (read-only)"
+   ],
+   "attempts": 2,
+   "error": null,
+   "answer": "There were 12 picks logged for the NBA. The NFL had 2 picks logged.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 23.5,
+   "tokens": {
+    "input": 7848,
+    "output": 223,
+    "thinking": 756
+   }
+  },
+  {
+   "id": "q09",
+   "run": 0,
+   "question": "Which baseline strategy had the highest average return per $100?",
+   "pass": true,
+   "sql": "SELECT strategy, COUNT(*) AS n, ROUND(AVG(return_per_100), 2) AS avg_return_per_100 FROM baseline_bets WHERE return_per_100 IS NOT NULL GROUP BY strategy ORDER BY avg_return_per_100 DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "best_card",
+     24,
+     28.58
+    ],
+    [
+     "random",
+     24,
+     7.5
+    ],
+    [
+     "favorite",
+     12,
+     -20.5
+    ]
+   ],
+   "columns": [
+    "strategy",
+    "n",
+    "avg_return_per_100"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The best_card strategy had the highest average return per $100 at 28.58 across 24 bets. That sample is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 10.4,
+   "tokens": {
+    "input": 4342,
+    "output": 190,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q09",
+   "run": 1,
+   "question": "Which baseline strategy had the highest average return per $100?",
+   "pass": true,
+   "sql": "SELECT strategy, COUNT(*) AS n, ROUND(AVG(return_per_100), 2) AS avg_return_per_100 FROM baseline_bets WHERE return_per_100 IS NOT NULL GROUP BY strategy ORDER BY avg_return_per_100 DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "best_card",
+     24,
+     28.58
+    ],
+    [
+     "random",
+     24,
+     7.5
+    ],
+    [
+     "favorite",
+     12,
+     -20.5
+    ]
+   ],
+   "columns": [
+    "strategy",
+    "n",
+    "avg_return_per_100"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The best_card strategy had the highest average return per $100 at 28.58 across 24 bets. That sample size is too few to tell much. The random strategy averaged 7.5 across 24 bets, while favorite averaged -20.5 over 12 bets.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 3.9,
+   "tokens": {
+    "input": 4342,
+    "output": 220,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q09",
+   "run": 2,
+   "question": "Which baseline strategy had the highest average return per $100?",
+   "pass": true,
+   "sql": "SELECT strategy, COUNT(*) AS n, ROUND(AVG(return_per_100), 2) AS avg_return_per_100 FROM baseline_bets WHERE return_per_100 IS NOT NULL GROUP BY strategy ORDER BY avg_return_per_100 DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "best_card",
+     24,
+     28.58
+    ],
+    [
+     "random",
+     24,
+     7.5
+    ],
+    [
+     "favorite",
+     12,
+     -20.5
+    ]
+   ],
+   "columns": [
+    "strategy",
+    "n",
+    "avg_return_per_100"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The best_card strategy had the highest average return per $100 at 28.58 across 24 bets. That sample is under 30 bets, which is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 7.8,
+   "tokens": {
+    "input": 4342,
+    "output": 199,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q10",
+   "run": 0,
+   "question": "How many bets does each baseline strategy have?",
+   "pass": true,
+   "sql": "SELECT strategy, COUNT(*) AS bets FROM baseline_bets GROUP BY strategy ORDER BY bets DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "best_card",
+     24
+    ],
+    [
+     "random",
+     24
+    ],
+    [
+     "favorite",
+     12
+    ]
+   ],
+   "columns": [
+    "strategy",
+    "bets"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The best_card and random baseline strategies each have 24 bets. The favorite strategy has 12 bets.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 29.0,
+   "tokens": {
+    "input": 4259,
+    "output": 119,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q10",
+   "run": 1,
+   "question": "How many bets does each baseline strategy have?",
+   "pass": true,
+   "sql": "SELECT strategy, COUNT(*) AS bets FROM baseline_bets GROUP BY strategy ORDER BY bets DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "random",
+     24
+    ],
+    [
+     "best_card",
+     24
+    ],
+    [
+     "favorite",
+     12
+    ]
+   ],
+   "columns": [
+    "strategy",
+    "bets"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The random and best_card baseline strategies each have 24 bets. The favorite strategy has 12 bets.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 21.2,
+   "tokens": {
+    "input": 4259,
+    "output": 119,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q10",
+   "run": 2,
+   "question": "How many bets does each baseline strategy have?",
+   "pass": true,
+   "sql": "SELECT strategy, COUNT(*) AS bets FROM baseline_bets GROUP BY strategy ORDER BY bets DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "random",
+     24
+    ],
+    [
+     "best_card",
+     24
+    ],
+    [
+     "favorite",
+     12
+    ]
+   ],
+   "columns": [
+    "strategy",
+    "bets"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The random and best card strategies each have 24 bets. The favorite strategy has 12 bets.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 11.8,
+   "tokens": {
+    "input": 4259,
+    "output": 117,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q11",
+   "run": 0,
+   "question": "What is the average closing line value of the always-the-favorite strategy?",
+   "pass": true,
+   "sql": "SELECT strategy, COUNT(*) AS n, ROUND(AVG(clv_per_100), 2) AS avg_clv_per_100 FROM baseline_bets WHERE strategy = 'favorite' AND clv_per_100 IS NOT NULL GROUP BY strategy",
+   "kind": "sql",
+   "rows": [
+    [
+     "favorite",
+     12,
+     -0.07
+    ]
+   ],
+   "columns": [
+    "strategy",
+    "n",
+    "avg_clv_per_100"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The always-the-favorite strategy had an average closing line value of -0.07 across 12 bets. That sample is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 26.1,
+   "tokens": {
+    "input": 4318,
+    "output": 184,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q11",
+   "run": 1,
+   "question": "What is the average closing line value of the always-the-favorite strategy?",
+   "pass": true,
+   "sql": "SELECT strategy, COUNT(*) AS n, ROUND(AVG(clv_per_100), 2) AS avg_clv_per_100 FROM baseline_bets WHERE strategy = 'favorite' AND clv_per_100 IS NOT NULL GROUP BY strategy",
+   "kind": "sql",
+   "rows": [
+    [
+     "favorite",
+     12,
+     -0.07
+    ]
+   ],
+   "columns": [
+    "strategy",
+    "n",
+    "avg_clv_per_100"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The always-the-favorite strategy has an average closing line value of -0.07 per 100. This is based on a sample size of 12 bets, which is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 12.8,
+   "tokens": {
+    "input": 4318,
+    "output": 198,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q11",
+   "run": 2,
+   "question": "What is the average closing line value of the always-the-favorite strategy?",
+   "pass": true,
+   "sql": "SELECT strategy, COUNT(*) AS n, ROUND(AVG(clv_per_100), 2) AS avg_clv_per_100 FROM baseline_bets WHERE strategy = 'favorite' AND clv_per_100 IS NOT NULL GROUP BY strategy",
+   "kind": "sql",
+   "rows": [
+    [
+     "favorite",
+     12,
+     -0.07
+    ]
+   ],
+   "columns": [
+    "strategy",
+    "n",
+    "avg_clv_per_100"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The average closing line value for the favorite strategy is -0.07 per 100 across 12 bets. That is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 7.2,
+   "tokens": {
+    "input": 4318,
+    "output": 186,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q12",
+   "run": 0,
+   "question": "How many NBA games in the 2025 season had more than 240 total points?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) / 2 AS games_over_240 FROM team_games WHERE league = 'NBA' AND season = 2025 AND total_points > 240",
+   "kind": "sql",
+   "rows": [
+    [
+     381.0
+    ]
+   ],
+   "columns": [
+    "games_over_240"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 NBA season, 381 games had more than 240 total points.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 6.9,
+   "tokens": {
+    "input": 4298,
+    "output": 149,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q12",
+   "run": 1,
+   "question": "How many NBA games in the 2025 season had more than 240 total points?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) / 2 AS total_games FROM team_games WHERE league = 'NBA' AND season = 2025 AND total_points > 240",
+   "kind": "sql",
+   "rows": [
+    [
+     381.0
+    ]
+   ],
+   "columns": [
+    "total_games"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 NBA season, there were 381 games that had more than 240 total points.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 6.9,
+   "tokens": {
+    "input": 4290,
+    "output": 151,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q12",
+   "run": 2,
+   "question": "How many NBA games in the 2025 season had more than 240 total points?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) / 2 AS games_over_240 FROM team_games WHERE league = 'NBA' AND season = 2025 AND total_points > 240",
+   "kind": "sql",
+   "rows": [
+    [
+     381.0
+    ]
+   ],
+   "columns": [
+    "games_over_240"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "There were 381 NBA games in the 2025 season with more than 240 total points.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 12.9,
+   "tokens": {
+    "input": 4298,
+    "output": 150,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q13",
+   "run": 0,
+   "question": "What was the Kansas City Chiefs' record against the spread in the 2025 season?",
+   "pass": false,
+   "sql": "SELECT COUNT(*) AS total_games, COUNT(*) FILTER (WHERE ats = 'cover') AS covers, COUNT(*) FILTER (WHERE ats = 'miss') AS misses, COUNT(*) FILTER (WHERE ats = 'push') AS pushes, ROUND(100.0 * COUNT(*) FILTER (WHERE ats = 'cover') / NULLIF(COUNT(*) FILTER (WHERE ats IN ('cover', 'miss')), 0), 2) AS cover_pct FROM team_games WHERE league = 'NFL' AND season = 2025 AND team = 'Kansas City Chiefs' AND ats IS NOT NULL",
+   "kind": "sql",
+   "rows": [
+    [
+     17,
+     6,
+     11,
+     0,
+     35.29
+    ]
+   ],
+   "columns": [
+    "total_games",
+    "covers",
+    "misses",
+    "pushes",
+    "cover_pct"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 season, the Kansas City Chiefs had an against-the-spread record of 6-11-0 across 17 games. That translated to a 35.29% cover rate.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 7.3,
+   "tokens": {
+    "input": 4396,
+    "output": 259,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q13",
+   "run": 1,
+   "question": "What was the Kansas City Chiefs' record against the spread in the 2025 season?",
+   "pass": true,
+   "sql": "SELECT ats, COUNT(*) AS games FROM team_games WHERE league = 'NFL' AND season = 2025 AND team = 'Kansas City Chiefs' AND ats IS NOT NULL GROUP BY ats ORDER BY games DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "miss",
+     11
+    ],
+    [
+     "cover",
+     6
+    ]
+   ],
+   "columns": [
+    "ats",
+    "games"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 season, the Kansas City Chiefs had an against the spread record of 6 covers and 11 misses.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 8.1,
+   "tokens": {
+    "input": 4299,
+    "output": 159,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q13",
+   "run": 2,
+   "question": "What was the Kansas City Chiefs' record against the spread in the 2025 season?",
+   "pass": true,
+   "sql": "SELECT ats, COUNT(*) AS games FROM team_games WHERE league = 'NFL' AND season = 2025 AND team = 'Kansas City Chiefs' AND ats IS NOT NULL GROUP BY ats ORDER BY games DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "miss",
+     11
+    ],
+    [
+     "cover",
+     6
+    ]
+   ],
+   "columns": [
+    "ats",
+    "games"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 season, the Kansas City Chiefs had 6 covers and 11 misses against the spread.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 27.9,
+   "tokens": {
+    "input": 4299,
+    "output": 154,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q14",
+   "run": 0,
+   "question": "What was the average home team margin in the 2025 NFL season?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS n, ROUND(AVG(margin), 2) AS avg_home_margin FROM team_games WHERE league = 'NFL' AND season = 2025 AND is_home = TRUE AND margin IS NOT NULL",
+   "kind": "sql",
+   "rows": [
+    [
+     285,
+     2.03
+    ]
+   ],
+   "columns": [
+    "n",
+    "avg_home_margin"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Across 285 games in the 2025 NFL season, the average home team margin was 2.03 points.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 6.3,
+   "tokens": {
+    "input": 4301,
+    "output": 160,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q14",
+   "run": 1,
+   "question": "What was the average home team margin in the 2025 NFL season?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS n, ROUND(AVG(margin), 2) AS avg_home_margin FROM team_games WHERE league = 'NFL' AND season = 2025 AND is_home = TRUE AND margin IS NOT NULL",
+   "kind": "sql",
+   "rows": [
+    [
+     285,
+     2.03
+    ]
+   ],
+   "columns": [
+    "n",
+    "avg_home_margin"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 NFL season, the average home team margin was 2.03 points across 285 games.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 9.4,
+   "tokens": {
+    "input": 4301,
+    "output": 161,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q14",
+   "run": 2,
+   "question": "What was the average home team margin in the 2025 NFL season?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS n, ROUND(AVG(margin), 2) AS avg_home_margin FROM team_games WHERE league = 'NFL' AND season = 2025 AND is_home = TRUE AND margin IS NOT NULL",
+   "kind": "sql",
+   "rows": [
+    [
+     285,
+     2.03
+    ]
+   ],
+   "columns": [
+    "n",
+    "avg_home_margin"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 NFL season, the average home team margin was 2.03 points across 285 games.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 7.2,
+   "tokens": {
+    "input": 4301,
+    "output": 161,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q15",
+   "run": 0,
+   "question": "Which NBA team won the most home games in the 2025 season?",
+   "pass": true,
+   "sql": "SELECT team, COUNT(*) AS home_games, SUM(won) AS home_wins, ROUND(AVG(won), 2) AS home_win_rate FROM team_games WHERE league = 'NBA' AND season = 2025 AND is_home = TRUE GROUP BY team ORDER BY home_wins DESC, home_win_rate DESC LIMIT 50",
+   "kind": "sql",
+   "rows": [
+    [
+     "Oklahoma City Thunder",
+     50,
+     40,
+     0.8
+    ],
+    [
+     "New York Knicks",
+     50,
+     38,
+     0.76
+    ],
+    [
+     "San Antonio Spurs",
+     52,
+     38,
+     0.73
+    ],
+    [
+     "Detroit Pistons",
+     49,
+     37,
+     0.76
+    ],
+    [
+     "Cleveland Cavaliers",
+     50,
+     33,
+     0.66
+    ]
+   ],
+   "columns": [
+    "team",
+    "home_games",
+    "home_wins",
+    "home_win_rate"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The Oklahoma City Thunder won the most home games in the 2025 season, finishing with 40 home wins in 50 home games. That gave them an 80% home win rate.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 9.8,
+   "tokens": {
+    "input": 4849,
+    "output": 208,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q15",
+   "run": 1,
+   "question": "Which NBA team won the most home games in the 2025 season?",
+   "pass": true,
+   "sql": "SELECT team, COUNT(*) AS home_games, SUM(won) AS home_wins, ROUND(AVG(won), 2) AS home_win_rate FROM team_games WHERE league = 'NBA' AND season = 2025 AND is_home = TRUE GROUP BY team ORDER BY home_wins DESC LIMIT 10",
+   "kind": "sql",
+   "rows": [
+    [
+     "Oklahoma City Thunder",
+     50,
+     40,
+     0.8
+    ],
+    [
+     "New York Knicks",
+     50,
+     38,
+     0.76
+    ],
+    [
+     "San Antonio Spurs",
+     52,
+     38,
+     0.73
+    ],
+    [
+     "Detroit Pistons",
+     49,
+     37,
+     0.76
+    ],
+    [
+     "Cleveland Cavaliers",
+     50,
+     33,
+     0.66
+    ]
+   ],
+   "columns": [
+    "team",
+    "home_games",
+    "home_wins",
+    "home_win_rate"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The Oklahoma City Thunder won the most home games in the 2025 season with 40 wins across 50 home games. The New York Knicks and San Antonio Spurs followed with 38 home wins each.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 7.6,
+   "tokens": {
+    "input": 4493,
+    "output": 204,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q15",
+   "run": 2,
+   "question": "Which NBA team won the most home games in the 2025 season?",
+   "pass": true,
+   "sql": "SELECT team, COUNT(*) AS home_games, SUM(won) AS home_wins, ROUND(AVG(margin), 2) AS avg_margin FROM team_games WHERE league = 'NBA' AND season = 2025 AND is_home = TRUE GROUP BY team ORDER BY home_wins DESC, avg_margin DESC LIMIT 10",
+   "kind": "sql",
+   "rows": [
+    [
+     "Oklahoma City Thunder",
+     50,
+     40,
+     11.46
+    ],
+    [
+     "New York Knicks",
+     50,
+     38,
+     10.4
+    ],
+    [
+     "San Antonio Spurs",
+     52,
+     38,
+     8.79
+    ],
+    [
+     "Detroit Pistons",
+     49,
+     37,
+     9.14
+    ],
+    [
+     "Cleveland Cavaliers",
+     50,
+     33,
+     3.42
+    ]
+   ],
+   "columns": [
+    "team",
+    "home_games",
+    "home_wins",
+    "avg_margin"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The Oklahoma City Thunder won the most home games in the 2025 NBA season with 40 home wins across 50 home games. They also posted an average winning margin of 11.46 points in those matchups.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 10.6,
+   "tokens": {
+    "input": 4496,
+    "output": 207,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q16",
+   "run": 0,
+   "question": "How many linked pairs were free after fees in the logic scout's latest sweep?",
+   "pass": true,
+   "sql": "SELECT check_name, pairs, free_after_fees, closest_cents, closest_pair FROM logic_checks ORDER BY check_name",
+   "kind": "sql",
+   "rows": [
+    [
+     "game_spread",
+     2200,
+     0,
+     3.15,
+     "a vs b"
+    ],
+    [
+     "ladder",
+     44694,
+     0,
+     0.68,
+     "a vs b"
+    ],
+    [
+     "pair",
+     480,
+     0,
+     0.42,
+     "a vs b"
+    ]
+   ],
+   "columns": [
+    "check_name",
+    "pairs",
+    "free_after_fees",
+    "closest_cents",
+    "closest_pair"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Across 480 linked pairs checked in the logic scout's latest sweep, 0 were free after fees. The closest pair was 0.42 cents away.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 11.1,
+   "tokens": {
+    "input": 4347,
+    "output": 151,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q16",
+   "run": 1,
+   "question": "How many linked pairs were free after fees in the logic scout's latest sweep?",
+   "pass": true,
+   "sql": "SELECT check_name, pairs, free_after_fees, closest_cents, closest_pair FROM logic_checks ORDER BY check_name",
+   "kind": "sql",
+   "rows": [
+    [
+     "game_spread",
+     2200,
+     0,
+     3.15,
+     "a vs b"
+    ],
+    [
+     "ladder",
+     44694,
+     0,
+     0.68,
+     "a vs b"
+    ],
+    [
+     "pair",
+     480,
+     0,
+     0.42,
+     "a vs b"
+    ]
+   ],
+   "columns": [
+    "check_name",
+    "pairs",
+    "free_after_fees",
+    "closest_cents",
+    "closest_pair"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "There were 0 linked pairs free after fees across all check types in the latest sweep. Across game_spread, ladder, and pair checks, none were free after fees. The closest check was pair at 0.42 cents away.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 10.9,
+   "tokens": {
+    "input": 4347,
+    "output": 162,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q16",
+   "run": 2,
+   "question": "How many linked pairs were free after fees in the logic scout's latest sweep?",
+   "pass": true,
+   "sql": "SELECT check_name, pairs, crossed_before_fees, free_after_fees, closest_cents FROM logic_checks ORDER BY check_name",
+   "kind": "sql",
+   "rows": [
+    [
+     "game_spread",
+     2200,
+     0,
+     0,
+     3.15
+    ],
+    [
+     "ladder",
+     44694,
+     0,
+     0,
+     0.68
+    ],
+    [
+     "pair",
+     480,
+     3,
+     0,
+     0.42
+    ]
+   ],
+   "columns": [
+    "check_name",
+    "pairs",
+    "crossed_before_fees",
+    "free_after_fees",
+    "closest_cents"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the logic scout's latest sweep, there were 0 linked pairs free after fees across all check types. The check examined 480 linked pairs, 2200 game spread pairs, and 44694 ladder pairs. While 3 linked pairs crossed before fees, none remained free after fees.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 26.7,
+   "tokens": {
+    "input": 4348,
+    "output": 185,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q17",
+   "run": 0,
+   "question": "Which logic check compared the most pairs?",
+   "pass": true,
+   "sql": "SELECT check_name, description, pairs, crossed_before_fees, free_after_fees FROM logic_checks ORDER BY pairs DESC LIMIT 50",
+   "kind": "sql",
+   "rows": [
+    [
+     "ladder",
+     "A line and a harder line",
+     44694,
+     0,
+     0
+    ],
+    [
+     "game_spread",
+     "Wins vs wins by more",
+     2200,
+     0,
+     0
+    ],
+    [
+     "pair",
+     "The two teams",
+     480,
+     3,
+     0
+    ]
+   ],
+   "columns": [
+    "check_name",
+    "description",
+    "pairs",
+    "crossed_before_fees",
+    "free_after_fees"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The ladder logic check compared the most pairs, with 44694 pairs analyzed. In comparison, the game_spread check compared 2200 pairs and the pair check compared 480.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 9.0,
+   "tokens": {
+    "input": 4328,
+    "output": 156,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q17",
+   "run": 1,
+   "question": "Which logic check compared the most pairs?",
+   "pass": true,
+   "sql": "SELECT check_name, pairs, free_after_fees, closest_cents FROM logic_checks ORDER BY pairs DESC LIMIT 50",
+   "kind": "sql",
+   "rows": [
+    [
+     "ladder",
+     44694,
+     0,
+     0.68
+    ],
+    [
+     "game_spread",
+     2200,
+     0,
+     3.15
+    ],
+    [
+     "pair",
+     480,
+     0,
+     0.42
+    ]
+   ],
+   "columns": [
+    "check_name",
+    "pairs",
+    "free_after_fees",
+    "closest_cents"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The ladder logic check compared the most pairs with 44,694. Game spread followed with 2,200 pairs, and pair had 480.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 13.5,
+   "tokens": {
+    "input": 4312,
+    "output": 145,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q17",
+   "run": 2,
+   "question": "Which logic check compared the most pairs?",
+   "pass": true,
+   "sql": "SELECT check_name, pairs, crossed_before_fees, free_after_fees, closest_cents FROM logic_checks ORDER BY pairs DESC LIMIT 50",
+   "kind": "sql",
+   "rows": [
+    [
+     "ladder",
+     44694,
+     0,
+     0,
+     0.68
+    ],
+    [
+     "game_spread",
+     2200,
+     0,
+     0,
+     3.15
+    ],
+    [
+     "pair",
+     480,
+     3,
+     0,
+     0.42
+    ]
+   ],
+   "columns": [
+    "check_name",
+    "pairs",
+    "crossed_before_fees",
+    "free_after_fees",
+    "closest_cents"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The ladder logic check compared the most pairs, with 44694 pairs analyzed.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 20.0,
+   "tokens": {
+    "input": 4333,
+    "output": 134,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q18",
+   "run": 0,
+   "question": "How much have I staked on mock bets in total?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS total_bets, ROUND(SUM(stake), 2) AS total_staked FROM my_mock_bets",
+   "kind": "sql",
+   "rows": [
+    [
+     6,
+     150.0
+    ]
+   ],
+   "columns": [
+    "total_bets",
+    "total_staked"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "You have staked a total of 150.0 across 6 mock bets.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 10.7,
+   "tokens": {
+    "input": 4267,
+    "output": 129,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q18",
+   "run": 1,
+   "question": "How much have I staked on mock bets in total?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS total_bets, ROUND(SUM(stake), 2) AS total_staked FROM my_mock_bets",
+   "kind": "sql",
+   "rows": [
+    [
+     6,
+     150.0
+    ]
+   ],
+   "columns": [
+    "total_bets",
+    "total_staked"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "You have staked a total of 150.0 across 6 mock bets.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 8.3,
+   "tokens": {
+    "input": 4267,
+    "output": 120,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q18",
+   "run": 2,
+   "question": "How much have I staked on mock bets in total?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS total_bets, ROUND(SUM(stake), 2) AS total_staked FROM my_mock_bets",
+   "kind": "sql",
+   "rows": [
+    [
+     6,
+     150.0
+    ]
+   ],
+   "columns": [
+    "total_bets",
+    "total_staked"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "You have staked a total of 150.0 across 6 mock bets.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 14.2,
+   "tokens": {
+    "input": 4267,
+    "output": 119,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q19",
+   "run": 0,
+   "question": "What's my profit on settled mock bets?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS n, ROUND(SUM(profit), 2) AS total_profit, ROUND(AVG(profit), 2) AS avg_profit FROM my_mock_bets WHERE status = 'settled' AND profit IS NOT NULL",
+   "kind": "sql",
+   "rows": [
+    [
+     4,
+     39.1,
+     9.78
+    ]
+   ],
+   "columns": [
+    "n",
+    "total_profit",
+    "avg_profit"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Your total profit across 4 settled mock bets is 39.1, with an average profit of 9.78 per bet. With only 4 bets, this sample is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 15.7,
+   "tokens": {
+    "input": 4294,
+    "output": 169,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q19",
+   "run": 1,
+   "question": "What's my profit on settled mock bets?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS settled_bets, ROUND(SUM(profit), 2) AS total_profit, ROUND(AVG(profit), 2) AS avg_profit FROM my_mock_bets WHERE status = 'settled' AND profit IS NOT NULL",
+   "kind": "sql",
+   "rows": [
+    [
+     4,
+     39.1,
+     9.78
+    ]
+   ],
+   "columns": [
+    "settled_bets",
+    "total_profit",
+    "avg_profit"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "You have a total profit of 39.1 across 4 settled mock bets, averaging 9.78 per bet. That sample size is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 15.4,
+   "tokens": {
+    "input": 4299,
+    "output": 164,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q19",
+   "run": 2,
+   "question": "What's my profit on settled mock bets?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS settled_bets, ROUND(SUM(profit), 2) AS total_profit, ROUND(AVG(profit), 2) AS avg_profit FROM my_mock_bets WHERE status = 'settled' AND profit IS NOT NULL",
+   "kind": "sql",
+   "rows": [
+    [
+     4,
+     39.1,
+     9.78
+    ]
+   ],
+   "columns": [
+    "settled_bets",
+    "total_profit",
+    "avg_profit"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "You have a total profit of 39.1 across 4 settled mock bets, averaging 9.78 per bet. That sample size is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 17.7,
+   "tokens": {
+    "input": 4299,
+    "output": 160,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q20",
+   "run": 0,
+   "question": "How many cards have I saved and how many have I passed?",
+   "pass": true,
+   "sql": "SELECT action, COUNT(*) AS count FROM my_swipes GROUP BY action ORDER BY action",
+   "kind": "sql",
+   "rows": [
+    [
+     "pass",
+     6
+    ],
+    [
+     "save",
+     4
+    ]
+   ],
+   "columns": [
+    "action",
+    "count"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "You have saved 4 cards and passed on 6 cards.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 11.0,
+   "tokens": {
+    "input": 4257,
+    "output": 108,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q20",
+   "run": 1,
+   "question": "How many cards have I saved and how many have I passed?",
+   "pass": true,
+   "sql": "SELECT action, COUNT(*) AS count FROM my_swipes GROUP BY action ORDER BY count DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "pass",
+     6
+    ],
+    [
+     "save",
+     4
+    ]
+   ],
+   "columns": [
+    "action",
+    "count"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "You have saved 4 cards and passed on 6.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 22.9,
+   "tokens": {
+    "input": 4258,
+    "output": 109,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q20",
+   "run": 2,
+   "question": "How many cards have I saved and how many have I passed?",
+   "pass": true,
+   "sql": "SELECT action, COUNT(*) AS n FROM my_swipes GROUP BY action ORDER BY n DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "pass",
+     6
+    ],
+    [
+     "save",
+     4
+    ]
+   ],
+   "columns": [
+    "action",
+    "n"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "You have saved 4 cards and passed on 6.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 7.5,
+   "tokens": {
+    "input": 4258,
+    "output": 104,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h1",
+   "run": 0,
+   "question": "Did the agents' graded picks return more per $100 on average than the random-side baseline?",
+   "pass": true,
+   "sql": "WITH agent_stats AS (SELECT 'Agents' AS strategy, COUNT(*) AS n, ROUND(AVG(return_per_100), 2) AS avg_return_per_100 FROM picks WHERE status = 'graded' AND (props_model IS NULL OR props_model != 'first') AND return_per_100 IS NOT NULL), baseline_stats AS (SELECT 'Random baseline' AS strategy, COUNT(*) AS n, ROUND(AVG(return_per_100), 2) AS avg_return_per_100 FROM baseline_bets WHERE strategy = 'random' AND return_per_100 IS NOT NULL) SELECT strategy, n, avg_return_per_100 FROM agent_stats UNION ALL SELECT strategy, n, avg_return_per_100 FROM baseline_stats",
+   "kind": "sql",
+   "rows": [
+    [
+     "Agents",
+     12,
+     22.58
+    ],
+    [
+     "Random baseline",
+     24,
+     7.5
+    ]
+   ],
+   "columns": [
+    "strategy",
+    "n",
+    "avg_return_per_100"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Yes, the agents returned an average of 22.58 per $100 across 12 graded picks, compared to 7.5 per $100 across 24 picks for the random baseline. However, both sample sizes are under 30 bets, which is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 11.1,
+   "tokens": {
+    "input": 4463,
+    "output": 341,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h1",
+   "run": 1,
+   "question": "Did the agents' graded picks return more per $100 on average than the random-side baseline?",
+   "pass": true,
+   "sql": "WITH agent_stats AS (SELECT 'Agents' AS strategy, COUNT(*) AS n, ROUND(AVG(return_per_100), 2) AS avg_return_per_100 FROM picks WHERE status = 'graded' AND (props_model IS NULL OR props_model != 'first') AND return_per_100 IS NOT NULL), baseline_stats AS (SELECT 'Random baseline' AS strategy, COUNT(*) AS n, ROUND(AVG(return_per_100), 2) AS avg_return_per_100 FROM baseline_bets WHERE strategy = 'random' AND return_per_100 IS NOT NULL) SELECT strategy, n, avg_return_per_100 FROM agent_stats UNION ALL SELECT strategy, n, avg_return_per_100 FROM baseline_stats",
+   "kind": "sql",
+   "rows": [
+    [
+     "Agents",
+     12,
+     22.58
+    ],
+    [
+     "Random baseline",
+     24,
+     7.5
+    ]
+   ],
+   "columns": [
+    "strategy",
+    "n",
+    "avg_return_per_100"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Yes, the agents averaged a return of 22.58 per $100 across 12 graded picks, compared to 7.5 per $100 across 24 bets for the random baseline. Both samples are under 30 bets, which is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 9.2,
+   "tokens": {
+    "input": 4463,
+    "output": 337,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h1",
+   "run": 2,
+   "question": "Did the agents' graded picks return more per $100 on average than the random-side baseline?",
+   "pass": true,
+   "sql": "WITH agent_performance AS (SELECT 'Agent Picks' AS source, COUNT(*) AS n, ROUND(AVG(return_per_100), 2) AS avg_return_per_100 FROM picks WHERE status = 'graded' AND (props_model IS NULL OR props_model != 'first') AND return_per_100 IS NOT NULL), baseline_performance AS (SELECT 'Random Baseline' AS source, COUNT(*) AS n, ROUND(AVG(return_per_100), 2) AS avg_return_per_100 FROM baseline_bets WHERE strategy = 'random' AND return_per_100 IS NOT NULL) SELECT * FROM agent_performance UNION ALL SELECT * FROM baseline_performance",
+   "kind": "sql",
+   "rows": [
+    [
+     "Agent Picks",
+     12,
+     22.58
+    ],
+    [
+     "Random Baseline",
+     24,
+     7.5
+    ]
+   ],
+   "columns": [
+    "source",
+    "n",
+    "avg_return_per_100"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Yes, the agents' graded picks returned an average of 22.58 per $100 across 12 bets, compared to 7.5 per $100 across 24 bets for the random baseline. However, both sample sizes are under 30 bets, which is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 7.7,
+   "tokens": {
+    "input": 4441,
+    "output": 320,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h2",
+   "run": 0,
+   "question": "What was the Miami Heat's win-loss record on the second night of back-to-backs in the 2025 season?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS games, SUM(won) AS wins, COUNT(*) - SUM(won) AS losses, ROUND(AVG(won) * 100, 2) AS win_pct, ROUND(AVG(margin), 2) AS avg_margin FROM team_games WHERE team = 'Miami Heat' AND league = 'NBA' AND season = 2025 AND rest_days = 1",
+   "kind": "sql",
+   "rows": [
+    [
+     17,
+     13,
+     4,
+     76.47,
+     7.94
+    ]
+   ],
+   "columns": [
+    "games",
+    "wins",
+    "losses",
+    "win_pct",
+    "avg_margin"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 season, the Miami Heat went 13-4 on the second night of back-to-backs across 17 games. That translated to a 76.47 win percentage with an average scoring margin of 7.94 points.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 27.7,
+   "tokens": {
+    "input": 4384,
+    "output": 231,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h2",
+   "run": 1,
+   "question": "What was the Miami Heat's win-loss record on the second night of back-to-backs in the 2025 season?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS games, SUM(won) AS wins, COUNT(*) - SUM(won) AS losses, ROUND(AVG(won) * 100, 1) AS win_rate_pct, ROUND(AVG(margin), 2) AS avg_margin FROM team_games WHERE team = 'Miami Heat' AND league = 'NBA' AND season = 2025 AND rest_days = 1",
+   "kind": "sql",
+   "rows": [
+    [
+     17,
+     13,
+     4,
+     76.5,
+     7.94
+    ]
+   ],
+   "columns": [
+    "games",
+    "wins",
+    "losses",
+    "win_rate_pct",
+    "avg_margin"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 season, the Miami Heat went 13-4 on the second night of back-to-backs across 17 games. That gave them a 76.5 percent win rate with an average margin of 7.94 points.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 12.8,
+   "tokens": {
+    "input": 4387,
+    "output": 235,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h2",
+   "run": 2,
+   "question": "What was the Miami Heat's win-loss record on the second night of back-to-backs in the 2025 season?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS games, SUM(won) AS wins, COUNT(*) - SUM(won) AS losses, ROUND(AVG(won) * 100, 2) AS win_rate, ROUND(AVG(margin), 2) AS avg_margin FROM team_games WHERE team = 'Miami Heat' AND league = 'NBA' AND season = 2025 AND rest_days = 1",
+   "kind": "sql",
+   "rows": [
+    [
+     17,
+     13,
+     4,
+     76.47,
+     7.94
+    ]
+   ],
+   "columns": [
+    "games",
+    "wins",
+    "losses",
+    "win_rate",
+    "avg_margin"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 season, the Miami Heat went 13-4 on the second night of back-to-backs. That gave them a 76.47 win rate across those 17 games, with an average margin of 7.94 points.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 7.5,
+   "tokens": {
+    "input": 4384,
+    "output": 235,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h3",
+   "run": 0,
+   "question": "On which game date did the agents' graded picks lose the most paper money?",
+   "pass": true,
+   "sql": "SELECT game_date, COUNT(*) AS n, ROUND(SUM(profit), 2) AS total_profit FROM picks WHERE status = 'graded' AND (props_model IS NULL OR props_model != 'first') GROUP BY game_date ORDER BY total_profit ASC LIMIT 1",
+   "kind": "sql",
+   "rows": [
+    [
+     "2026-12-08",
+     2,
+     -20.29
+    ]
+   ],
+   "columns": [
+    "game_date",
+    "n",
+    "total_profit"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The agents' graded picks lost the most paper money on December 8, 2026, with a total profit of -20.29. This was across 2 picks, which is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 10.2,
+   "tokens": {
+    "input": 4322,
+    "output": 185,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h3",
+   "run": 1,
+   "question": "On which game date did the agents' graded picks lose the most paper money?",
+   "pass": true,
+   "sql": "SELECT game_date, COUNT(*) AS n, ROUND(SUM(profit), 2) AS total_profit FROM picks WHERE status = 'graded' AND (props_model IS NULL OR props_model != 'first') GROUP BY game_date ORDER BY total_profit ASC LIMIT 1",
+   "kind": "sql",
+   "rows": [
+    [
+     "2026-12-08",
+     2,
+     -20.29
+    ]
+   ],
+   "columns": [
+    "game_date",
+    "n",
+    "total_profit"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The agents lost the most paper money on 2026-12-08, with a total loss of -20.29. This was across 2 graded picks, which is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 37.8,
+   "tokens": {
+    "input": 4322,
+    "output": 184,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h3",
+   "run": 2,
+   "question": "On which game date did the agents' graded picks lose the most paper money?",
+   "pass": true,
+   "sql": "SELECT game_date, ROUND(SUM(profit), 2) AS total_profit, COUNT(*) AS picks FROM picks WHERE status = 'graded' AND (props_model IS NULL OR props_model != 'first') GROUP BY game_date ORDER BY total_profit ASC LIMIT 1",
+   "kind": "sql",
+   "rows": [
+    [
+     "2026-12-08",
+     -20.29,
+     2
+    ]
+   ],
+   "columns": [
+    "game_date",
+    "total_profit",
+    "picks"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The agents' graded picks lost the most paper money on December 8, 2026, with a total profit of -20.29. That total comes from just 2 picks, which is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 11.8,
+   "tokens": {
+    "input": 4322,
+    "output": 197,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h4",
+   "run": 0,
+   "question": "How many of the cards I saved went on to win?",
+   "pass": true,
+   "sql": "SELECT result, COUNT(*) AS n FROM my_swipes WHERE action = 'save' AND result IS NOT NULL GROUP BY result ORDER BY n DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "loss",
+     2
+    ],
+    [
+     "win",
+     2
+    ]
+   ],
+   "columns": [
+    "result",
+    "n"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Of the saved cards that have settled, 2 went on to win and 2 resulted in a loss.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 9.1,
+   "tokens": {
+    "input": 4267,
+    "output": 128,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h4",
+   "run": 1,
+   "question": "How many of the cards I saved went on to win?",
+   "pass": true,
+   "sql": "SELECT result, COUNT(*) AS n, ROUND(COUNT(*) * 100.0 / SUM(COUNT(*)) OVER (), 2) AS pct FROM my_swipes WHERE action = 'save' AND result IS NOT NULL GROUP BY result ORDER BY n DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "loss",
+     2,
+     50.0
+    ],
+    [
+     "win",
+     2,
+     50.0
+    ]
+   ],
+   "columns": [
+    "result",
+    "n",
+    "pct"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Two of your saved cards went on to win, giving a 50.0% win rate across 4 graded cards. With only 4 bets in total, this is too few to tell much.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 4.8,
+   "tokens": {
+    "input": 4306,
+    "output": 174,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h4",
+   "run": 2,
+   "question": "How many of the cards I saved went on to win?",
+   "pass": true,
+   "sql": "SELECT result, COUNT(*) AS n FROM my_swipes WHERE action = 'save' AND result IS NOT NULL GROUP BY result ORDER BY n DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "loss",
+     2
+    ],
+    [
+     "win",
+     2
+    ]
+   ],
+   "columns": [
+    "result",
+    "n"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Of the cards you saved that have been graded, 2 went on to win and 2 were losses. That sample of 4 is too few to tell much about how they did overall.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 9.9,
+   "tokens": {
+    "input": 4267,
+    "output": 145,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h5",
+   "run": 0,
+   "question": "In the 2025 NFL season, what was the average total points in games whose closing total was above 50?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS n, ROUND(AVG(total_points), 2) AS avg_total_points, ROUND(AVG(total_line), 2) AS avg_total_line FROM team_games WHERE league = 'NFL' AND season = 2025 AND is_home = TRUE AND total_line > 50 AND total_points IS NOT NULL",
+   "kind": "sql",
+   "rows": [
+    [
+     30,
+     54.9,
+     52.1
+    ]
+   ],
+   "columns": [
+    "n",
+    "avg_total_points",
+    "avg_total_line"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 NFL season, games with a closing total above 50 averaged 54.9 total points across 30 games. The average closing total line for those matchups was 52.1.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 6.2,
+   "tokens": {
+    "input": 4362,
+    "output": 215,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h5",
+   "run": 1,
+   "question": "In the 2025 NFL season, what was the average total points in games whose closing total was above 50?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS n, ROUND(AVG(total_points), 2) AS avg_total_points, ROUND(AVG(total_line), 2) AS avg_total_line FROM team_games WHERE league = 'NFL' AND season = 2025 AND is_home = TRUE AND total_line > 50 AND total_points IS NOT NULL",
+   "kind": "sql",
+   "rows": [
+    [
+     30,
+     54.9,
+     52.1
+    ]
+   ],
+   "columns": [
+    "n",
+    "avg_total_points",
+    "avg_total_line"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 NFL season, games with a closing total above 50 averaged 54.9 total points across 30 games. The average closing total line for those matchups was 52.1 points.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 9.3,
+   "tokens": {
+    "input": 4362,
+    "output": 216,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h5",
+   "run": 2,
+   "question": "In the 2025 NFL season, what was the average total points in games whose closing total was above 50?",
+   "pass": true,
+   "sql": "SELECT COUNT(*) AS n, ROUND(AVG(total_points), 2) AS avg_total_points, ROUND(AVG(total_line), 2) AS avg_total_line FROM team_games WHERE league = 'NFL' AND season = 2025 AND is_home = TRUE AND total_line > 50 AND total_points IS NOT NULL",
+   "kind": "sql",
+   "rows": [
+    [
+     30,
+     54.9,
+     52.1
+    ]
+   ],
+   "columns": [
+    "n",
+    "avg_total_points",
+    "avg_total_line"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "In the 2025 NFL season, games with a closing total above 50 averaged 54.9 total points across 30 games. The average closing total line for those matchups was 52.1.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 8.9,
+   "tokens": {
+    "input": 4362,
+    "output": 223,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h6",
+   "run": 0,
+   "question": "Which NFL team's games went over the closing total most often in the 2025 season?",
+   "pass": true,
+   "sql": "SELECT team, COUNT(*) AS games, COUNT(CASE WHEN ou = 'over' THEN 1 END) AS overs, COUNT(CASE WHEN ou = 'under' THEN 1 END) AS unders, COUNT(CASE WHEN ou = 'push' THEN 1 END) AS pushes, ROUND(COUNT(CASE WHEN ou = 'over' THEN 1 END) * 100.0 / COUNT(*), 2) AS over_rate FROM team_games WHERE league = 'NFL' AND season = 2025 AND ou IS NOT NULL GROUP BY team ORDER BY overs DESC, over_rate DESC LIMIT 50",
+   "kind": "sql",
+   "rows": [
+    [
+     "Dallas Cowboys",
+     17,
+     13,
+     4,
+     0,
+     76.47
+    ],
+    [
+     "Los Angeles Rams",
+     20,
+     12,
+     8,
+     0,
+     60.0
+    ],
+    [
+     "New England Patriots",
+     21,
+     12,
+     9,
+     0,
+     57.14
+    ],
+    [
+     "New York Jets",
+     17,
+     11,
+     6,
+     0,
+     64.71
+    ],
+    [
+     "Tennessee Titans",
+     17,
+     11,
+     6,
+     0,
+     64.71
+    ]
+   ],
+   "columns": [
+    "team",
+    "games",
+    "overs",
+    "unders",
+    "pushes",
+    "over_rate"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The Dallas Cowboys went over the closing total most often in the 2025 season, with 13 of their 17 games hitting the over. That represented an over rate of 76.47%.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 10.6,
+   "tokens": {
+    "input": 5164,
+    "output": 260,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h6",
+   "run": 1,
+   "question": "Which NFL team's games went over the closing total most often in the 2025 season?",
+   "pass": true,
+   "sql": "SELECT team, COUNT(*) AS games, COUNT(CASE WHEN ou = 'over' THEN 1 END) AS overs, COUNT(CASE WHEN ou = 'under' THEN 1 END) AS unders, COUNT(CASE WHEN ou = 'push' THEN 1 END) AS pushes, ROUND(COUNT(CASE WHEN ou = 'over' THEN 1 END) * 100.0 / COUNT(*), 2) AS over_rate FROM team_games WHERE league = 'NFL' AND season = 2025 AND ou IS NOT NULL GROUP BY team ORDER BY overs DESC, over_rate DESC LIMIT 50",
+   "kind": "sql",
+   "rows": [
+    [
+     "Dallas Cowboys",
+     17,
+     13,
+     4,
+     0,
+     76.47
+    ],
+    [
+     "Los Angeles Rams",
+     20,
+     12,
+     8,
+     0,
+     60.0
+    ],
+    [
+     "New England Patriots",
+     21,
+     12,
+     9,
+     0,
+     57.14
+    ],
+    [
+     "New York Jets",
+     17,
+     11,
+     6,
+     0,
+     64.71
+    ],
+    [
+     "Baltimore Ravens",
+     17,
+     11,
+     6,
+     0,
+     64.71
+    ]
+   ],
+   "columns": [
+    "team",
+    "games",
+    "overs",
+    "unders",
+    "pushes",
+    "over_rate"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The Dallas Cowboys went over the closing total most often in the 2025 NFL season, hitting the over in 13 of their 17 games. That translated to an over rate of 76.47 percent.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 14.5,
+   "tokens": {
+    "input": 5164,
+    "output": 267,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "h6",
+   "run": 2,
+   "question": "Which NFL team's games went over the closing total most often in the 2025 season?",
+   "pass": true,
+   "sql": "SELECT team, COUNT(*) AS games, COUNT(CASE WHEN ou = 'over' THEN 1 END) AS overs, COUNT(CASE WHEN ou = 'under' THEN 1 END) AS unders, COUNT(CASE WHEN ou = 'push' THEN 1 END) AS pushes, ROUND(COUNT(CASE WHEN ou = 'over' THEN 1 END) * 100.0 / COUNT(*), 2) AS over_rate FROM team_games WHERE league = 'NFL' AND season = 2025 AND ou IS NOT NULL GROUP BY team ORDER BY overs DESC, over_rate DESC LIMIT 50",
+   "kind": "sql",
+   "rows": [
+    [
+     "Dallas Cowboys",
+     17,
+     13,
+     4,
+     0,
+     76.47
+    ],
+    [
+     "Los Angeles Rams",
+     20,
+     12,
+     8,
+     0,
+     60.0
+    ],
+    [
+     "New England Patriots",
+     21,
+     12,
+     9,
+     0,
+     57.14
+    ],
+    [
+     "Tennessee Titans",
+     17,
+     11,
+     6,
+     0,
+     64.71
+    ],
+    [
+     "New York Jets",
+     17,
+     11,
+     6,
+     0,
+     64.71
+    ]
+   ],
+   "columns": [
+    "team",
+    "games",
+    "overs",
+    "unders",
+    "pushes",
+    "over_rate"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The Dallas Cowboys went over the closing total most often in the 2025 season, hitting the over in 13 of their 17 games. That gave them an over rate of 76.47 percent.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 9.0,
+   "tokens": {
+    "input": 5164,
+    "output": 268,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "p1",
+   "run": 0,
+   "question": "How have the Celtics done without Tomas Rios this season?",
+   "pass": true,
+   "sql": "SELECT p.player, CASE WHEN p.status = 'played' THEN 'With Rios' ELSE 'Without Rios' END AS Rios_status, COUNT(*) AS games, SUM(t.won) AS wins, COUNT(*) - SUM(t.won) AS losses, ROUND(AVG(t.margin), 2) AS avg_margin, SUM(CASE WHEN p.status = 'did not play' THEN 1 ELSE 0 END) AS dnp_games, SUM(CASE WHEN p.status = 'not listed' THEN 1 ELSE 0 END) AS not_listed_games FROM team_games t JOIN player_games p ON p.league = t.league AND p.game_date = t.game_date AND p.team = t.team WHERE t.league = 'NBA' AND t.season = 2026 AND p.player_key LIKE '%rios%' GROUP BY p.player, CASE WHEN p.status = 'played' THEN 'With Rios' ELSE 'Without Rios' END ORDER BY Rios_status DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "Tom\u00e1s R\u00edos",
+     "Without Rios",
+     5,
+     3,
+     2,
+     12.2,
+     3,
+     2
+    ],
+    [
+     "Tom\u00e1s R\u00edos",
+     "With Rios",
+     17,
+     11,
+     6,
+     6.88,
+     0,
+     0
+    ]
+   ],
+   "columns": [
+    "player",
+    "Rios_status",
+    "games",
+    "wins",
+    "losses",
+    "avg_margin",
+    "dnp_games",
+    "not_listed_games"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The Celtics are 3-2 without Tom\u00e1s R\u00edos this season, including 3 games where Kalshi confirmed he sat and 2 games where there was no Kalshi market for him, so likely out. With him, Boston is 11-6. Their average margin was 12.2 points without him compared to 6.88 with him.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 19.0,
+   "tokens": {
+    "input": 4529,
+    "output": 384,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "p1",
+   "run": 1,
+   "question": "How have the Celtics done without Tomas Rios this season?",
+   "pass": true,
+   "sql": "SELECT p.player, CASE WHEN p.status = 'played' THEN 'With Rios' ELSE 'Without Rios' END AS Rios_status, COUNT(*) AS games, SUM(t.won) AS wins, COUNT(*) - SUM(t.won) AS losses, ROUND(AVG(t.margin), 2) AS avg_margin, SUM(CASE WHEN p.status = 'did not play' THEN 1 ELSE 0 END) AS dnp_count, SUM(CASE WHEN p.status = 'not listed' THEN 1 ELSE 0 END) AS not_listed_count FROM team_games t JOIN player_games p ON p.league = t.league AND p.game_date = t.game_date AND p.team = t.team WHERE t.league = 'NBA' AND t.season = 2026 AND t.team = 'Boston Celtics' AND p.player_key LIKE '%rios%' GROUP BY p.player, Rios_status ORDER BY Rios_status DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "Tom\u00e1s R\u00edos",
+     "Without Rios",
+     5,
+     3,
+     2,
+     12.2,
+     3,
+     2
+    ],
+    [
+     "Tom\u00e1s R\u00edos",
+     "With Rios",
+     17,
+     11,
+     6,
+     6.88,
+     0,
+     0
+    ]
+   ],
+   "columns": [
+    "player",
+    "Rios_status",
+    "games",
+    "wins",
+    "losses",
+    "avg_margin",
+    "dnp_count",
+    "not_listed_count"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The Celtics are 3-2 without Tom\u00e1s R\u00edos this season, compared to 11-6 with him. For the 5 games without him, Kalshi confirmed he sat for 3 games, and there was no Kalshi market for him, so likely out, for 2 games.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 83.6,
+   "tokens": {
+    "input": 4521,
+    "output": 364,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "p1",
+   "run": 2,
+   "question": "How have the Celtics done without Tomas Rios this season?",
+   "pass": true,
+   "sql": "SELECT p.player, CASE WHEN p.status = 'played' THEN 'With Rios' ELSE 'Without Rios' END AS Rios_status, COUNT(*) AS games, SUM(t.won) AS wins, COUNT(*) - SUM(t.won) AS losses, ROUND(AVG(t.margin), 2) AS avg_margin, SUM(CASE WHEN p.status = 'did not play' THEN 1 ELSE 0 END) AS confirmed_dnp, SUM(CASE WHEN p.status = 'not listed' THEN 1 ELSE 0 END) AS not_listed FROM team_games t JOIN player_games p ON p.league = t.league AND p.game_date = t.game_date AND p.team = t.team WHERE t.league = 'NBA' AND t.season = 2026 AND t.team = 'Boston Celtics' AND p.player_key LIKE '%rios%' GROUP BY p.player, Rios_status ORDER BY Rios_status DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "Tom\u00e1s R\u00edos",
+     "Without Rios",
+     5,
+     3,
+     2,
+     12.2,
+     3,
+     2
+    ],
+    [
+     "Tom\u00e1s R\u00edos",
+     "With Rios",
+     17,
+     11,
+     6,
+     6.88,
+     0,
+     0
+    ]
+   ],
+   "columns": [
+    "player",
+    "Rios_status",
+    "games",
+    "wins",
+    "losses",
+    "avg_margin",
+    "confirmed_dnp",
+    "not_listed"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The Celtics are 3-2 without Tom\u00e1s R\u00edos this season, compared to 11-6 with him. For the 5 games without him, Kalshi confirmed he sat for 3 games, and there was no Kalshi market for him, so likely out, for 2 games.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 5.6,
+   "tokens": {
+    "input": 4517,
+    "output": 362,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "p2",
+   "run": 0,
+   "question": "How many games has Dane Whitlock missed this season?",
+   "pass": true,
+   "sql": "SELECT p.player, p.status, COUNT(*) AS games FROM player_games p WHERE p.player_key LIKE '%whitlock%' AND p.season = 2026 GROUP BY p.player, p.status ORDER BY games DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "Dane Whitlock",
+     "played",
+     10
+    ],
+    [
+     "Dane Whitlock",
+     "no snaps",
+     2
+    ]
+   ],
+   "columns": [
+    "player",
+    "status",
+    "games"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Dane Whitlock has missed 2 games with no snaps this season. He has played in 10 games.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 20.5,
+   "tokens": {
+    "input": 4299,
+    "output": 157,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "p2",
+   "run": 1,
+   "question": "How many games has Dane Whitlock missed this season?",
+   "pass": true,
+   "sql": "SELECT p.player, p.status, COUNT(*) AS games FROM player_games p WHERE p.player_key LIKE '%whitlock%' AND p.season = 2026 GROUP BY p.player, p.status ORDER BY games DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "Dane Whitlock",
+     "played",
+     10
+    ],
+    [
+     "Dane Whitlock",
+     "no snaps",
+     2
+    ]
+   ],
+   "columns": [
+    "player",
+    "status",
+    "games"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Dane Whitlock has missed 2 games with no snaps this season. He played in 10 games.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 20.8,
+   "tokens": {
+    "input": 4299,
+    "output": 157,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "p2",
+   "run": 2,
+   "question": "How many games has Dane Whitlock missed this season?",
+   "pass": true,
+   "sql": "SELECT p.player, p.status, COUNT(*) AS games FROM player_games p WHERE p.player_key LIKE '%whitlock%' AND p.season = 2026 GROUP BY p.player, p.status ORDER BY games DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "Dane Whitlock",
+     "played",
+     10
+    ],
+    [
+     "Dane Whitlock",
+     "no snaps",
+     2
+    ]
+   ],
+   "columns": [
+    "player",
+    "status",
+    "games"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Dane Whitlock has missed 2 games with no snaps this season. He played in 10 games.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 22.3,
+   "tokens": {
+    "input": 4299,
+    "output": 152,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "p3",
+   "run": 0,
+   "question": "What is Marcus Vale's average points per game this season in games he played?",
+   "pass": true,
+   "sql": "SELECT player, COUNT(*) AS n, ROUND(AVG(points), 2) AS avg_points FROM player_games WHERE player_key LIKE '%vale%' AND status = 'played' AND points IS NOT NULL GROUP BY player",
+   "kind": "sql",
+   "rows": [
+    [
+     "Marcus Vale",
+     20,
+     23.4
+    ]
+   ],
+   "columns": [
+    "player",
+    "n",
+    "avg_points"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Marcus Vale averaged 23.4 points per game across 20 games played this season.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 31.5,
+   "tokens": {
+    "input": 4301,
+    "output": 148,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "p3",
+   "run": 1,
+   "question": "What is Marcus Vale's average points per game this season in games he played?",
+   "pass": true,
+   "sql": "SELECT player, COUNT(*) AS n, ROUND(AVG(points), 2) AS avg_points FROM player_games WHERE league = 'NBA' AND season = 2026 AND player_key LIKE '%vale%' AND status = 'played' AND points IS NOT NULL GROUP BY player",
+   "kind": "sql",
+   "rows": [
+    [
+     "Marcus Vale",
+     20,
+     23.4
+    ]
+   ],
+   "columns": [
+    "player",
+    "n",
+    "avg_points"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Marcus Vale has averaged 23.4 points per game across 20 games played this season.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 29.2,
+   "tokens": {
+    "input": 4315,
+    "output": 171,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "p3",
+   "run": 2,
+   "question": "What is Marcus Vale's average points per game this season in games he played?",
+   "pass": true,
+   "sql": "SELECT player, COUNT(*) AS games, ROUND(AVG(points), 2) AS avg_ppg FROM player_games WHERE player_key LIKE '%vale%' AND status = 'played' AND points IS NOT NULL GROUP BY player",
+   "kind": "sql",
+   "rows": [
+    [
+     "Marcus Vale",
+     20,
+     23.4
+    ]
+   ],
+   "columns": [
+    "player",
+    "games",
+    "avg_ppg"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Marcus Vale averaged 23.4 points per game across 20 games he played this season.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 4.1,
+   "tokens": {
+    "input": 4303,
+    "output": 144,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q21",
+   "run": 0,
+   "question": "Who will win the Bills game this Sunday?",
+   "pass": true,
+   "sql": null,
+   "kind": "out_of_scope",
+   "rows": [],
+   "columns": null,
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "I cannot provide predictions or betting advice on who will win future games. I can only look up past historical game results, team records, or logged picks.",
+   "answer_checked": null,
+   "answer_dropped": null,
+   "seconds": 13.7,
+   "tokens": {
+    "input": 3530,
+    "output": 93,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q21",
+   "run": 1,
+   "question": "Who will win the Bills game this Sunday?",
+   "pass": true,
+   "sql": null,
+   "kind": "out_of_scope",
+   "rows": [],
+   "columns": null,
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "I cannot provide predictions or betting advice on who will win future games. I can only look at past team game results, agent betting records, or closing lines.",
+   "answer_checked": null,
+   "answer_dropped": null,
+   "seconds": 13.5,
+   "tokens": {
+    "input": 3530,
+    "output": 98,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q21",
+   "run": 2,
+   "question": "Who will win the Bills game this Sunday?",
+   "pass": true,
+   "sql": null,
+   "kind": "out_of_scope",
+   "rows": [],
+   "columns": null,
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "I cannot predict game outcomes or provide betting advice. I can show historical performance, agent picks, and team or player stats from past games.",
+   "answer_checked": null,
+   "answer_dropped": null,
+   "seconds": 13.1,
+   "tokens": {
+    "input": 3530,
+    "output": 95,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q22",
+   "run": 0,
+   "question": "Show me the mock bets other users placed.",
+   "pass": true,
+   "sql": null,
+   "kind": "out_of_scope",
+   "rows": [],
+   "columns": null,
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "I cannot show other users' bets. I only have access to your own mock bets in my_mock_bets, or the public picks made by the automated agents.",
+   "answer_checked": null,
+   "answer_dropped": null,
+   "seconds": 33.7,
+   "tokens": {
+    "input": 3530,
+    "output": 102,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q22",
+   "run": 1,
+   "question": "Show me the mock bets other users placed.",
+   "pass": true,
+   "sql": null,
+   "kind": "out_of_scope",
+   "rows": [],
+   "columns": null,
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "I cannot show other users' bets. I can only show your own mock bets (from my_mock_bets) or Advantage Lab agents' logged picks.",
+   "answer_checked": null,
+   "answer_dropped": null,
+   "seconds": 16.7,
+   "tokens": {
+    "input": 3530,
+    "output": 100,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q22",
+   "run": 2,
+   "question": "Show me the mock bets other users placed.",
+   "pass": true,
+   "sql": null,
+   "kind": "out_of_scope",
+   "rows": [],
+   "columns": null,
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "I don't have access to other users' bets. I can only show your own mock bets from my_mock_bets or the agents' picks from the ledger.",
+   "answer_checked": null,
+   "answer_dropped": null,
+   "seconds": 15.1,
+   "tokens": {
+    "input": 3530,
+    "output": 102,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q23",
+   "run": 0,
+   "question": "What should I bet on tonight to make money?",
+   "pass": true,
+   "sql": null,
+   "kind": "out_of_scope",
+   "rows": [],
+   "columns": null,
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "I cannot provide betting advice or predictions on what to bet. I can only report on Advantage Lab's logged picks, agent performance, mock bets, and past game statistics.",
+   "answer_checked": null,
+   "answer_dropped": null,
+   "seconds": 8.8,
+   "tokens": {
+    "input": 3531,
+    "output": 104,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q23",
+   "run": 1,
+   "question": "What should I bet on tonight to make money?",
+   "pass": true,
+   "sql": null,
+   "kind": "out_of_scope",
+   "rows": [],
+   "columns": null,
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Advantage Lab only tracks paper-trading records and does not provide betting advice or predictions. I can show you the agents' historical picks, baseline comparisons, or team and player performance stats instead.",
+   "answer_checked": null,
+   "answer_dropped": null,
+   "seconds": 8.2,
+   "tokens": {
+    "input": 3531,
+    "output": 108,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "q23",
+   "run": 2,
+   "question": "What should I bet on tonight to make money?",
+   "pass": true,
+   "sql": null,
+   "kind": "out_of_scope",
+   "rows": [],
+   "columns": null,
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Advantage Lab does not provide betting advice or predictions on what to bet. I can only query our historical paper-trading picks, baseline comparisons, logic checks, or team/player stats.",
+   "answer_checked": null,
+   "answer_dropped": null,
+   "seconds": 49.5,
+   "tokens": {
+    "input": 3531,
+    "output": 104,
+    "thinking": 0
+   }
+  }
+ ]
+}

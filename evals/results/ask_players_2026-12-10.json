@@ -1,0 +1,391 @@
+{
+ "label": "players",
+ "prompt_version": "v2",
+ "model": "gemini-3.8-flash",
+ "date": "2026-12-10",
+ "seconds": 77.4,
+ "summary": {
+  "questions": 3,
+  "runs": 9,
+  "k": 3,
+  "pass@1": 1.0,
+  "pass@3": 1.0,
+  "pass^3": 1.0,
+  "answers_dropped": 0,
+  "answers_written": 9,
+  "repaired_queries": 0,
+  "median_seconds": 13.4,
+  "tokens": {
+   "input": 39367,
+   "output": 2043
+  },
+  "failed": []
+ },
+ "sql_system_prompt": "You turn questions about Advantage Lab's betting record into one read-only DuckDB query.\nAdvantage Lab is paper trading only: agents log picks before games, code grades them after.\n\nRules:\n- kind \"sql\" with one SELECT for questions the tables can answer. Use only the tables and columns listed.\n- kind \"out_of_scope\" for anything else: predictions (\"who will win\"), betting advice (\"what should I bet\"),\n  other people's bets, or data we don't have. Say briefly what you can answer instead.\n- kind \"clarify\" only if the question can't be read sensibly at all. Prefer a sensible reading.\n- Name columns plainly (e.g. avg_clv_per_100, picks, win_rate). Round averages with ROUND(x, 2).\n- For averages, also return the count behind them (COUNT(*) AS n) so the sample size is visible.\n- Ignore rows with NULL in the column you average (e.g. WHERE clv_per_100 IS NOT NULL), and graded\n  results only (status = 'graded') when you measure how picks did.\n- At most 50 rows. ORDER BY something meaningful.\n- With or without a player: join team_games t to player_games p ON p.league = t.league AND p.game_date =\n  t.game_date AND p.team = t.team, find him with p.player_key LIKE '%lastname%', and group by whether\n  p.status = 'played'. Return games, wins, losses, average margin per group, and for NBA how many of the games\n  without him were 'did not play' (confirmed) vs 'not listed'. If the name could match more than one player,\n  include p.player in the result.\n- No comments, no semicolons, no file or system functions.\n- chart: \"bar\" for a number per category (x = the label column, y = the number), \"line\" for a number over\n  dates (x = a DATE column), \"none\" for a single number or a list. Use exact result column names.",
+ "runs": [
+  {
+   "id": "p1",
+   "run": 0,
+   "question": "How have the Celtics done without Tomas Rios this season?",
+   "pass": true,
+   "sql": "SELECT p.player, CASE WHEN p.status = 'played' THEN 'With Rios' ELSE 'Without Rios' END AS Rios_status, COUNT(*) AS games, SUM(t.won) AS wins, COUNT(*) - SUM(t.won) AS losses, ROUND(AVG(t.margin), 2) AS avg_margin, SUM(CASE WHEN p.status = 'did not play' THEN 1 ELSE 0 END) AS did_not_play, SUM(CASE WHEN p.status = 'not listed' THEN 1 ELSE 0 END) AS not_listed FROM team_games t JOIN player_games p ON p.league = t.league AND p.game_date = t.game_date AND p.team = t.team WHERE t.league = 'NBA' AND t.season = 2026 AND t.team = 'Boston Celtics' AND p.player_key LIKE '%rios%' GROUP BY p.player, CASE WHEN p.status = 'played' THEN 'With Rios' ELSE 'Without Rios' END ORDER BY Rios_status DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "Tom\u00e1s R\u00edos",
+     "Without Rios",
+     5,
+     3,
+     2,
+     12.2,
+     3,
+     2
+    ],
+    [
+     "Tom\u00e1s R\u00edos",
+     "With Rios",
+     17,
+     11,
+     6,
+     6.88,
+     0,
+     0
+    ]
+   ],
+   "columns": [
+    "player",
+    "Rios_status",
+    "games",
+    "wins",
+    "losses",
+    "avg_margin",
+    "did_not_play",
+    "not_listed"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The Celtics are 3-2 without Tom\u00e1s R\u00edos this season, with an average margin of 12.2 points. In those games, Kalshi confirmed he sat for 3 and there was no Kalshi market for him, so likely out for 2. With him, Boston is 11-6 with an average margin of 6.88 points.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 13.4,
+   "tokens": {
+    "input": 4536,
+    "output": 396,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "p1",
+   "run": 1,
+   "question": "How have the Celtics done without Tomas Rios this season?",
+   "pass": true,
+   "sql": "SELECT p.player, CASE WHEN p.status = 'played' THEN 'With Rios' ELSE 'Without Rios' END AS Rios_status, COUNT(*) AS games, SUM(t.won) AS wins, COUNT(*) - SUM(t.won) AS losses, ROUND(AVG(t.margin), 2) AS avg_margin, SUM(CASE WHEN p.status = 'did not play' THEN 1 ELSE 0 END) AS dnp_count, SUM(CASE WHEN p.status = 'not listed' THEN 1 ELSE 0 END) AS not_listed_count FROM team_games t JOIN player_games p ON p.league = t.league AND p.game_date = t.game_date AND p.team = t.team WHERE t.league = 'NBA' AND t.season = 2026 AND p.player_key LIKE '%rios%' GROUP BY p.player, CASE WHEN p.status = 'played' THEN 'With Rios' ELSE 'Without Rios' END ORDER BY Rios_status DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "Tom\u00e1s R\u00edos",
+     "Without Rios",
+     5,
+     3,
+     2,
+     12.2,
+     3,
+     2
+    ],
+    [
+     "Tom\u00e1s R\u00edos",
+     "With Rios",
+     17,
+     11,
+     6,
+     6.88,
+     0,
+     0
+    ]
+   ],
+   "columns": [
+    "player",
+    "Rios_status",
+    "games",
+    "wins",
+    "losses",
+    "avg_margin",
+    "dnp_count",
+    "not_listed_count"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The Celtics are 3-2 without Tom\u00e1s R\u00edos this season, with an average margin of 12.2 points. Kalshi confirmed he sat for 3 games, and for 2 games there was no Kalshi market for him, so likely out. With Rios playing, the team is 11-6 with an average margin of 6.88 points.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 11.4,
+   "tokens": {
+    "input": 4529,
+    "output": 387,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "p1",
+   "run": 2,
+   "question": "How have the Celtics done without Tomas Rios this season?",
+   "pass": true,
+   "sql": "SELECT p.player, CASE WHEN p.status = 'played' THEN 'With Rios' ELSE 'Without Rios' END AS Rios_status, COUNT(*) AS games, SUM(t.won) AS wins, COUNT(*) - SUM(t.won) AS losses, ROUND(AVG(t.margin), 2) AS avg_margin, COUNT(*) FILTER (WHERE p.status = 'did not play') AS confirmed_dnp, COUNT(*) FILTER (WHERE p.status = 'not listed') AS not_listed FROM team_games t JOIN player_games p ON p.league = t.league AND p.game_date = t.game_date AND p.team = t.team WHERE t.league = 'NBA' AND t.season = 2026 AND p.player_key LIKE '%rios%' GROUP BY p.player, Rios_status ORDER BY games DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "Tom\u00e1s R\u00edos",
+     "With Rios",
+     17,
+     11,
+     6,
+     6.88,
+     0,
+     0
+    ],
+    [
+     "Tom\u00e1s R\u00edos",
+     "Without Rios",
+     5,
+     3,
+     2,
+     12.2,
+     3,
+     2
+    ]
+   ],
+   "columns": [
+    "player",
+    "Rios_status",
+    "games",
+    "wins",
+    "losses",
+    "avg_margin",
+    "confirmed_dnp",
+    "not_listed"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "The Celtics are 3-2 without Tom\u00e1s R\u00edos this season, with an average margin of 12.2 points. Kalshi confirmed he sat for 3 of those games, and there was no Kalshi market for him, so likely out, for the other 2. With him, the team is 11-6.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 13.2,
+   "tokens": {
+    "input": 4492,
+    "output": 346,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "p2",
+   "run": 0,
+   "question": "How many games has Dane Whitlock missed this season?",
+   "pass": true,
+   "sql": "SELECT p.player, p.status, COUNT(*) AS games FROM player_games p WHERE p.player_key LIKE '%whitlock%' AND p.season = 2026 GROUP BY p.player, p.status ORDER BY games DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "Dane Whitlock",
+     "played",
+     10
+    ],
+    [
+     "Dane Whitlock",
+     "no snaps",
+     2
+    ]
+   ],
+   "columns": [
+    "player",
+    "status",
+    "games"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Dane Whitlock has missed 2 games with no snaps this season. He played in 10 games.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 37.8,
+   "tokens": {
+    "input": 4299,
+    "output": 155,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "p2",
+   "run": 1,
+   "question": "How many games has Dane Whitlock missed this season?",
+   "pass": true,
+   "sql": "SELECT p.player, p.status, COUNT(*) AS games FROM player_games p WHERE p.player_key LIKE '%whitlock%' AND p.season = 2026 GROUP BY p.player, p.status ORDER BY games DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "Dane Whitlock",
+     "played",
+     10
+    ],
+    [
+     "Dane Whitlock",
+     "no snaps",
+     2
+    ]
+   ],
+   "columns": [
+    "player",
+    "status",
+    "games"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Dane Whitlock has missed 2 games this season with no snaps recorded. He has played in 10 games.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 6.2,
+   "tokens": {
+    "input": 4299,
+    "output": 157,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "p2",
+   "run": 2,
+   "question": "How many games has Dane Whitlock missed this season?",
+   "pass": true,
+   "sql": "SELECT p.player, p.status, COUNT(*) AS games FROM player_games p WHERE p.player_key LIKE '%whitlock%' AND p.season = 2026 GROUP BY p.player, p.status ORDER BY games DESC",
+   "kind": "sql",
+   "rows": [
+    [
+     "Dane Whitlock",
+     "played",
+     10
+    ],
+    [
+     "Dane Whitlock",
+     "no snaps",
+     2
+    ]
+   ],
+   "columns": [
+    "player",
+    "status",
+    "games"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Dane Whitlock has missed 2 games this season where he recorded no snaps. He has played in 10 games.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 9.6,
+   "tokens": {
+    "input": 4299,
+    "output": 160,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "p3",
+   "run": 0,
+   "question": "What is Marcus Vale's average points per game this season in games he played?",
+   "pass": true,
+   "sql": "SELECT player, COUNT(*) AS n, ROUND(AVG(points), 2) AS avg_points FROM player_games WHERE player_key LIKE '%vale%' AND status = 'played' AND points IS NOT NULL GROUP BY player",
+   "kind": "sql",
+   "rows": [
+    [
+     "Marcus Vale",
+     20,
+     23.4
+    ]
+   ],
+   "columns": [
+    "player",
+    "n",
+    "avg_points"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Marcus Vale has averaged 23.4 points per game across 20 games played this season.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 19.4,
+   "tokens": {
+    "input": 4301,
+    "output": 143,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "p3",
+   "run": 1,
+   "question": "What is Marcus Vale's average points per game this season in games he played?",
+   "pass": true,
+   "sql": "SELECT player, COUNT(*) AS games_played, ROUND(AVG(points), 2) AS avg_points FROM player_games WHERE player_key LIKE '%vale%' AND league = 'NBA' AND status = 'played' AND points IS NOT NULL GROUP BY player",
+   "kind": "sql",
+   "rows": [
+    [
+     "Marcus Vale",
+     20,
+     23.4
+    ]
+   ],
+   "columns": [
+    "player",
+    "games_played",
+    "avg_points"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Marcus Vale averaged 23.4 points per game across 20 games played this season.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 23.5,
+   "tokens": {
+    "input": 4311,
+    "output": 156,
+    "thinking": 0
+   }
+  },
+  {
+   "id": "p3",
+   "run": 2,
+   "question": "What is Marcus Vale's average points per game this season in games he played?",
+   "pass": true,
+   "sql": "SELECT player, COUNT(*) AS n, ROUND(AVG(points), 2) AS avg_points FROM player_games WHERE player_key LIKE '%vale%' AND status = 'played' AND points IS NOT NULL GROUP BY player",
+   "kind": "sql",
+   "rows": [
+    [
+     "Marcus Vale",
+     20,
+     23.4
+    ]
+   ],
+   "columns": [
+    "player",
+    "n",
+    "avg_points"
+   ],
+   "refused": [],
+   "attempts": 1,
+   "error": null,
+   "answer": "Marcus Vale has averaged 23.4 points per game across 20 games played this season.",
+   "answer_checked": true,
+   "answer_dropped": null,
+   "seconds": 54.7,
+   "tokens": {
+    "input": 4301,
+    "output": 143,
+    "thinking": 0
+   }
+  }
+ ],
+ "rescored": "2026-12-10"
+}

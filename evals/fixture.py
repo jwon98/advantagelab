@@ -1,7 +1,8 @@
 """A frozen database for the Ask eval: the same rows every run, so scores compare across prompt versions.
 
 Game results (team_games) are a frozen copy of real public data (evals/data/team_games_2025_2026.json).
-The ledger picks, grades, baseline bets, logic sweep, mock bets and swipes are SYNTHETIC, made from a
+The ledger picks, grades, baseline bets, logic sweep, mock bets, swipes and the players in player_games are
+SYNTHETIC (the players are made up, with made-up names, on the frozen real game results), made from a
 fixed random seed with real team names. They are only for checking that questions become the right SQL.
 """
 
@@ -12,7 +13,7 @@ import random
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from advantagelab import oddsmath
+from advantagelab import oddsmath, participation, stats
 from advantagelab.candidates import bet_key, describe_bet
 from advantagelab.ledger import Ledger, MemoryBackend
 from advantagelab.timeutil import iso
@@ -39,6 +40,38 @@ def _games(rng):
 
 def _price(rng):
     return round(rng.uniform(1.55, 2.6), 2)
+
+
+# Made-up players for player_games (Ask's "how did X do without Y" questions). Fictional names, one with accents
+# so the eval checks the accent-free matching. Which games each one missed is fixed by game number.
+FAKE_PLAYERS = [
+    ("basketball_nba", "Boston Celtics", "Tomás Ríos", {3: "dnp", 7: "dnp", 8: "gone", 9: "gone", 15: "dnp"}),
+    ("basketball_nba", "Miami Heat", "Marcus Vale", {5: "dnp"}),
+    ("americanfootball_nfl", "Kansas City Chiefs", "Dane Whitlock", {4: "gone", 5: "gone"}),
+]
+
+
+def _players(real_games: list[dict], rng) -> list[dict]:
+    """player_games rows for FAKE_PLAYERS, built through the same code as the real table (participation.rows):
+    a played game has a stat line (NBA) or snaps (NFL), "dnp" is a confirmed DNP, "gone" has no row at all."""
+    team_rows = [r for r in stats.team_rows(real_games) if r["season"] == 2026]
+    logs = {"rows": {"basketball_nba": {"player_points": [], "player_rebounds": []}}}
+    status = {"dnp": {}, "snaps": []}
+    for sport, team, name, missed in FAKE_PLAYERS:
+        mine = sorted((r for r in team_rows if r["sport"] == sport and r["team"] == team), key=lambda r: r["game_date"])
+        for r in mine:
+            kind = missed.get(r["game_no"])
+            base = {"sport": sport, "player": name, "team": team, "opponent": r["opponent"], "home": r["is_home"],
+                    "date": r["game_date"], "game": f"{r['game_date']}-{team}"}
+            if kind == "dnp":
+                status["dnp"][f"{base['game']}|{name}"] = base
+            elif kind is None and sport == "basketball_nba":
+                logs["rows"][sport]["player_points"].append({**base, "value": float(rng.randint(12, 38))})
+                logs["rows"][sport]["player_rebounds"].append({**base, "value": float(rng.randint(2, 12))})
+            elif kind is None:
+                status["snaps"].append({**base, "position": "QB", "offense_snaps": rng.randint(55, 75),
+                                        "offense_pct": 1.0, "defense_snaps": 0, "st_snaps": 0})
+    return participation.rows(logs, status, team_rows)
 
 
 def build() -> dict:
@@ -118,4 +151,5 @@ def build() -> dict:
                      "pair": {"margin": 0.0042, "legs": ["a", "b"]}}}
     real_games = json.loads(GAMES_FILE.read_text(encoding="utf-8"))["games"]
     return {"entries": led.entries(), "bench": {"rows": rows, "results": results, "built_at": "fixture"},
-            "logic": logic, "games": real_games, "bets": bets, "swipes": swipes}
+            "logic": logic, "games": real_games, "bets": bets, "swipes": swipes,
+            "players": _players(real_games, random.Random(20261210))}

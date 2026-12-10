@@ -51,7 +51,7 @@
 .face, .item, .stat, .rc, .ledger-line, .cal-wrap, .ask-run, details.day, .empty, .line-btn, .line-row, .tray, .ab, .al, .pp-pay,
 .table-view table, .btn, .chip, .icon-btn, .seg, .notice, .ask-form input, .home-card, .settings-box, .pp-card, .sb-summary, details.sb-more { color: var(--ink); }
 /* the night: text that sits straight on the background */
-main, .topbar, .tabbar {
+main, .topbar, .tabbar, .ask-pane {
   --paper: rgba(255, 255, 255, .06);
   --card: #ffffff;
   --ink: #eef3fb;
@@ -941,3 +941,51 @@ details.day[open] > summary::after { transform: rotate(180deg); }
 .snap-books { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--ink-2); }
 .snap-books b { color: var(--ink); }
 @container (max-height: 135px) { .snap-note { -webkit-line-clamp: 2; } .snap .label, .snap-books { display: none; } }
+
+/* --- Ask side pane (wide screens): docked on the right, the page beside it narrows ------------------------------ */
+.ask-pane, .ask-handle { display: none; }
+@media (min-width: 1100px) {
+  :root { --pane-w: clamp(360px, 30vw, 440px); }
+  .ask-pane { display: flex; flex-direction: column; position: fixed; top: 0; right: 0; bottom: 0; width: var(--pane-w); z-index: 25;
+    background: rgba(9, 16, 34, .97); border-left: 1px solid rgba(255, 255, 255, .12); color: var(--ink);
+    box-shadow: -18px 0 40px -24px rgba(0, 0, 0, .6); transform: translateX(100%); visibility: hidden;
+    transition: transform .22s ease-out, visibility 0s linear .22s; }
+  body.ask-open .ask-pane { transform: none; visibility: visible; transition: transform .22s ease-out, visibility 0s; }
+  .ask-pane-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: var(--topbar);
+    padding: 0 10px 0 18px; border-bottom: 1px solid var(--rule-2); }
+  .ask-pane-head h2 { margin: 0; font: 750 19px/1 var(--head); letter-spacing: -0.02em; }
+  .ask-pane-head .icon-btn { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .18); color: #ffffff; }
+  .ask-pane-head .icon-btn:hover { background: rgba(255, 255, 255, .14); }
+  .ask-pane-head svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .ask-pane-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .ask-pane .page { max-width: none; padding: 14px 16px 28px; }
+  .ask-pane .page > .lede { font-size: 14.5px; margin-bottom: 10px; }
+  .ask-pane .ask-form { position: sticky; top: 0; z-index: 2; margin: 0 -16px 10px; padding: 10px 16px;
+    background: rgba(9, 16, 34, .97); border-bottom: 1px solid var(--rule-2); }
+  .ask-pane .ask-run { scroll-margin-top: 76px; }
+  .ask-pane .ask-answer { font-size: 16px; }
+  .ask-pane .topics { grid-template-columns: 1fr 1fr; }
+  /* the page beside it: the bars and the content stop at the pane's edge */
+  body { --pane-now: 0px; }
+  body.ask-open { --pane-now: var(--pane-w); }
+  main { margin-right: var(--pane-now); transition: margin-right .22s ease-out; }
+  .topbar, .tabbar { right: var(--pane-now); transition: right .22s ease-out; }
+  .toast, .tray, .pull-home { left: calc((100% - var(--pane-now)) / 2); }
+  /* the handle on the right edge, while the pane is closed */
+  .ask-handle { display: flex; flex-direction: column; align-items: center; gap: 6px; position: fixed; right: 0; top: 50%;
+    transform: translateY(-50%); z-index: 24; padding: 12px 7px; border: 1px solid rgba(255, 255, 255, .18); border-right: 0;
+    border-radius: 12px 0 0 12px; background: rgba(42, 92, 240, .9); color: #ffffff; font: 650 13px/1 var(--body); cursor: pointer;
+    box-shadow: -6px 6px 22px -10px rgba(0, 0, 0, .6); }
+  .ask-handle span { writing-mode: vertical-rl; transform: rotate(180deg); letter-spacing: .02em; }
+  .ask-handle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+  .ask-handle:hover { background: #2a5cf0; }
+  .ask-handle:focus-visible { outline: 2px solid #9cbcff; outline-offset: 2px; }
+  .ask-handle[hidden] { display: none; }
+  .tabbar a.pane-on { color: #ffffff; }
+  .tabbar a.pane-on svg { stroke: #ffffff; }
+  .tabbar a.pane-on::after { content: ""; position: absolute; top: 0; left: 50%; width: 26px; height: 3px; margin-left: -13px;
+    border-radius: 0 0 3px 3px; background: #8fb0ff; }
+}
+@media (min-width: 1100px) and (prefers-reduced-motion: reduce) {
+  .ask-pane, body.ask-open .ask-pane, main, .topbar, .tabbar { transition: none; }
+}

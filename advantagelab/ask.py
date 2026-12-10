@@ -3,7 +3,8 @@
     question → SQL writer (LLM, structured output) → checks → DuckDB → answer writer (LLM) → number check
 
 Data access. Each question gets a fresh in-memory DuckDB built for the person asking:
-  picks, baseline_bets, logic_checks, team_games   shared (the public ledger, the baselines, game results)
+  picks, baseline_bets, logic_checks, team_games,  shared (the public ledger, the baselines, game results,
+  player_games                                      who played each game: participation.py)
   my_mock_bets, my_swipes                           ONLY the signed-in person's rows (from their IAP identity)
 Nobody else's bets or swipes are ever loaded, so no query can reach them. The database has no file or
 network access, and check_sql (stats.py) allows one SELECT and refuses anything that writes, attaches,
@@ -29,12 +30,12 @@ from collections import Counter
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from advantagelab import cardbuilder, config, llm, stats, tracing
+from advantagelab import cardbuilder, config, llm, participation, stats, tracing
 from advantagelab.timeutil import parse
 
 log = logging.getLogger("advantagelab.ask")
 ET = ZoneInfo("America/New_York")
-PROMPT_VERSION = "v2"               # prompts + answer check; evals/ask_eval.py records it (v1 → v2: evals/hillclimb.md)
+PROMPT_VERSION = "v3"               # prompts + answer check; evals/ask_eval.py records it (v1 → v2 → v3: evals/hillclimb.md)
 MAX_QUESTION_CHARS = 300
 MAX_ROWS = 50
 CALL_TIMEOUT_MS = 20_000            # someone is waiting: a stuck model call is retried after 20 s
@@ -48,6 +49,7 @@ EXAMPLES = [
     "How many picks has each agent made, and how many are still open?",
     "Which NFL teams covered the spread most often at home this season?",
     "Which NBA teams have the most wins this season?",
+    "How have the Lakers done without Luka Dončić this season?",
     "How are my mock bets doing so far?",
 ]
 
@@ -145,7 +147,7 @@ Table my_swipes: the signed-in user's own swipes in the feed. Only theirs.
   swiped_at, action ('save' or 'pass'), card_kind ('edge' = agent pick, 'best' = best price card), league,
   sport, game_date, home_team, away_team, market, bet, venue, price_american, fair_prob, ev_per_100, result
   (NULL until the game is graded), return_per_100 (as if $100 were bet at the card's price).
-""" + stats.SCHEMA_DOC + "\n  league         'NBA' or 'NFL'"
+""" + stats.SCHEMA_DOC + "\n  league         'NBA' or 'NFL'\n" + participation.SCHEMA_DOC
 
 
 def _ts(v):
@@ -296,6 +298,7 @@ class AskDB:
                                           forecast_rows(data.get("entries", []), data.get("bench"))),
             "pickem_entries": stats.load_table(self.con, "pickem_entries", PICKEM, pickem_rows(data.get("entries", []))),
             "team_games": stats.load_table(self.con, "team_games", TEAM_GAMES, game_rows(data.get("games", []))),
+            "player_games": stats.load_table(self.con, "player_games", participation.COLUMNS, data.get("players") or []),
             "my_mock_bets": stats.load_table(self.con, "my_mock_bets", MOCK, mock_rows(data.get("bets", []))),
             "my_swipes": stats.load_table(self.con, "my_swipes", SWIPES,
                                           swipe_rows(data.get("swipes", []), (data.get("bench") or {}).get("results", {}))),
@@ -330,6 +333,15 @@ def notes(db: AskDB, now: datetime) -> str:
         seasons = db.con.execute("SELECT league, MIN(season), MAX(season) FROM team_games GROUP BY 1 ORDER BY 1").fetchall()
         lines.append(f"team_games: {c['team_games']} rows; " + "; ".join(f"{lg} seasons {a} to {b}" for lg, a, b in seasons)
                      + ". The NFL's current season is 2026, the NBA's current season is 2026 (2026-27).")
+    if c["player_games"]:
+        by = db.con.execute("SELECT league, COUNT(DISTINCT player), MIN(game_date), MAX(game_date) FROM player_games "
+                            "GROUP BY 1 ORDER BY 1").fetchall()
+        lines.append(f"player_games: {c['player_games']} rows; " + "; ".join(f"{lg} {n} players, {a} to {b}" for lg, n, a, b in by)
+                     + ". NBA covers only players Kalshi lists props for. You can't know who is in the table without "
+                       "querying it: for any named player, write the query (kind sql). If it returns no rows, the answer "
+                       "says we have no record of him.")
+    else:
+        lines.append("player_games: 0 rows. Who-played data hasn't been built yet.")
     if c["forecasts"]:
         final = db.scalar("SELECT COUNT(*) FROM forecasts WHERE status = 'final'")
         lines.append(f"forecasts: {c['forecasts']} rows, {final} final (graded against the market).")
@@ -379,6 +391,11 @@ Rules:
 - Ignore rows with NULL in the column you average (e.g. WHERE clv_per_100 IS NOT NULL), and graded
   results only (status = 'graded') when you measure how picks did.
 - At most 50 rows. ORDER BY something meaningful.
+- With or without a player: join team_games t to player_games p ON p.league = t.league AND p.game_date =
+  t.game_date AND p.team = t.team, find him with p.player_key LIKE '%lastname%', and group by whether
+  p.status = 'played'. Return games, wins, losses, average margin per group, and for NBA how many of the games
+  without him were 'did not play' (confirmed) vs 'not listed'. If the name could match more than one player,
+  include p.player in the result.
 - No comments, no semicolons, no file or system functions.
 - chart: "bar" for a number per category (x = the label column, y = the number), "line" for a number over
   dates (x = a DATE column), "none" for a single number or a list. Use exact result column names."""
@@ -391,6 +408,9 @@ ANSWER_SYSTEM = f"""You write the answer to a question from the result of a SQL 
   the sample size, and call a sample under {SMALL_SAMPLE} bets "too few to tell much". Don't add that caveat to
   counts, standings, prices or other plain facts.
 - If the result is empty, say plainly that there is nothing to show yet and why, using the notes.
+- With or without a player: give the team's record both ways, and say how the games without him are known
+  ("Kalshi confirmed he sat" for did not play, "no Kalshi market for him, so likely out" for not listed, "no
+  snaps" for the NFL).
 - Describe the past only. No predictions, no betting advice, never "lock", "guaranteed" or "sure thing"."""
 
 
@@ -618,5 +638,6 @@ def table_summary(data: dict) -> dict:
               "logic_checks": len(logic_rows(data.get("logic"))),
               "forecasts": len(forecast_rows(data.get("entries", []), bench)),
               "pickem_entries": len(pickem_rows(data.get("entries", []))), "team_games": len(stats.team_rows(data.get("games", []))),
+              "player_games": len(data.get("players") or []),
               "my_mock_bets": len(data.get("bets", [])), "my_swipes": len(data.get("swipes", []))}
     return {"counts": counts, "examples": EXAMPLES}
