@@ -149,6 +149,27 @@ def test_player_snapshot_counts_against_the_cards_line():
     assert snapshot.player_snapshot(prop_card(), logs_with(["20", "30"]), "2026-12-09") is None
 
 
+def test_sentence_accounts_for_every_bar_on_a_whole_number_line():
+    # Ingram, Dec 10: "under 4 assists in 0 of the last 5 games" next to bars of 4, 4, 4, 9, 4. The count was right
+    # (a 4 is a push on a line of 4) but the sentence hid four of the five bars.
+    doc = logs_with(["4", "4", "4", "9", "4"])
+    s = snapshot.player_snapshot(prop_card(point=4, side="Under"), doc, "2026-12-09")
+    assert [b["value"] for b in s["bars"]] == [4, 4, 4, 9, 4]
+    assert [b["hit"] for b in s["bars"]] == [None, None, None, False, None]
+    assert s["headline"] == "Tatum has had under 4 points in 0 of the last 5 games (exactly 4 in 4 of them)"
+    # a half-point line has no pushes, so no note
+    assert "(" not in snapshot.player_snapshot(prop_card(point=4.5, side="Under"), doc, "2026-12-09")["headline"]
+
+
+def test_a_floor_decides_only_when_it_is_past_the_line():
+    # 35+ (he cleared every Kalshi line): over 30.5 won, under 30.5 lost, over 40.5 can't be told
+    assert snapshot._outcome(35, 30.5, "Over", floor=True) is True
+    assert snapshot._outcome(35, 30.5, "Under", floor=True) is False
+    assert snapshot._outcome(35, 40.5, "Over", floor=True) is None
+    games = [{"hit": None, "floor": True}, {"hit": True}, {"hit": None}]
+    assert snapshot.player_note(games, 40) == " (exactly 40 in 1 of them, 1 game not known)"
+
+
 def team_games():
     """Celtics: 8 games, won by 10, lost by 3, alternating. Pistons: 6 games, totals 220 or 232."""
     gs = []
@@ -185,6 +206,10 @@ def test_moneyline_and_spread_snapshots(season):
     dog = snapshot.for_card(team_card("spreads", "Boston Celtics", 3.5))
     assert dog["hits"] == 8 and dog["headline"] == "Celtics have covered +3.5 in 8 straight"
     assert snapshot.for_card(team_card("spreads", "Detroit Pistons", 4.5))["teams"][1]["venue"] == "at home"
+    # +3 on a team that lost by exactly 3 four times: four pushes, and the sentence says so
+    push = snapshot.for_card(team_card("spreads", "Boston Celtics", 3))
+    assert push["headline"] == "Celtics have covered +3 in 4 of their last 8 (lost by exactly 3 in 4)"
+    assert sum(1 for b in push["bars"] if b["hit"] is None) == 4
 
 
 def test_totals_snapshot_uses_each_teams_combined_scores(season):
@@ -193,6 +218,10 @@ def test_totals_snapshot_uses_each_teams_combined_scores(season):
     assert (celtics["hits"], pistons["hits"], pistons["n"]) == (0, 2, 6)          # 210 or 203 vs 232 or 220
     assert s["headline"] == "Over 225.5 has hit in 0 of the Celtics' last 8 and 2 of the Pistons' last 6"
     assert snapshot.possessive("Heat") == "Heat's"
+    # a whole-number total the Celtics hit exactly in their 4 wins (110-100)
+    exact = snapshot.for_card(team_card("totals", "Over", 210))
+    assert exact["headline"] == "Over 210 has hit in 0 of the Celtics' last 8 (exactly 210 in 4) and 6 of the Pistons' last 6"
+    assert exact["totals"][0]["pushes"] == 4
 
 
 def test_attach_never_breaks_a_card(season, monkeypatch):

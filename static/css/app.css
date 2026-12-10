@@ -180,10 +180,13 @@ main { color: var(--ink); padding-top: var(--topbar); padding-bottom: calc(var(-
 .card.dragging { transition: none; }
 .card.settle { transition: transform .28s cubic-bezier(.2, .8, .2, 1.1); }
 .card.fly { transition: transform .26s ease-in, opacity .26s ease-in; opacity: 0; }
-.card .stamp { position: absolute; z-index: 3; top: 18px; padding: 4px 10px; border: 3px solid; border-radius: 8px; font: 800 20px/1 var(--head);
-  letter-spacing: .02em; opacity: 0; pointer-events: none; transform: rotate(-10deg); }
-.card .stamp.save { left: 16px; color: var(--up); }
-.card .stamp.pass { right: 16px; color: var(--down); transform: rotate(10deg); }
+/* Big and in the middle of the card while it's dragged (and as it flies off after a button or arrow key). */
+.card .stamp { position: absolute; z-index: 3; top: 50%; left: 50%; padding: .14em .42em; border: 6px solid; border-radius: 14px;
+  font: 800 clamp(44px, 13vw, 72px)/1 var(--head); letter-spacing: .02em; white-space: nowrap;
+  background: rgba(255, 255, 255, .88); box-shadow: 0 8px 28px rgba(16, 24, 40, .18); opacity: 0; pointer-events: none;
+  transform: translate(-50%, -50%) rotate(-12deg); }
+.card .stamp.save { color: var(--up); }
+.card .stamp.pass { color: var(--down); transform: translate(-50%, -50%) rotate(12deg); }
 .card.gone .front > :not(.card-actions):not(.edge-note) { opacity: .55; }
 
 .card-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }

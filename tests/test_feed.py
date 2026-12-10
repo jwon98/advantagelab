@@ -104,6 +104,42 @@ def test_history_for_the_line_chart():
     assert pts[0]["at"] < pts[1]["at"]
 
 
+def _card(cid, bet, market, side, point=None, kind="edge", player=None, event="evt-1"):
+    return {"id": cid, "bet": bet, "bet_key": f"{event}|{market}|{side}|{point}", "event_id": event, "market": market,
+            "side": side, "point": point, "player": player, "kind": kind, "scout": "market" if kind == "edge" else None,
+            "venue_name": "Kalshi", "price_american": -150, "edge_gone": False}
+
+
+def test_similar_cards_fold_into_the_first_one():
+    cards = [_card("p1", "Heat +6.5", "spreads", "Miami Heat", 6.5), _card("p2", "Cavaliers -3.5", "spreads", "Cleveland Cavaliers", -3.5),
+             _card("p3", "Heat +2.5", "spreads", "Miami Heat", 2.5), _card("b1", "Heat win", "h2h", "Miami Heat", kind="best"),
+             _card("p4", "Over 221.5", "totals", "Over", 221.5), _card("p5", "Over 222.5", "totals", "Over", 222.5),
+             _card("p6", "Under 225.5", "totals", "Under", 225.5),
+             _card("p7", "Tatum over 24.5", "player_points", "Over", 24.5, player="Jayson Tatum"),
+             _card("p8", "Tatum 26+", "player_points", "Over", 25.5, player="Jayson Tatum"),
+             _card("p9", "Tatum under 8.5 rebounds", "player_rebounds", "Under", 8.5, player="Jayson Tatum"),
+             _card("p10", "Heat +6.5", "spreads", "Miami Heat", 6.5, event="evt-2")]          # another game: kept
+    out = feed.collapse_similar(cards)
+    assert [c["id"] for c in out] == ["p1", "p2", "p4", "p6", "p7", "p9", "p10"]
+    assert [s["bet"] for s in out[0]["similar"]] == ["Heat +2.5", "Heat win"]
+    assert [s["bet"] for s in out[2]["similar"]] == ["Over 222.5"] and out[1]["similar"] == []
+    # one of the group swiped or bet on: the whole group leaves the feed
+    assert [c["id"] for c in feed.collapse_similar(cards, {"p3"})] == ["p2", "p4", "p6", "p7", "p9", "p10"]
+
+
+def test_a_forecaster_card_shows_the_sportsbooks_edge():
+    rows = market_rows()
+    book = quotes.QuoteBook(rows, NOW)
+    q = book.best(f"evt-1|h2h|{HOME}|", ["draftkings"], NOW)
+    entry = {"seq": 7, "logged_at": NOW.isoformat(), "hash": "f" * 64, "kind": "pick",
+             "body": {**q, "scout": "forecaster", "fair_prob": 0.75, "stake": 20.0, "method": "its own chance",
+                      "ev_per_100": 100 * (0.75 * q["price_decimal"] - 1)}}
+    (card,) = [c for c in feed.build(book, [entry], SETTINGS, NOW, set()) if c["kind"] == "edge"]
+    assert card["fair_source"] == "forecaster" and card["fair_prob"] == 0.75
+    assert card["ev_per_100"] > 20                                     # by the Forecaster's own chance
+    assert card["market_ev_per_100"] == pytest.approx(q["ev_per_100"]) and card["market_ev_per_100"] < 5
+
+
 # --- settings and swipes ----------------------------------------------------------------------------------
 
 def test_settings_defaults_validation_and_memory():

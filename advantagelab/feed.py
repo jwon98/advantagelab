@@ -82,8 +82,11 @@ def edge_cards(book: QuoteBook, picks: list[dict], settings: dict, now: datetime
             continue          # none of the user's books offers this bet now
         card = {"id": f"pick-{e['seq']}", "kind": "edge", "tag": tag, "scout": p["scout"], "pick": logged,
                 "pick_seq": e["seq"], **_card_base(q, settings["books"], book, now)}
+        # The edge by the sportsbooks' fair chance: what every card shows as its estimated edge.
+        card["market_ev_per_100"] = card["ev_per_100"]
         if p["scout"] == "forecaster":
-            # Its edge is against its own chance, so re-price with that, not with the books' consensus.
+            # Its pick is against its own chance, so whether the pick still stands (edge gone) uses that. The card
+            # still shows the sportsbooks' number up front: the Forecaster's own is often too good to be true.
             card.update(fair_prob=p["fair_prob"], prob_lose=1 - p["fair_prob"], fair_source="forecaster",
                         fair_note=p.get("method"), ev_per_100=oddsmath.ev_per_100(p["fair_prob"], card["price_decimal"]))
         ev = card["ev_per_100"]
@@ -274,6 +277,39 @@ def entry_cards(book: QuoteBook, ledger_entries: list[dict], settings: dict, now
     return edges, best
 
 
+def similar_key(card: dict) -> tuple:
+    """Cards with the same key are the same idea: the same team in one game (its moneyline and spreads at any line),
+    the same side of one game's total at any line, the same player, stat and side at any line. A PrizePicks entry
+    is only the same as itself."""
+    if card.get("legs"):
+        return ("entry", card["bet_key"])
+    if card.get("player"):
+        return (card["event_id"], card["market"], card["player"], card["side"])
+    if card["market"] in ("h2h", "spreads"):
+        return (card["event_id"], "team", card["side"])
+    return (card["event_id"], card["market"], card["side"])
+
+
+def collapse_similar(cards: list[dict], hidden: set[str] = frozenset()) -> list[dict]:
+    """One card per similar_key: the first in feed order (live agent picks come first). The rest go in its `similar`
+    list, so the back can name them. They stay in the ledger and the Scoreboard. A group the user has already
+    swiped or bet on (any card in it, ids in `hidden`) leaves the feed whole: passing the Heat +6.5 also passes
+    the Heat +2.5."""
+    groups: dict[tuple, list[dict]] = {}
+    for c in cards:
+        groups.setdefault(similar_key(c), []).append(c)
+    out = []
+    for group in groups.values():
+        if any(c["id"] in hidden for c in group):
+            continue
+        keep, rest = group[0], group[1:]
+        keep["similar"] = [{"bet": c["bet"], "venue_name": c["venue_name"], "price_american": c["price_american"],
+                            "kind": c["kind"], "scout": c.get("scout"), "edge_gone": c.get("edge_gone", False)}
+                           for c in rest]
+        out.append(keep)
+    return out
+
+
 def above_min(card: dict, settings: dict) -> bool:
     """A best card worth the user's minimum edge or more, but not so much that it's almost surely a stale price."""
     ev = card.get("ev_per_100")
@@ -297,7 +333,9 @@ def build(book: QuoteBook, picks: list[dict], settings: dict, now: datetime, swi
             c["tag"] = "Above your minimum"
     by_ev = lambda c: -(c["ev_per_100"] if c["ev_per_100"] is not None else -999)    # noqa: E731
     # The Forecaster is the experiment (its own chance, not the market's), so its picks come after the others'.
-    live = sorted((c for c in edges if not c["edge_gone"]), key=lambda c: (c.get("fair_source") == "forecaster", by_ev(c)))
+    # Within each, by the estimated edge the card shows (the sportsbooks' number, on a Forecaster pick too).
+    shown = lambda c: by_ev({"ev_per_100": c.get("market_ev_per_100", c["ev_per_100"])})          # noqa: E731
+    live = sorted((c for c in edges if not c["edge_gone"]), key=lambda c: (c.get("fair_source") == "forecaster", shown(c)))
     gone = sorted((c for c in edges if c["edge_gone"]), key=by_ev)
     cards = live + sorted((c for c in best if c["above_min"]), key=by_ev) + gone + sorted(
         (c for c in best if not c["above_min"]), key=by_ev)

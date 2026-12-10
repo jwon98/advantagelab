@@ -79,7 +79,7 @@ def leg_snapshot(leg: dict, doc: dict | None) -> dict | None:
         return None
     return {"headline": s["headline"], "hits": s["hits"], "n_last": s["n_last"], "season_avg": s["season_avg"],
             "last5_avg": s["last5_avg"], "n_season": s["n_season"], "marks": [b["hit"] for b in s["bars"]],
-            "values": [b["value"] for b in s["bars"]]}
+            "values": [b["value"] for b in s["bars"]], "floors": [bool(b.get("floor")) for b in s["bars"]]}
 
 
 STAT_MARKETS = {"basketball_nba": ("player_points", "player_rebounds", "player_assists"),

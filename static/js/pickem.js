@@ -27,9 +27,19 @@ const reduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-m
 const q = (key, label) => `<button class="q" type="button" data-explain="${key}" aria-label="${esc(label)}">?</button>`;
 
 // A pick's last games against its own line: one square per game (green = it would have hit), oldest first.
+// A game's stat as written: "35+" when the player cleared every Kalshi line, so only the floor is known.
+const statText = (s, i) => `${fmtN(s.values[i])}${s.floors && s.floors[i] ? "+" : ""}`;
+
+// What the colors mean, saying gray only when a gray bar is there.
+function legend(s) {
+  const exact = s.marks.some((h, i) => h == null && !(s.floors && s.floors[i]));
+  const unknown = s.marks.some((h, i) => h == null && s.floors && s.floors[i]);
+  return `Green would have hit.${exact ? " Light gray landed exactly on the line." : ""}${unknown ? " A + means he cleared every Kalshi line, so only the floor is known." : ""}`;
+}
+
 function snapHtml(s) {
   if (!s) return `<div class="pp-snap muted">No recent games on record for this player.</div>`;
-  const marks = s.marks.map((h, i) => `<i class="${mark(h)}" title="${esc(fmtN(s.values[i]))}"></i>`).join("");
+  const marks = s.marks.map((h, i) => `<i class="${mark(h)}" title="${esc(statText(s, i))}"></i>`).join("");
   return `<div class="pp-snap"><span class="hstrip" aria-hidden="true">${marks}</span>
     <span class="pp-snap-text">${esc(s.headline)}. Season average ${esc(fmtN(s.season_avg))}${s.n_season > 5 ? `, last 5 ${esc(fmtN(s.last5_avg))}` : ""}.</span></div>`;
 }
@@ -63,10 +73,10 @@ function emptyHtml(data) {
 function barsHtml(s, line) {
   if (!s || !s.values.length) return `<p class="small muted">No recent games on record for this player.</p>`;
   const top = Math.max(...s.values, line) * 1.12 || 1;
-  const bars = s.values.map((v, i) => `<div class="pb-col"><span class="pb-bar ${mark(s.marks[i])}" style="height:${(100 * v / top).toFixed(1)}%"></span><span class="pb-v num">${esc(fmtN(v))}</span></div>`).join("");
-  return `<div class="pb" role="img" aria-label="${esc(s.headline)}. Last ${s.values.length} games: ${esc(s.values.map(fmtN).join(", "))}. Line ${fmtN(line)}.">
+  const bars = s.values.map((v, i) => `<div class="pb-col"><span class="pb-bar ${mark(s.marks[i])}" style="height:${(100 * v / top).toFixed(1)}%"></span><span class="pb-v num">${esc(statText(s, i))}</span></div>`).join("");
+  return `<div class="pb" role="img" aria-label="${esc(s.headline)}. Last ${s.values.length} games: ${esc(s.values.map((_, i) => statText(s, i)).join(", "))}. Line ${fmtN(line)}.">
       <div class="pb-plot">${bars}<span class="pb-line" style="bottom:${(100 * line / top).toFixed(1)}%"><span>${esc(fmtN(line))}</span></span></div></div>
-    <p class="small" style="margin:6px 0 0"><b>${esc(s.headline)}.</b> Season average ${esc(fmtN(s.season_avg))}${s.n_season > 5 ? `, last 5 ${esc(fmtN(s.last5_avg))}` : ""} (${s.n_season} games). Oldest on the left. Green would have hit.</p>`;
+    <p class="small" style="margin:6px 0 0"><b>${esc(s.headline)}.</b> Season average ${esc(fmtN(s.season_avg))}${s.n_season > 5 ? `, last 5 ${esc(fmtN(s.last5_avg))}` : ""} (${s.n_season} games). Oldest on the left. ${legend(s)}</p>`;
 }
 
 export async function render(view, { actions, isCurrent, onShow }) {

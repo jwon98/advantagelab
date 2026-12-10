@@ -92,11 +92,42 @@ def _fmt(x: float) -> str:
     return f"{x:g}"
 
 
-def _outcome(v: float, line: float, side: str) -> bool | None:
-    """Over or Under `line`: True cleared, False missed, None landed exactly on it (a push)."""
+def _outcome(v: float, line: float, side: str, floor: bool = False) -> bool | None:
+    """Over or Under `line`: True cleared, False missed, None landed exactly on it (a push) or can't be told.
+
+    `floor`: `v` is only a floor (the player cleared every Kalshi line, so he had v or more). Then the result is
+    known only when the floor is already past the line."""
+    if floor:
+        if v > line:
+            return side == "Over"
+        return None
     if v == line:
         return None
     return (v > line) if side == "Over" else (v < line)
+
+
+def _plural(n: int, one: str, many: str | None = None) -> str:
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
+def player_note(games: list[dict], line: float) -> str:
+    """What the count in a player sentence leaves out, so the sentence accounts for every bar in the chart:
+    " (exactly 4 in 4 of them)", " (1 game not known)". Empty when every game cleared or missed."""
+    pushes = sum(1 for g in games if g["hit"] is None and not g.get("floor"))
+    unknown = sum(1 for g in games if g["hit"] is None and g.get("floor"))
+    parts = ([f"exactly {_fmt(line)} in {pushes} of them"] if pushes else []) + \
+            ([f"{_plural(unknown, 'game')} not known"] if unknown else [])
+    return f" ({', '.join(parts)})" if parts else ""
+
+
+def margin_note(hits: list[bool | None], market: str, point: float) -> str:
+    """The games a spread or moneyline sentence's count leaves out: a tie, or a margin exactly on the spread."""
+    pushes = sum(1 for h in hits if h is None)
+    if not pushes:
+        return ""
+    if market == "h2h":
+        return f" ({_plural(pushes, 'tie')})"
+    return f" ({'won' if point < 0 else 'lost'} by exactly {_fmt(abs(point))} in {pushes})"
 
 
 def _streak(hits: list[bool | None]) -> int:
@@ -178,13 +209,14 @@ def team_snapshot(c: dict, by_team: dict[str, list[dict]]) -> dict | None:
         season_hit = sum(1 for h in hits if h)
         run = _streak(hits)
         name = short(side)
+        note = margin_note(hits[:LAST], market, line)
         if market == "h2h":
             head = (f"{name} have won {run} in a row" if run >= STREAK
-                    else f"{name} have won {n_hit} of their last {len(last)}")
+                    else f"{name} have won {n_hit} of their last {len(last)}{note}")
         else:
             sp = _fmt(line) if line < 0 else f"+{_fmt(line)}"
             head = (f"{name} have covered {sp} in {run} straight" if run >= STREAK
-                    else f"{name} have covered {sp} in {n_hit} of their last {len(last)}")
+                    else f"{name} have covered {sp} in {n_hit} of their last {len(last)}{note}")
         out.update({
             "focus": 1 if side == home else 0, "headline": head, "chart": "margin", "line": -line,
             "bars": [_bar(r, r["margin"], h) for r, h in zip(reversed(last), reversed(hits[:LAST]))],
@@ -200,6 +232,7 @@ def team_snapshot(c: dict, by_team: dict[str, list[dict]]) -> dict | None:
             every = [_outcome(r["total_points"], line, side) for r in rows]
             res = every[:LAST]
             per.append({"team": t, "short": short(t), "n": len(last), "hits": sum(1 for h in res if h),
+                        "pushes": sum(1 for h in res if h is None),
                         "strip": [h for h in reversed(res)], "avg_total": _avg([r["total_points"] for r in last]),
                         "season_hits": sum(1 for h in every if h), "n_season": len(rows),
                         "season_avg": _avg([r["total_points"] for r in rows]),
@@ -208,8 +241,9 @@ def team_snapshot(c: dict, by_team: dict[str, list[dict]]) -> dict | None:
             return None
         word = "over" if side == "Over" else "under"
         a, h = per
-        head = (f"{side} {_fmt(line)} has hit in {a['hits']} of the {possessive(a['short'])} last {a['n']} and "
-                f"{h['hits']} of the {possessive(h['short'])} last {h['n']}")
+        exact = lambda p: f" (exactly {_fmt(line)} in {p['pushes']})" if p["pushes"] else ""  # noqa: E731
+        head = (f"{side} {_fmt(line)} has hit in {a['hits']} of the {possessive(a['short'])} last {a['n']}{exact(a)} and "
+                f"{h['hits']} of the {possessive(h['short'])} last {h['n']}{exact(h)}")
         out.update({"headline": head, "chart": "totals", "line": line, "side": side, "word": word, "totals": per})
         return out
     return None
@@ -225,7 +259,7 @@ def player_snapshot(c: dict, doc: dict | None, day: str) -> dict | None:
     stat = PROP_STATS.get(c["market"], "")
     team = games[0]["team"]
     opp = c["away_team"] if team == c["home_team"] else c["home_team"] if team == c["away_team"] else None
-    hits = [_outcome(g["value"], line, side) for g in games]
+    hits = [_outcome(g["value"], line, side, bool(g.get("floor"))) for g in games]
     last = games[:LAST]
     n_hit = sum(1 for h in hits[:LAST] if h)
     run = _streak(hits)
@@ -233,8 +267,9 @@ def player_snapshot(c: dict, doc: dict | None, day: str) -> dict | None:
     vs = [g for g in games if opp and g["opponent"] == opp]
     who = c["player"]
     phrase = prop_phrase(c, line, side, stat)
+    note = player_note([{**g, "hit": h} for g, h in zip(last, hits)], line)
     head = player_head(surname(who), phrase, f"in {run} straight games" if run >= STREAK
-                       else f"in {n_hit} of the last {len(last)} games")
+                       else f"in {n_hit} of the last {len(last)} games{note}")
     home_v = [g["value"] for g in games if g["home"]]
     road_v = [g["value"] for g in games if not g["home"]]
     return {
@@ -248,7 +283,8 @@ def player_snapshot(c: dict, doc: dict | None, day: str) -> dict | None:
         "high": max(values), "low": min(values), "sd": round(pstdev(values), 1) if len(values) > 1 else None,
         "home_avg": _avg(home_v), "road_avg": _avg(road_v), "n_home": len(home_v), "n_road": len(road_v),
         "opponent": opp, "opp_short": short(opp),
-        "vs": {"n": len(vs), "avg": _avg([g["value"] for g in vs]), "hits": sum(1 for g in vs if _outcome(g["value"], line, side))},
+        "vs": {"n": len(vs), "avg": _avg([g["value"] for g in vs]),
+               "hits": sum(1 for g in vs if _outcome(g["value"], line, side, bool(g.get("floor"))))},
         "games": [{"date": g["date"], "opp": short(g["opponent"]), "code": code(c["sport"], g["opponent"]), "home": g["home"],
                    "value": g["value"], "floor": g.get("floor", False), "hit": h} for g, h in zip(games, hits)],
         "source": "nflverse weekly player stats" if c["sport"] == "americanfootball_nfl"

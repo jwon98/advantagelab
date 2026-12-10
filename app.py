@@ -126,9 +126,12 @@ def get_feed(request: Request):
     reset_at = settings.get("feed_reset_at")
     swiped = users.hidden_cards(swipe_docs, reset_at)
     history = feed.cached("history", lambda: feed.load_history(now))
-    cards = feed.build(book, feed.ledger_picks(), settings, now, swiped, history, feed.ledger_entries())
+    cards = feed.build(book, feed.ledger_picks(), settings, now, set(), history, feed.ledger_entries())
     placed = _bets_placed(user)
-    cards = [c for c in cards if not _has_bet(c, placed)]       # a card with a mock bet lives in My bets
+    # One card per similar bet (feed.collapse_similar). A card swiped or bet on takes its look-alikes with it, and
+    # a card with a mock bet lives in My bets.
+    hidden = set(swiped) | {c["id"] for c in cards if _has_bet(c, placed)}
+    cards = feed.collapse_similar(cards, hidden)
     feed.attach_writeups(cards, feed.cached("writeups", lambda: _writeups(now)))
     feed.attach_forecasts(cards, feed.ledger_entries())
     snapshot.attach(cards)
