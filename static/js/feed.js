@@ -742,6 +742,11 @@ export function parseNews(text) {
   return out;
 }
 
+// Google's search suggestion chips, as Google sends them, in a sandboxed frame. Their links have no target, so a
+// click loaded Google inside the frame, and Google refuses to be framed: an error page. A base target opens every
+// link in a new tab instead (the sandbox allows popups that leave it).
+const searchDoc = (html) => `<base target="_blank">${html}`;
+
 function newsHtml(f) {
   if (!f || !f.news || !f.news.text) return "";
   const parsed = parseNews(f.news.text);
@@ -764,7 +769,7 @@ function newsHtml(f) {
   return sec("Latest injury news", `<p class="tiny muted" style="margin-top:0">From the Forecaster's web search, ${esc(when(f.forecast_at))}. Not checked by code, so confirm with the team's report.</p>
     ${parsed.loose.map(note).join("")}${body}
     ${sources.length ? `<div class="srcs"><span class="tiny muted">Sources ${q("sources", "Where does the news come from?")}</span>${sources.map((s) => `<a class="src" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || "source")}</a>`).join("")}</div>` : ""}
-    ${f.news.search_html ? `<iframe class="search-chip" sandbox="allow-popups allow-popups-to-escape-sandbox" title="Google Search suggestions" srcdoc="${esc(f.news.search_html)}"></iframe>` : ""}`);
+    ${f.news.search_html ? `<iframe class="search-chip" sandbox="allow-popups allow-popups-to-escape-sandbox" title="Google Search suggestions" srcdoc="${esc(searchDoc(f.news.search_html))}"></iframe>` : ""}`);
 }
 
 const infoCache = new Map();

@@ -406,6 +406,8 @@ def test_forecaster_in_card_details_and_on_the_scoreboard(forecasted, page, serv
     assert "2-1 at home" in text and "62%" in text
     assert "Latest injury news" in text and "one starter questionable" in text
     assert back.locator("iframe.search-chip").count() == 1 and back.locator("a[href='https://example.com/x']").count() == 1
+    # Google's chip links open in a new tab: inside the frame, Google refuses to load (an error page)
+    assert back.locator("iframe.search-chip").get_attribute("srcdoc").startswith('<base target="_blank">')
     back.get_by_role("button", name="What is the Forecaster?").first.click()
     assert "never sees the odds" in page.locator(".sheet").inner_text()
     page.keyboard.press("Escape")
