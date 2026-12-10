@@ -157,5 +157,17 @@ function warmUp() {
   setTimeout(once, 2500);                    // a backstop where idle callbacks don't run
 }
 
+// Tapping the tab (or the Sportsbooks/PrizePicks switch) you're already on goes back to the top: the first card on
+// the feed, the top of the page anywhere else. The link points at the current page, so no hashchange would fire.
+document.addEventListener("click", (e) => {
+  const a = e.target.closest && e.target.closest(".tabbar a, .feed-switch a");
+  if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  const page = (a.getAttribute("href") || "").replace(/^#\//, "").split("?")[0];
+  if (page !== active) return;
+  e.preventDefault();
+  window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  window.dispatchEvent(new CustomEvent("page:top", { detail: { page } }));
+});
+
 window.addEventListener("hashchange", route);
 route();

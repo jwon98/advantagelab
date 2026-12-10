@@ -24,7 +24,7 @@ numbers code already checked. The exception is the Forecaster, built to test the
 
 ```
 Collector (Cloud Run Job, every 5 min)
-  -> 6 scouts in parallel -> Risk Manager -> ledger
+  -> 6 agents in parallel -> Risk Manager -> ledger
   -> card writers -> Feed, My bets, Scoreboard, Ask
 Referee (code) grades each pick after its game
 ```
@@ -32,7 +32,7 @@ Referee (code) grades each pick after its game
 **Data.** The collector reads The Odds API (10 books) and Kalshi, and writes snapshots to Cloud Storage.
 Firestore holds the ledger, cards, and each user's swipes and mock bets.
 
-**Scouts (parallel fan-out).**
+**Edge-finding agents (parallel fan-out).**
 - Price: one book vs the no-vig average of the others.
 - Market: Kalshi ladder rungs no book prices, from a model around the books' line.
 - Logic: Kalshi markets that contradict each other after fees.
@@ -56,11 +56,11 @@ questions with read-only SQL, and loads no one else's bets.
 
 ## 3. Evaluation
 
-The real test is live. Every pick is graded after its game, next to baselines. As of Dec 9:
+Every pick is graded live after its game, next to baselines. As of Dec 10:
 
-- 130 graded picks went 71–59, −$8.78 per $100 (95% range −$25.47 to +$7.91). They beat the closing line by
-  1.9 points on average.
-- Market Scout: 30–9, +$1.74 per $100, 87% beat the close. The best signal so far.
+- 89 graded picks went 46–43, −$13.27 per $100 (95% range −$34.69 to +$8.15). Average closing line value: +1.0
+  point. The retired first props model (41 picks, 25–16, +$0.96) is kept apart.
+- Market agent: 30–9, +$1.74 per $100, 87% beat the close. The best signal so far.
 - Forecaster: 14–30, −$38.38 per $100. Brier 0.224 vs the market's 0.216 on 28 games. Close, but the
   market wins, as Prophet Arena found near game time.
 - Baselines: a random side lost $3.01 per $100, always the favorite $11.70.
@@ -69,19 +69,19 @@ The real test is live. Every pick is graded after its game, next to baselines. A
 Six days can't prove a profit. CLV is the early signal.
 
 Offline (details in `evals/README.md`):
-- 399 tests with a fake model, including hand-computed gold cases for the odds math.
+- 403 tests with a fake model, including hand-computed gold cases for the odds math.
 - Ask: 29 gold questions, 3 runs each on real Gemini. pass@1, pass@3 and pass^3 all 1.00.
 - Cards: on 23 live cards, 1 point was dropped for an unsupported number. Nothing shown had one.
 - Trends: a judge model, calibrated on 12 labeled examples, rated 10 of 11 faithful.
 
-Hill-climbing took six rounds (`evals/hillclimb.md`). Two examples:
+Hill-climbing took seven rounds (`evals/hillclimb.md`). Two examples:
 - Ask's number check threw out 16 of 60 good answers. I fixed the check and the prompt. Now 0 of 60.
 - The props model missed the books' own prices by 9.3 points for low-count players. Square-root width
-  scaling cut that to 1.5. Earlier picks stay in the ledger.
+  scaling cut that to 1.5.
 
 ## 4. Token cost
 
-Scouts, risk and grading are code, so they cost nothing. Gemini 3.8 Flash is $0.75 per million input tokens
+These agents, risk and grading are code, so they cost nothing. Gemini 3.8 Flash is $0.75 per million input tokens
 and $3.75 per million output. Logged costs:
 - A card, trend included: about $0.007 (1,003 cost $6.63).
 - Forecaster: about $0.013 per game.
@@ -91,7 +91,7 @@ The whole week cost about $7. Odds credits are the tighter budget.
 
 ## 5. Metrics
 
-- CLV and ROI by scout and sport, plus calibration.
+- CLV and ROI by agent and sport, plus calibration.
 - Cards with an unsupported number.
 - Save rates and return visits.
 - Signs of chasing losses, like stakes rising after a loss.
@@ -104,7 +104,7 @@ The whole week cost about $7. Odds credits are the tighter budget.
 - **Can an LLM beat the market?** No. It came close, and its picks lost money.
 - **Arbitrage.** 6.4 million pair checks found 10 real arbs, all in college games, worth about $1.50 total.
 - **PrizePicks.** 12,459 lines priced, 0 entries. Their lines follow the books.
-- **My own bugs.** The props bug logged 41 picks before the fix. They stay, shown apart on the Scoreboard.
+- **My own bugs.** A props bug logged 41 picks. I retired that model. Its picks stay in the ledger, apart.
 - **Cloud Run.** My laptop slept through six hours of data, so the collector moved to a scheduled Job.
 
 Paper only, 21+, with a problem-gambling helpline on every card.

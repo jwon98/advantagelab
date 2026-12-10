@@ -75,7 +75,7 @@ def after_fix_copy(entry, seq):
     return {**entry, "seq": seq, "body": body}
 
 
-def test_scoreboard_splits_the_props_scout_and_shows_kept_and_dropped():
+def test_scoreboard_retires_the_first_props_model_and_shows_kept_and_dropped():
     led = Ledger(MemoryBackend())
     entry = logged(led)
     entries = led.entries() + [after_fix_copy(entry, 99)]
@@ -83,10 +83,11 @@ def test_scoreboard_splits_the_props_scout_and_shows_kept_and_dropped():
         "verdict": "dropped", "fixed_fair": 0.6, "fixed_ev_per_100": -1.0, "why": "x", "old_ev_per_100": 9.0}}}
     v = scoreboard.view(entries, None, [], [], START + timedelta(hours=5), props_refit=refit)
     rows = {r["key"]: r for r in v["by_sport"]["all"]["rows"]}
-    assert rows["scout:props_v1"]["label"].startswith("Props scout, first model")
-    assert (rows["scout:props_v1"]["n"], rows["scout:props_v1"]["wins"]) == (1, 1)
+    # The retired first model has no row and doesn't count in the agents' record. Only the fixed model does.
+    assert "scout:props_v1" not in rows
     assert (rows["scout:props"]["n"], rows["scout:props"]["open"]) == (0, 1)       # the after-fix pick is open
-    assert rows["agents"]["n"] == 1 and rows["agents"]["open"] == 1
+    assert "agents" not in rows                                                    # one live agent, no total row
+    assert [p["retired"] for p in sorted(v["picks"], key=lambda p: p["seq"])] == [True, False]
 
     f = v["by_sport"]["all"]["props_fix"]
     got = {r["key"]: (r["picks"], r["n"], r["open"]) for r in f["rows"]}

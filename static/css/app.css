@@ -200,10 +200,6 @@ main { color: var(--ink); padding-top: var(--topbar); padding-bottom: calc(var(-
 .big .value { font: 800 38px/1 var(--head); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .big .unit { font-size: 15px; color: var(--ink-2); font-weight: 600; }
 .label { font-size: 13px; font-weight: 650; color: var(--ink-2); display: flex; align-items: center; gap: 6px; }
-.probs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.prob { background: var(--paper); border-radius: var(--r-s); padding: 8px 10px; }
-.prob b { display: block; font: 750 18px/1.1 var(--head); font-variant-numeric: tabular-nums; }
-.prob span { font-size: 12.5px; color: var(--ink-2); }
 .explain { font-size: 13.5px; line-height: 1.35; color: var(--ink-2); margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .edge-note { font-size: 14px; font-weight: 650; color: var(--down); background: var(--down-soft); border-radius: var(--r-s); padding: 8px 10px; }
 .contract { font-size: 13.5px; background: var(--paper); border-radius: var(--r-s); padding: 8px 10px; color: var(--ink-2); }
@@ -420,8 +416,6 @@ details.sb-more[open] > summary::after { content: "−"; }
   .front { gap: 7px; padding: 11px 14px 9px; }
   .bet { font-size: 21px; }
   .big .value { font-size: 31px; }
-  .prob { padding: 6px 9px; }
-  .prob b { font-size: 16px; }
   .explain { display: none; }
   .words { font-size: 12.5px; gap: 4px; }
   .words .trend { padding: 5px 8px; }
@@ -815,10 +809,8 @@ details.day[open] > summary::after { transform: rotate(180deg); }
 @media (max-height: 700px) {
   .snap { padding: 6px 8px; gap: 2px; }
   .snap-line { font-size: 13px; }
-  .bars { min-height: 40px; margin-top: 12px; }
-  .bx { display: none; }
+  .bars { min-height: 30px; margin-top: 12px; }
   .snap-chips { font-size: 11.5px; }
-  .snap-chips.teams > span:last-child { display: none; }
 }
 
 /* --- home: the name, big, on the night ----------------------------------------------------------------------------- */
@@ -872,9 +864,7 @@ details.day[open] > summary::after { transform: rotate(180deg); }
 .front > .words { min-height: 0; overflow: hidden; }
 @media (max-height: 700px) {
   .grow:has(.bars), .grow:has(.snap) { min-height: 62px; }
-  .grow .snap-chips, .grow .bars, .grow .bx { display: none; }
   .grow:has(.snap) + .words { display: none; }
-  .grow .snap-mini { display: flex; }
 }
 /* home on short screens: everything, including the 21+ line, fits without scrolling */
 @media (max-height: 720px) {
@@ -889,3 +879,63 @@ details.day[open] > summary::after { transform: rotate(180deg); }
   .home-foot { margin-top: 10px; }
   .home-down { display: none; }
 }
+
+/* --- the card front's four cells: fair chance, chance it loses, what $100 wins, when the odds were checked ------ */
+.cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.cell { position: relative; background: var(--paper); border-radius: var(--r-s); padding: 7px 8px 6px; min-width: 0; }
+.cell b { display: block; font: 750 17px/1.1 var(--head); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cell span { display: block; margin-top: 3px; font-size: 11.5px; line-height: 1.25; color: var(--ink-2); }
+.cell .q { position: absolute; top: 6px; right: 5px; }
+.cell b { padding-right: 14px; }
+@media (max-width: 400px) { .cell b { font-size: 16px; } .cell { padding: 6px 6px 5px; } .cell .q { right: 3px; } }
+@media (max-height: 700px) {
+  .cell { padding: 5px 7px; }
+  .cell b { font-size: 15px; }
+  .cell span { font-size: 11px; }
+}
+/* the snapshot uses the room the card has: charts when there's space, a row of squares when there isn't */
+.grow { container-type: size; }
+.bars { max-height: 260px; }
+.tcharts { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
+.tchart { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tchart .bars { margin-top: 12px; min-height: 30px; max-height: 120px; }
+.tlabel { margin: 0; font-size: 12.5px; color: var(--ink-2); }
+.tlabel b { color: var(--ink); }
+.snap .trows { display: none; }
+/* Room tiers, from the height the card leaves for the snapshot: full charts; then no team codes or values on the
+   small charts and one team line; then one row of squares per team or one strip for the bet. */
+@container (max-height: 190px) {
+  .snap-chips.teams > span:last-child { display: none; }
+  .tchart .bval, .tchart .bx { display: none; }
+  .tchart .bars { margin-top: 3px; }
+  .tlabel { font-size: 11.5px; }
+}
+@container (max-height: 135px) {
+  .snap .snap-chips { display: none; }
+  .snap .bx { display: none; }
+}
+@container (max-height: 112px) {
+  .snap .tcharts { display: none; }
+  .snap .trows { display: flex; }
+}
+@container (max-height: 84px) {
+  .snap .bars { display: none; }
+  .snap .snap-mini { display: flex; }
+}
+/* the back: past games, open, with buttons for how far back */
+.seg.small { margin: 8px 0 0; padding: 3px; }
+.seg.small button { min-height: 34px; font-size: 13.5px; }
+.seg.small + .seg.small { margin-top: 6px; }
+.hist-body .snap-line { margin: 2px 0 0; }
+.hist-log { margin-top: 10px; max-height: 340px; overflow-y: auto; }
+.hist-log thead th { position: sticky; top: 0; background: var(--card); }
+.kv.two { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; }
+.kv.two > div { flex-direction: column; gap: 1px; padding: 6px 0; font-size: 13.5px; }
+.kv.two > div:last-child { border-bottom: 1px solid var(--rule-2); }
+.kv.two b { text-align: left; }
+.points.tight { gap: 6px; font-size: 14px; margin-bottom: 6px; }
+.wsum { margin: 0 0 8px; }
+.snap-note { margin: 2px 0 0; color: var(--ink-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+.snap-books { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--ink-2); }
+.snap-books b { color: var(--ink); }
+@container (max-height: 135px) { .snap-note { -webkit-line-clamp: 2; } .snap .label, .snap-books { display: none; } }

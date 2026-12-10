@@ -48,10 +48,15 @@ STRATEGIES = {
     "favorite": "Always the favorite",
     "random": "Random side",
 }
-SCOUT_NAMES = {"price": "Price scout (outlier prices)", "market": "Market scout (longshot bias)",
-               "logic": "Logic scout (linked markets)", "forecaster": "Forecaster (model)",
-               "props": "Props scout (player props)", "pickem": "Pick'em scout (PrizePicks 2-pick)",
-               "props_v1": "Props scout, first model (to Dec 6)"}
+SCOUT_NAMES = {"price": "Price agent (outlier prices)", "market": "Market agent (longshot bias)",
+               "logic": "Logic agent (linked markets)", "forecaster": "Forecaster (model)",
+               "props": "Props agent (player props)", "pickem": "Pick'em agent (PrizePicks 2-pick)",
+               "props_v1": "Props agent, first model (retired Dec 6)"}
+# Models taken out of service. The props agent's first model saw edges that weren't there (evals/hillclimb.md,
+# round 6). Its picks stay in the ledger (it can't be edited) and in its own Scoreboard section, but not in the
+# agents' record: the picks came from a known bug, not from the strategy. They broke about even, so leaving them
+# out makes the record look worse, not better.
+RETIRED = {"props_v1"}
 
 
 # --- small statistics ------------------------------------------------------------------------------------
@@ -270,10 +275,12 @@ def agent_items(entries: list[dict]) -> list[dict]:
         p, g = e["body"], grades.get(e["seq"])
         is_props = p["scout"] == "props"
         status = "open" if g is None else "void" if g["result"] == "void" else "graded"
+        group = "props_v1" if is_props and propsfix.period(p) == "before" else p["scout"]
         out.append({
             "seq": e["seq"], "logged_at": e["logged_at"], "hash": e["hash"][:12], "status": status,
             "scout": p["scout"], "period": propsfix.period(p) if is_props else None,
-            "group": "props_v1" if is_props and propsfix.period(p) == "before" else p["scout"], "sport": p["sport"], "market": p["market"], "bet": p["bet"],
+            "group": group, "retired": group in RETIRED,
+            "sport": p["sport"], "market": p["market"], "bet": p["bet"],
             "player": p.get("player"), "venue": p["venue"], "venue_name": config.BOOK_NAMES.get(p["venue"], p["venue"]),
             "price_american": p["price_american"], "price_decimal": p["price_decimal"],
             "commence_time": p["commence_time"], "home_team": p["home_team"], "away_team": p["away_team"],
@@ -287,9 +294,12 @@ def agent_items(entries: list[dict]) -> list[dict]:
 
 
 def _agent_rows(items: list[dict]) -> list[dict]:
+    """One row per live agent plus their total. A retired model's picks stay in the ledger and on the page, but
+    they don't count toward the agents' record (their own section shows them)."""
+    items = [i for i in items if not i["retired"]]
     graded = [i for i in items if i["status"] == "graded"]
     rows = []
-    groups = sorted({i["group"] for i in items})           # the props scout's first model is its own row
+    groups = sorted({i["group"] for i in items})
     for s in groups:
         mine = [i for i in graded if i["group"] == s]
         row = summarize(mine, f"scout:{s}", SCOUT_NAMES.get(s, s), "agent")
@@ -305,7 +315,7 @@ def _agent_rows(items: list[dict]) -> list[dict]:
 
 
 def _agent_brier(items: list[dict]) -> dict | None:
-    scored = [i for i in items if i["status"] == "graded" and i["outcome"] is not None]
+    scored = [i for i in items if i["status"] == "graded" and i["outcome"] is not None and not i["retired"]]
     if not scored:
         return None
     outcomes = [i["outcome"] for i in scored]

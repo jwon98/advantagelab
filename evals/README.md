@@ -7,7 +7,7 @@ keys: `uv run pytest -q`.
 
 Each script writes its full output (every query, verdict and token count) to
 `evals/results/<name>_<date>.json` and prints a summary. The results from Dec 4 are committed, and
-DESIGN.md section 3 sums them up, and [hillclimb.md](hillclimb.md) has the six
+DESIGN.md section 3 sums them up, and [hillclimb.md](hillclimb.md) has the seven
 before-and-after rounds.
 
 | Script | Question it answers | Data | Cost per run |
@@ -15,7 +15,7 @@ before-and-after rounds.
 | `ask_eval.py` | Does each Ask question become a query that returns the right result, every time? | Synthetic record (`fixture.py`) + real game results | ~$0.17 (k = 3) |
 | `card_faithfulness.py` | What did the number checks drop on the live cards, and did anything wrong get shown? | Live cards in Firestore | Free (no model calls) |
 | `judge_trends.py` | Does each trend sentence say what its SQL computed? | Golden examples + live trends (+ fresh ones) | ~$0.10, ~$0.17 with `--fresh` |
-| `ladder_calibration.py` | Are the Market Scout's fair chances right on Kalshi rungs that settled? | Snapshots in the bucket | Free (no model calls) |
+| `ladder_calibration.py` | Are the Market agent's fair chances right on Kalshi rungs that settled? | Snapshots in the bucket | Free (no model calls) |
 
 ## Ask eval: gold set, pass@1, pass@k, pass^k
 
@@ -65,5 +65,5 @@ uv run python -m evals.ladder_calibration
 
 For every Kalshi ladder rung that settled, it takes the model's fair chance at the last sportsbook pull
 before the start and compares it with how the rung settled: Brier score of the model vs Kalshi's own mid
-price, calibration bins, and the Market Scout rule replayed. It reports nothing until games have settled
+price, calibration bins, and the Market agent rule replayed. It reports nothing until games have settled
 after a recorded pull.

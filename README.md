@@ -9,11 +9,11 @@ numbers, and grades every pick after the game against prices recorded before it 
 **Deployed app: https://advantagelab-git-1083514079301.us-east1.run.app** (sign in with a Columbia
 account). The design doc, with the eval results and costs, is [DESIGN.md](DESIGN.md).
 
-How it works in one breath: a collector job records odds every 5 minutes. Four scouts run in parallel
+How it works in one breath: a collector job records odds every 5 minutes. Four agents run in parallel
 on each new pull: three in plain code, plus a Forecaster that makes its own forecast with a language
-model, without seeing the odds. A fifth, the Props Scout, prices Kalshi's player-prop ladders from the
+model, without seeing the odds. A fifth, the Props agent, prices Kalshi's player-prop ladders from the
 sportsbooks' prop lines, one game at a time, about 3 hours before each start. On the same prop pull, the
-Pick'em Scout prices every PrizePicks pick from the sportsbooks' lines and looks for 2-pick entries worth
+Pick'em agent prices every PrizePicks pick from the sportsbooks' lines and looks for 2-pick entries worth
 more than PrizePicks' fixed 3x payout assumes. The feed's **PrizePicks** view shows every PrizePicks line priced
 that way and the best 2-pick pairs right now, plus PrizePicks' goblins and demons (easier and harder lines
 with their own payouts) with the payout a pair of them needs to break even. A Risk Manager keeps only bets with a positive expected value after fees,
@@ -35,24 +35,27 @@ The app is built for a phone but works on a desktop. The first page load after a
    - You should see: the feed reloads. Every card now shows a price at one of those two books
      ("Knicks win, at FanDuel, +120").
 3. Scroll down through five cards (scroll, swipe up, or press ↓). On each card, read the big number:
-   the estimated value per $100 at the best of your books, the fair chance vs the chance the price
-   implies, and the "chance this loses". Under it, a headline and small bars show how this exact bet
-   would have done lately, measured against the card's own line: for a player prop, the player's last games as bars
-   with the line drawn across ("Under 10 points in 4 straight games"), plus the season average and the
-   last 5. For a team bet, each team's recent results against this spread or total.
+   the estimated value per $100 at the best of your books. Under it, four cells: the fair chance, the
+   chance this loses, what a $100 bet wins, and when the odds were checked. Then a headline and bars show
+   how this exact bet would have done lately, measured against the card's own line: for a player prop,
+   the player's last 10 games with the line drawn across ("Under 10 points in 4 straight games"), plus
+   the season average, the last 5 and the season's hit count. For a spread or moneyline, the team's
+   margins. For a total, each team's game totals above or below the line. The chart grows or shrinks to
+   the room the screen has (a row of squares on small phones). Tap **Feed** or **Sportsbooks** again to
+   go back to the first card.
    - "Edge found" cards are the agents' picks. "Above your minimum" cards are best prices worth more
      than your minimum edge ($1 per $100 unless you change it). "Best price" cards cover every other
      upcoming game and player prop and usually show a small negative value, which is the books' cut.
      That is the honest normal case.
 4. Save two cards: swipe a card to the right, or tap **Save** (or press →). Pass one card: swipe left,
    tap **Pass**, or press ←. Tap **Undo** in the message at the bottom to take back the last swipe.
-5. Tap a card (or **More**) to flip it. The back shows everything about that one bet: the price against
-   the fair chance, what the agents think (the agent's pick if there is one, the Forecaster's view, and
-   every pro and con with the facts it cites), both teams' form this season, the latest injury news the
-   Forecaster found, the price at each of your books, and how the line moved. Player prop cards show
-   every sportsbook's line for that player on one chart, with the props model's curve, and the player's
-   whole season against this line: average, median, high and low, home and road, the record against this
-   opponent, and the game log. Tap **Back** to
+5. Tap a card (or **More**) to flip it. The back shows everything about that one bet: first the price
+   against the fair chance, then **Past games**: a chart and the game log against this card's line, with
+   **Last 10**, **Last 20** and **Season** buttons (and a button per team for totals), then the season
+   summary. Then what the agents think (the agent's pick if there is one, the Forecaster's view, short
+   pros and cons, and the facts behind them), both teams' form, the latest injury news the Forecaster
+   found, the price at each of your books, and how the line moved. Player prop cards also show every
+   sportsbook's line for that player on one chart, with the props model's curve. Tap **Back** to
    flip it again (or tap anywhere on the back). Tap **How we got this** under a trend to see its SQL and
    the result row. A small **?** next to a betting term (moneyline, spread, American odds, the books' cut,
    and more) explains it in plain words.
@@ -100,7 +103,7 @@ view says when the next lines are due.
        betting the same games (gray, under **For comparison**): **Best price card side**, **Always the
        favorite**, **Random side**. The dot is the average profit or loss on a $100 bet and the bar is the
        95% range. **Show as a table** adds closing line value and how often each beat the closing price.
-2. Tap a row, for example **Market scout**.
+2. Tap a row, for example **Market agent**.
    - You should see a popup: what the agent is, how it picks, the research behind it, how it did in plain
      words, and its latest picks.
 3. Below: **How your swipes did** (your saves vs your passes), and **Every pick, by game day**.
@@ -108,16 +111,16 @@ view says when the next lines are due.
      - **Can these grades be trusted?**: **Ledger check passed**, the number of entries and picks, and that
        every fingerprint (hash) matches. This re-checks the whole hash chain each time the page loads.
      - **Is the fair chance right?**: a calibration plot and Brier score.
-     - **Props scout: before and after the fix**: on Dec 6 a flaw in the props model was fixed. The
-       picks it made before stay in the ledger, shown apart: all of them, the ones the fixed model would
-       also have made, the ones it drops, and the picks since the fix. The list of dropped picks shows
-       each one's edge under the first and the fixed model.
+     - **The retired props model**: on Dec 6 a flaw in the props model was fixed and the first model was
+       retired. Its picks stay in the ledger (it can't be edited) but don't count in the agents' record.
+       The section shows all of them, the ones the fixed model would also have made, the ones it drops,
+       and the picks since the fix. The list of dropped picks shows each one's edge under both models.
      - **Forecaster vs the market**: the model's own forecasts, logged before each game, scored against
        the sportsbooks' view of the same games (Brier score, how far off the margin and total were).
        Until games finish it lists the latest forecasts and says no games are graded yet.
-     - **Logic scout**: how many Kalshi price pairs were checked for contradictions, how many crossed
+     - **Logic agent**: how many Kalshi price pairs were checked for contradictions, how many crossed
        before and after fees, and the closest one.
-     - **PrizePicks scout**: logged entries and how they did, or, until there are any, how many PrizePicks
+     - **PrizePicks agent**: logged entries and how they did, or, until there are any, how many PrizePicks
        picks were priced, the best one, and the 57.7% break-even. This section shows under **All** only.
 4. Tap **NBA** or **NFL** at the top to filter. Tap any **?** for a plain explanation.
 
@@ -126,12 +129,12 @@ says so rather than claiming a result.
 
 ### 3. Ask a question about the record in plain English
 
-1. Open the **Ask** tab. Tap the example **Which scout has the best average closing line value so far?**
+1. Open the **Ask** tab. Tap the example **Which agent has the best average closing line value so far?**
    (or type it and press **Ask**).
    - You should see, within about 5 to 30 seconds: the steps appear as they happen (loading the
      data, writing the query, the read-only check, rows returned, writing the answer). Then a short
      answer with "✓ Every number above was checked against the query result.", a table, and a bar
-     chart when there are two or more scouts to compare. Tap **How we got this** to see the exact SQL, the rows, the time and the tokens used.
+     chart when there are two or more agents to compare. Tap **How we got this** to see the exact SQL, the rows, the time and the tokens used.
    - If no picks have been graded yet, the answer says so plainly instead of making something up.
 2. Ask **How are my mock bets doing so far?** This reads only your own rows. Each question gets a fresh
    database that holds only the signed-in person's bets and swipes.
@@ -142,18 +145,18 @@ says so rather than claiming a result.
 
 | Group | Concept | Where to see it | File |
 |---|---|---|---|
-| Multi-agent | Parallel fan-out | The Price, Market, Logic and Forecaster scouts run in parallel on each pull, and the Props Scout on each prop pull. Each card shows which scout found it ("Outlier price", "Longshot bias", "Model", "Player prop"). The collector logs each scout's candidates, and the trace shows the four scouts side by side. | [advantagelab/scouts/\_\_init\_\_.py](advantagelab/scouts/__init__.py), [advantagelab/forecaster.py](advantagelab/forecaster.py), [advantagelab/scouts/props.py](advantagelab/scouts/props.py) |
+| Multi-agent | Parallel fan-out | The Price, Market, Logic and Forecaster agents run in parallel on each pull, and the Props agent on each prop pull. Each card shows which agent found it ("Outlier price", "Longshot bias", "Model", "Player prop"). The collector logs each agent's candidates, and the trace shows the four side by side. | [advantagelab/scouts/\_\_init\_\_.py](advantagelab/scouts/__init__.py), [advantagelab/forecaster.py](advantagelab/forecaster.py), [advantagelab/scouts/props.py](advantagelab/scouts/props.py) |
 | Multi-agent | Generator/critic | The Advocate writes pros, the Skeptic writes cons and critiques the pros, and the Editor writes the card. Shown on the back of a card (tap it to flip). | [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py) |
 | Text2SQL | Named entity matching | Kalshi spells players its own way ("Michael Porter Jr.") and the sportsbooks theirs. Code matches the two by normalized name (accents, punctuation and suffixes removed), then by a unique last name with the same first initial, and never guesses. Unmatched names are counted in each collector run ("players matched to Kalshi"). Teams are matched the same way from Kalshi's ticker codes. On the first real pull, 53 of 54 Kalshi players matched. The one miss had no sportsbook line. | [advantagelab/props.py](advantagelab/props.py), [advantagelab/kalshi_venue.py](advantagelab/kalshi_venue.py) |
 | Tools and harnesses | Human-in-the-loop approval | Nothing is bet without the user: swipe to save or pass (with undo), and a mock bet needs a confirm step. If the price changed since the user saw it, they must confirm the new price. | [static/js/feed.js](static/js/feed.js), [static/js/mockbet.js](static/js/mockbet.js), [advantagelab/mockbets.py](advantagelab/mockbets.py) |
-| Tools and harnesses | Guardrails | The Risk Manager's rules (rejections are logged with reasons). The Pick'em Scout's own rules: each pick 55–75%, 3+ books, a fresh line, gradeable, different games, no player twice, and the entry worth +$4 per $100. No number on a card unless code verified it against the cited facts or a re-run query. For game totals, no pro that rests on a trend pointing the other way. Read-only SQL with no file or network access. Banned words ("lock", "guaranteed"). Paper bets only. | [advantagelab/risk.py](advantagelab/risk.py), [advantagelab/pickem.py](advantagelab/pickem.py), [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py), [advantagelab/stats.py](advantagelab/stats.py) |
+| Tools and harnesses | Guardrails | The Risk Manager's rules (rejections are logged with reasons). The Pick'em agent's own rules: each pick 55–75%, 3+ books, a fresh line, gradeable, different games, no player twice, and the entry worth +$4 per $100. No number on a card unless code verified it against the cited facts or a re-run query. For game totals, no pro that rests on a trend pointing the other way. Read-only SQL with no file or network access. Banned words ("lock", "guaranteed"). Paper bets only. | [advantagelab/risk.py](advantagelab/risk.py), [advantagelab/pickem.py](advantagelab/pickem.py), [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py), [advantagelab/stats.py](advantagelab/stats.py) |
 | Memory and context | Memory across sessions | Your books, filters, saves, swipes and mock bets are kept per signed-in account (Identity-Aware Proxy email → Firestore). | [advantagelab/users.py](advantagelab/users.py) |
 | Text2SQL | Text2SQL with permissions on data access, and charts | The Ask tab. A fresh in-memory database per question holds the shared tables plus only your own `my_mock_bets` and `my_swipes`. The SQL, the result and a chart are shown. | [advantagelab/ask.py](advantagelab/ask.py), [static/js/ask.js](static/js/ask.js) |
 | Reasoning | Dynamic reasoning effort | Ask writes SQL at "low" reasoning, and a refused or failed query is retried once at "medium" (shown in the steps). Card writers run at "low", the Trend agent and the judge at "medium". The Forecaster runs its news search at "low" and its forecast at "high", the one step where reasoning is the product. Each span in the trace records its level. | [advantagelab/ask.py](advantagelab/ask.py), [advantagelab/cardbuilder.py](advantagelab/cardbuilder.py), [advantagelab/forecaster.py](advantagelab/forecaster.py) |
 | Evaluation | Offline eval suite with a gold dataset, pass@k and pass^k | 29 gold questions with hand-written SQL, each run 3 times: pass@1, pass@3, pass^3. Exact gold tests for all the betting math. | [evals/ask_eval.py](evals/ask_eval.py), [evals/ask_gold.json](evals/ask_gold.json), [tests/test_oddsmath.py](tests/test_oddsmath.py) |
 | Evaluation | Model-as-a-judge with a rubric and golden examples | Does each trend sentence say what its SQL computed? The judge is calibrated on 12 labeled examples first. | [evals/judge_trends.py](evals/judge_trends.py) |
-| Evaluation | Online evals and a hill-climbing write-up | Every pick is graded live against baselines on the Scoreboard, and every forecast against the market. Six before-and-after rounds are written up in evals/hillclimb.md. | [advantagelab/referee.py](advantagelab/referee.py), [advantagelab/scoreboard.py](advantagelab/scoreboard.py), [evals/hillclimb.md](evals/hillclimb.md) |
-| Observability | Tracing with OpenTelemetry, exported to Cloud Trace | Each collector run is one trace: the scouts fan out side by side, then the Risk Manager, the referee, and each card's Trend agent, Advocate, Skeptic and Editor, with tokens and reasoning level on each model call. Each Ask question is one trace too, and the Ask tab shows its trace id under "How we got this". Open Trace Explorer in the Google Cloud console to see them. | [advantagelab/tracing.py](advantagelab/tracing.py) |
+| Evaluation | Online evals and a hill-climbing write-up | Every pick is graded live against baselines on the Scoreboard, and every forecast against the market. Seven before-and-after rounds are written up in evals/hillclimb.md. | [advantagelab/referee.py](advantagelab/referee.py), [advantagelab/scoreboard.py](advantagelab/scoreboard.py), [evals/hillclimb.md](evals/hillclimb.md) |
+| Observability | Tracing with OpenTelemetry, exported to Cloud Trace | Each collector run is one trace: the edge-finding agents fan out side by side, then the Risk Manager, the referee, and each card's Trend agent, Advocate, Skeptic and Editor, with tokens and reasoning level on each model call. Each Ask question is one trace too, and the Ask tab shows its trace id under "How we got this". Open Trace Explorer in the Google Cloud console to see them. | [advantagelab/tracing.py](advantagelab/tracing.py) |
 
 Structured output (every model call returns JSON checked against a schema) is used throughout but isn't
 counted as a headline concept.
@@ -192,11 +195,11 @@ after the last game started), one "fill" pull goes ahead at any hour, so the fee
 games it returns. Player props cost 1 credit per game per prop type, so each game gets one prop pull
 about 3 hours before it starts, an earlier one for the feed and the PrizePicks tab (around 6 pm ET the evening
 before while 150+ credits are left, `PROPS_NEXT_DAY=off` to stop it, otherwise around 11 am ET that day. No
-scout runs on it, and it's skipped if it would crowd out the 3-hour pull), and a pull just before the
+agent runs on it, and it's skipped if it would crowd out the 3-hour pull), and a pull just before the
 start only if it got a prop pick, with
 their own daily cap (`PROPS_DAILY_CAP`) and a reserve (`PROPS_RESERVE`) so they never use the credits
 the game lines need. `PROPS=off` turns them off. PrizePicks' lines come in the same prop pull (it's one of
-the 10 books), so the Pick'em Scout costs no extra credits. `PICKEM=off` turns it off. For NBA games the
+the 10 books), so the Pick'em agent costs no extra credits. `PICKEM=off` turns it off. For NBA games the
 morning and 3-hour pulls also ask for the alternate points, rebounds and assists markets (3 more credits
 per game per pull). They hold PrizePicks' goblins and demons and every book's alternate ladder, and are
 saved apart (`altprops_*` files) so only the PrizePicks tab reads them. `PROPS_ALT=off` turns them off.
@@ -260,23 +263,23 @@ advantagelab/collector.py   what to pull and when, with the credit budget guard
 advantagelab/sources/       The Odds API and Kalshi clients, nflverse and balldontlie results
 advantagelab/snapshots.py   local + Cloud Storage snapshot files
 advantagelab/timeutil.py    UTC and US Eastern time helpers
-advantagelab/scouts/        the scouts, run in parallel (price.py: outlier prices across books,
+advantagelab/scouts/        the edge-finding agents ("scouts" in the code), run in parallel (price.py: outlier prices across books,
                             market.py: Kalshi ladder lines no sportsbook prices, favorite side only,
                             logic.py: linked Kalshi markets that contradict each other after fees,
                             props.py: Kalshi player-prop ladders against the sportsbooks' prop lines,
                             the Forecaster's candidates come from forecaster.py)
 advantagelab/props.py       the player-prop model (a curve per player fitted to the books' lines) and name matching
-advantagelab/pickem.py      the Pick'em Scout: PrizePicks picks priced from the books, best 2-pick entries, grading
+advantagelab/pickem.py      the Pick'em agent: PrizePicks picks priced from the books, best 2-pick entries, grading
                             by PrizePicks' rules from Kalshi's settled final stats, the Scoreboard section
 advantagelab/forecaster.py  the Forecaster: its own forecast per game from team stats and a news search,
                             without the odds, checked by code, logged before the game, graded vs the market
 advantagelab/tracing.py     OpenTelemetry spans (off unless TRACING=on), exported to Cloud Trace
-advantagelab/logicwatch.py  the Logic Scout's 30-minute sweep of props and more sports, and its tally
+advantagelab/logicwatch.py  the Logic agent's 30-minute sweep of props and more sports, and its tally
 advantagelab/ladder.py      the model that prices lines no sportsbook offers, from the books' main line
-advantagelab/candidates.py  the candidate format every scout returns (schema-checked)
+advantagelab/candidates.py  the candidate format every edge-finding agent returns (schema-checked)
 advantagelab/risk.py        Risk Manager: the rules a candidate must pass to become a pick
 advantagelab/ledger.py      append-only, hash-chained ledger of picks and grades (Firestore)
-advantagelab/pipeline.py    pull → scouts → Risk Manager → ledger, run by the collector
+advantagelab/pipeline.py    pull → agents → Risk Manager → ledger, run by the collector
 advantagelab/referee.py     grades picks after the game: result, closing line value, profit
 advantagelab/kalshi_venue.py  Kalshi contracts matched to the same games, priced with the fee included
 advantagelab/quotes.py      the newest recorded price for any bet at any venue (no paid calls)

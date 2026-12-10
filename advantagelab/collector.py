@@ -783,9 +783,9 @@ def print_report(rep: dict) -> None:
         if p.get("stage") == "pickem":
             pk = p["pickem"]
             if pk.get("error"):
-                print(f"  Pick'em scout failed: {pk['error']}")
+                print(f"  Pick'em agent failed: {pk['error']}")
                 continue
-            print(f"  Pick'em scout: {pk['legs']} PrizePicks legs priced, {pk['passed']} passed the guardrails, "
+            print(f"  Pick'em agent: {pk['legs']} PrizePicks legs priced, {pk['passed']} passed the guardrails, "
                   f"{len(pk['logged'])} entries logged; rejected: {pk['rejections']}")
             for e in pk["logged"]:
                 print(f"      #{e['seq']} {e['bet']}, +${e['ev_per_100']:.2f} per $100 (hash {e['hash']})")
@@ -793,7 +793,7 @@ def print_report(rep: dict) -> None:
                 print(f"      best leg: {leg['pick']} {leg['fair_prob']:.1%} ({leg['books']} books) {leg['rules_failed'] or ''}")
         elif p.get("stage") == "scout":
             pk = p["picks"]
-            print(f"  Props scout {p['sport']}: {pk['summary']}; players matched to Kalshi: {pk.get('matching')}")
+            print(f"  Props agent {p['sport']}: {pk['summary']}; players matched to Kalshi: {pk.get('matching')}")
             for e in pk.get("logged", []):
                 print(f"      #{e['seq']} {e['bet']} at {e['venue']} {e['price_american']:+d}, "
                       f"+${e['ev_per_100']:.2f} per $100 (hash {e['hash']})")
@@ -832,7 +832,7 @@ def print_report(rep: dict) -> None:
     if rep.get("cards"):
         print(f"  Cards: {rep['cards']}")
     if rep.get("logic"):
-        print(f"  Logic scout sweep: {rep['logic']}")
+        print(f"  Logic agent sweep: {rep['logic']}")
     if rep.get("baselines"):
         print(f"  Scoreboard baselines rebuilt: {rep['baselines']}")
     if rep.get("props_refit"):

@@ -10,18 +10,18 @@ export function render(view) {
     <h2>2. Find a fair chance</h2>
     <p>Every sportsbook builds a cut into its prices. We remove each book's cut and average the books. That's the "fair chance". Pinnacle and the offshore books count here because their prices are often the sharpest. Kalshi never does.</p>
 
-    <h2>3. Six scouts look for an edge</h2>
-    <p>Each scout hunts a different kind of mispriced bet. They run side by side on every new set of prices.</p>
+    <h2>3. Six agents look for an edge</h2>
+    <p>Each one hunts a different kind of mispriced bet. They run side by side on every new set of prices.</p>
     <dl class="scouts">
-      <dt>Price scout</dt>
+      <dt>Price agent</dt>
       <dd>One book pays more than the fair chance says it should. This is the best-supported idea: a 10-year backtest and real bets both made a small profit, until the books limited the accounts (<a href="https://arxiv.org/pdf/1710.02824" target="_blank" rel="noopener">Kaunitz and others, 2017</a>).</dd>
-      <dt>Market scout</dt>
+      <dt>Market agent</dt>
       <dd>Kalshi lists a ladder of lines for each game ("wins by over 1.5", "over 3.5" and so on). We price the lines the books don't offer with a bell curve around their main line, fee included, and only buy at 50¢ and up. Cheap Kalshi long shots lose most of the money put in (<a href="https://www.ucd.ie/economics/t4media/WP2025_19.pdf" target="_blank" rel="noopener">Bürgi, Deng and Whelan, 2025</a>).</dd>
-      <dt>Props scout</dt>
+      <dt>Props agent</dt>
       <dd>The same idea for player ladders ("Jayson Tatum: 25+ points"). A curve for each player is fitted to the books' over/unders and only used between their lines. Kalshi's own settlement grades the picks.</dd>
-      <dt>Pick'em scout</dt>
-      <dd>A PrizePicks 2-pick pays 3x when both picks hit, so each pick needs a 57.7% chance. The scout prices every pick from the books' lines for the same player and stat, and logs a pair only if it's worth $4 or more per $100. Goblins and demons are priced too, but never logged, because their payouts are set in the app and no data feed has them. In the feed's PrizePicks view you can build your own lineup of 2 to 6 picks and see what it's worth.</dd>
-      <dt>Logic scout</dt>
+      <dt>Pick'em agent</dt>
+      <dd>A PrizePicks 2-pick pays 3x when both picks hit, so each pick needs a 57.7% chance. It prices every pick from the books' lines for the same player and stat, and logs a pair only if it's worth $4 or more per $100. Goblins and demons are priced too, but never logged, because their payouts are set in the app and no data feed has them. In the feed's PrizePicks view you can build your own lineup of 2 to 6 picks and see what it's worth.</dd>
+      <dt>Logic agent</dt>
       <dd>Kalshi prices that contradict each other, like "wins by over 5.5" priced above "wins by over 3.5". If the gap beats the fees, buying both sides pays at least $1 for less than $1. Traders took about $40 million this way on Polymarket (<a href="https://arxiv.org/abs/2508.03474" target="_blank" rel="noopener">Saguillo and others, 2025</a>). Ours had found four by Dec 6, all in college games, worth about $1.50 in all.</dd>
       <dt>Forecaster</dt>
       <dd>A language model's own forecast from team stats and injury news, without seeing the odds. The best models about tie the market at best (<a href="https://arxiv.org/html/2510.17638v2" target="_blank" rel="noopener">Prophet Arena, 2025</a>), so it needs a bigger edge, and every forecast is graded against the market.</dd>
@@ -58,7 +58,6 @@ export function render(view) {
       <li>The books' prices are usually efficient, so most cards show a small expected loss. That's their cut.</li>
       <li>A few weeks of picks can't prove an edge. Expect wide error bars.</li>
       <li>Every fair chance is an estimate. Ladder and prop lines come from a bell-curve model, and real stats have longer tails.</li>
-      <li>Until Dec 6 the props model saw edges that weren't there. Its 41 earlier picks stay in the ledger, shown apart on the Scoreboard.</li>
       <li>The Forecaster's web search can surface the betting line, so it isn't strictly blind to the market.</li>
       <li>Books limit winning accounts, and PrizePicks' payouts vary by state. A paper edge may not be bettable.</li>
     </ul>

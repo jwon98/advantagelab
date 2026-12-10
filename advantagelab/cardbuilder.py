@@ -35,7 +35,8 @@ from advantagelab.timeutil import iso, parse
 
 log = logging.getLogger("advantagelab.cardbuilder")
 ET = ZoneInfo("America/New_York")
-CARD_VERSION = 3                    # 2: trends must state the threshold they compare against (evals/judge_trends.py)
+CARD_VERSION = 4                    # 2: trends must state the threshold they compare against (evals/judge_trends.py)
+#                                     4: the Editor keeps points to 14 words and the summary to 20
                                     # 3: only this bet type's trends, rates on trend facts, trend direction checked
 CARD_MIN_LEAD_MINUTES = 15          # no rewrites for games about to start
 TEAM_NAMES = sorted(set(NBA_TEAMS.values()) | set(NFL_TEAMS.values()), key=len, reverse=True)
@@ -175,7 +176,7 @@ def fact_sheet(card: dict, book, now: datetime) -> list[dict]:
                                      f"({q['venue_name']})"))
     p = card.get("pick")
     if p:
-        facts.append(fact("F11", f"An agent (the {card.get('tag', 'price').lower()} scout) logged this bet in the "
+        facts.append(fact("F11", f"An agent (the {card.get('tag', 'price').lower()} agent) logged this bet in the "
                                  f"ledger at {_et(p['logged_at'])}: {p['venue_name']} {_american(p['price_american'])}, "
                                  f"an estimated edge of {_money(p['ev_per_100'])} per $100 at the time", p["ev_per_100"]))
     if card.get("edge_gone"):
@@ -404,6 +405,9 @@ EDITOR_SYSTEM = f"""You are the Editor. Write the final words for a bet card fro
 Skeptic's cons. Return a one-sentence summary that is balanced and doesn't tell the reader to bet, then the
 2 or 3 strongest pros and the 2 or 3 strongest cons. You may tighten the wording, but keep each point's
 meaning and its fact ids. Drop a pro the Skeptic showed is weak, and any pro that favors the other side.
+The reader skims, so be brief: the summary is at most 20 words, and each point is one short sentence of at
+most 14 words with one idea. Lead with the reason, not the bet. Don't repeat a number another point already
+gives, and don't restate the bet or its price.
 {STYLE}"""
 
 

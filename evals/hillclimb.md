@@ -1,4 +1,4 @@
-# Hill-climbing: six rounds, measured before and after
+# Hill-climbing: seven rounds, measured before and after
 
 Moved here from DESIGN.md (which has a 1,000-word limit). Each round names what was wrong, the change, and the
 result on the same data.
@@ -42,7 +42,7 @@ rewrites all cards once after a version change. Result, real Gemini on the 7 car
 trends match their bet type, both Under cards use the "went under in only 33% / 36%" trends as cons, and
 no point was dropped. That's one small batch, not a full re-run of the card faithfulness eval.
 
-**5. The props model's reach (Dec 5).** The first run of the Props Scout on real prices (one NBA game,
+**5. The props model's reach (Dec 5).** The first run of the Props agent on real prices (one NBA game,
 one NFL game, 1,140 sportsbook prop rows, 556 Kalshi rows) gave 108 candidates and 11 picks, and the
 picks were mostly far tails: "Isaac TeSlaa under 50 receiving yards" at a fair chance of 1.000, "Kevin
 Huerter under 6 assists" at 0.99. Those are the model stretching a bell curve far past the lines any book
@@ -64,18 +64,18 @@ gave a held-out check (11 lines): the ratio missed the books by 9.3 points on av
 by more than 5). Square-root scaling missed by 1.5 on average (4 at worst, 0 over 5). Change: borrowed widths
 scale with the square root of the center, and a rung gets no fair chance when a book that prices its exact
 line disagrees with the model by more than 5 points. Result on the same pull: 4 candidates and 0 picks
-instead of 1, and the Pick'em Scout's legs didn't change (their widths were fitted, not borrowed). Pick #41
+instead of 1, and the Pick'em agent's legs didn't change (their widths were fitted, not borrowed). Pick #41
 stays in the ledger, because the ledger is append-only, and it will be graded like any other pick. It's the
-honest record of what the scout did before the fix. One pull is a small check, so the guardrail stays on
+honest record of what the agent did before the fix. One pull is a small check, so the guardrail stays on
 whatever the scaling.
 
-The fix wasn't deployed until Dec 6, and the scout kept logging in the meantime: 41 prop picks on Dec 5–6,
+The fix wasn't deployed until Dec 6, and the agent kept logging in the meantime: 41 prop picks on Dec 5–6,
 33 of them on a borrowed width. Re-priced with the fixed model on the same pulls they came from, 31 of the
 41 fall below the +$2 minimum, and 10 would still be picks. Those 41 stay in the ledger and are graded. The
 props results before the fix mostly measure the bug, not the idea, so read them that way.
 
-The Scoreboard now keeps them apart (`advantagelab/propsfix.py`). The main chart shows the Props Scout as
-two rows, "first model (to Dec 6)" and the fixed scout, split at the first collector run on the fixed model
+The Scoreboard now keeps them apart (`advantagelab/propsfix.py`). The main chart shows the Props agent as
+two rows, "first model (to Dec 6)" and the fixed agent, split at the first collector run on the fixed model
 (4:10 pm ET Dec 6). A "before and after the fix" section re-prices every earlier pick with the fixed model,
 on the stored pull the pick came from and at the same Kalshi price, once, and saves the verdicts to
 `derived/props_refit.json`. With 40 of the 41 graded (Dec 6, evening): the 10 picks the fix keeps went 7–3,
@@ -85,3 +85,17 @@ doesn't prove anything by itself. The evidence for the fix is the price check ab
 No props pick has been logged since the fix through Dec 6 (8 pm ET). Ask can split them too: the picks table
 has a `props_model` column ('first' or 'fixed').
 
+
+On Dec 10 the first props model was retired. Its 41 picks stay in the ledger (it can't be edited) and in
+their own Scoreboard section, but they no longer count toward the agents' record: they came from a known bug,
+not from the strategy. They went 25–16, +$0.96 per $100, about even, so leaving them out makes the record
+look worse, not better (−$8.78 → −$13.27 per $100 on the Dec 10 data). `scoreboard.RETIRED` lists retired
+models.
+
+**7. Shorter card words (Dec 10).** The pros and cons on the back of a card ran up to 30 words each and
+repeated the price and the break-even chance, so they were slow to skim. Change: the Editor keeps each point
+to one sentence of at most 14 words with one idea, the summary to 20, and doesn't repeat a number another
+point gives (CARD_VERSION 4, so every card was rewritten). Result on 4 live cards with real Gemini: every
+point 14 words or fewer (mean 11.9), 0 points dropped by the number check, about the same tokens per card.
+The card also stopped listing each point's cited facts under it. They're one tap away under "The facts
+behind these".

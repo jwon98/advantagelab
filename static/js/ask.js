@@ -8,7 +8,7 @@ import { explain } from "./sheet.js";
 // What there is to ask about: one tile per table. A tap puts a starter question in the box, ready to edit or send.
 const TOPICS = [
   { t: "picks", name: "Agent picks", unit: "picks", d: "Every pick in the ledger and how it did",
-    q: "Which scout has the best average closing line value so far?" },
+    q: "Which agent has the best average closing line value so far?" },
   { t: "baseline_bets", name: "Baselines", unit: "bets", d: "Simple strategies on the same games",
     q: "How did each baseline strategy do, by sport?" },
   { t: "forecasts", name: "Forecasts", unit: "games", d: "The Forecaster next to the market",
@@ -16,7 +16,7 @@ const TOPICS = [
   { t: "team_games", name: "Game results", unit: "games", d: "NFL and NBA scores this season",
     q: "Which NFL teams covered the spread most often at home this season?" },
   { t: "logic_checks", name: "Linked markets", unit: "checks", d: "Kalshi prices that disagree",
-    q: "How many market pairs did the logic scout check of each type, and did any pay after fees?" },
+    q: "How many market pairs did the Logic agent check of each type, and did any pay after fees?" },
   { t: "pickem_entries", name: "PrizePicks entries", unit: "entries", d: "The agent's 2-pick entries",
     q: "How many PrizePicks entries has the agent made, and how did they do?" },
   { t: "my_mock_bets", name: "Your mock bets", unit: "bets", d: "Only yours, nobody else's", mine: true,
@@ -139,7 +139,7 @@ export async function render(view, { isCurrent }) {
     <p class="lede">Questions about the agents' record, the baselines, game results, or your own bets. Each answer comes from a database query you can read <button class="q" type="button" data-explain="ask" aria-label="How does Ask work?">?</button>.</p>
     <form class="ask-form" autocomplete="off">
       <label class="sr" for="ask-input">Your question</label>
-      <input id="ask-input" name="q" type="text" maxlength="300" placeholder="Which scout has the best average closing line value?" required>
+      <input id="ask-input" name="q" type="text" maxlength="300" placeholder="Which agent has the best average closing line value?" required>
       <button class="btn primary" type="submit">Ask</button>
     </form>
     <div class="chips ask-examples" aria-label="Example questions">${info.examples.map((q) => `<button class="chip" type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>

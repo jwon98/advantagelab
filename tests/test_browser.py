@@ -237,13 +237,13 @@ def test_scoreboard_rows_filter_and_tooltip(page, graded, server):
     page.goto(server + "/?noprefetch#/scoreboard")
     page.wait_for_selector(".rc")
     labels = page.locator(".rc .rc-row:not(.rc-axis) .rc-label b").all_inner_texts()
-    assert labels[:4] == ["Price scout (outlier prices)", "Best price card side", "Always the favorite", "Random side"]
+    assert labels[:4] == ["Price agent (outlier prices)", "Best price card side", "Always the favorite", "Random side"]
     assert page.locator(".rc .rc-group").all_inner_texts() == ["Agents", "For comparison"]
     assert "If you'd bet $100 on every agent pick" in page.locator(".sb-summary").inner_text()
     # a row opens what that agent is, how it picks and how it did
     page.locator(".rc-row[data-key='scout:price']").click()
     sheet = page.locator(".sheet")
-    assert "Price scout" in sheet.inner_text() and "How it picks" in sheet.inner_text() and "How it did" in sheet.inner_text()
+    assert "Price agent" in sheet.inner_text() and "How it picks" in sheet.inner_text() and "How it did" in sheet.inner_text()
     assert "Kaunitz" in sheet.inner_text()
     page.keyboard.press("Escape")
     page.locator(".rc-row[data-key=random]").focus()
@@ -258,8 +258,8 @@ def test_scoreboard_rows_filter_and_tooltip(page, graded, server):
     assert "Most common reasons" in page.locator(".sb").inner_text()
     assert page.locator(".cal .cal-dot").count() >= 1
     text = page.locator(".sb").inner_text()
-    assert "Logic scout" in text and "Free bets after fees" in text and "Over 210.5" in text and "$0.07 profit per pair" in text
-    page.get_by_role("button", name="How does the logic scout work?").click()
+    assert "Logic agent" in text and "Free bets after fees" in text and "Over 210.5" in text and "$0.07 profit per pair" in text
+    page.get_by_role("button", name="How does the Logic agent work?").click()
     assert "pays at least $1 whatever happens" in page.locator(".sheet").inner_text()
     page.keyboard.press("Escape")
     page.mouse.move(0, 0)                                    # off the page, so no hover competes with the focus
@@ -310,7 +310,8 @@ def test_card_words_trend_sheet_and_details(written, page, browser, server):
     back = first.locator(".back")
     text = back.inner_text()
     assert "What the agents think" in text and "A small positive value" in text
-    assert back.locator(".points .cites span").count() >= 3
+    assert back.locator(".facts-list li").count() >= 3                 # the facts behind the points, folded away
+    assert back.locator(".points .cites").count() == 0
     assert "61%" not in text and "lock" not in text.lower()                  # dropped by the checks
     back.get_by_role("button", name="How we got this").click()
     assert "The query" in page.locator(".sheet").inner_text()
@@ -324,9 +325,12 @@ def test_card_words_trend_sheet_and_details(written, page, browser, server):
     small.goto(server + "/?noprefetch#/feed")
     small.wait_for_selector(".card")
     c = small.locator(".reel .card").first
-    # a short phone keeps the snapshot headline and its compact strip, and leaves the words for the back
-    assert c.locator(".snap .snap-line").is_visible() and c.locator(".snap-mini").is_visible()
-    assert not c.locator(".bars").first.is_visible() and not c.locator(".words").is_visible()
+    # a short phone keeps the snapshot headline, the bars if there's room for them or else the compact strip
+    # (never both), and leaves the words for the back
+    assert c.locator(".snap .snap-line").is_visible() and not c.locator(".words").is_visible()
+    assert c.locator(".snap .bars").first.is_visible() != c.locator(".snap-mini").is_visible()
+    grow_h = c.locator(".grow").bounding_box()["height"]
+    assert c.locator(".snap-mini").is_visible() == (grow_h <= 84)
     head, grow = c.locator(".snap .snap-line").bounding_box(), c.locator(".grow").bounding_box()
     assert head["y"] + head["height"] <= grow["y"] + grow["height"] + 1      # never clipped
     box = c.locator(".card-foot").bounding_box()
@@ -553,7 +557,7 @@ def test_flip_card_back_and_bring_back_passed_cards(page, market):
     page.wait_for_selector(".card.flipped .back .bsec")
     back = first.locator(".back")
     text = back.inner_text()
-    for heading in ("The price", "What the agents think", "The agent's pick", "Team form", "Prices at your books",
+    for heading in ("The price", "What the agents think", "Agent pick, logged", "Team form", "Prices at your books",
                     "How these numbers are made"):
         assert heading in text
     assert back.locator(".pbar .pbar-tick").count() == 1 and back.locator(".hbar").count() >= 1
@@ -766,15 +770,15 @@ def test_injury_news_is_parsed_into_teams_and_statuses(page):
 
 # --- home, and the stats snapshot on the front of a card -------------------------------------------------------
 
-def season_games():
-    """Ten finished games for each team in the fixture, so every game-line card has a snapshot."""
+def season_games(n=10):
+    """`n` finished games for each team in the fixture (ending Dec 2), so every game-line card has a snapshot."""
     from datetime import date
 
     from tests.oddsrows import AWAY, HOME
 
     gs = []
-    for i in range(10):
-        d = (date(2026, 11, 14) + timedelta(days=2 * i)).isoformat()
+    for i in range(n):
+        d = (date(2026, 12, 2) - timedelta(days=2 * (n - 1 - i))).isoformat()
         gs.append({"sport": "basketball_nba", "game_id": f"h{i}", "season": 2026, "game_date": d, "home_team": HOME,
                    "away_team": "Miami Heat", "home_score": 112 if i % 3 else 101, "away_score": 104,
                    "playoff": False, "neutral": False})
@@ -827,12 +831,37 @@ def test_the_back_of_a_card_has_the_season_against_this_line(page, market, monke
 
     from advantagelab import snapshot
 
-    monkeypatch.setattr(stats, "load_doc", lambda sport, max_age=600: {"games": season_games()} if sport == "basketball_nba" else None)
+    monkeypatch.setattr(stats, "load_doc", lambda sport, max_age=600: {"games": season_games(24)} if sport == "basketball_nba" else None)
     snapshot.clear_cache()                                             # the first load cached an empty season
     page.reload()
     page.wait_for_selector(".reel .card .snap")
     first = page.locator(".reel .card").first
     first.locator("[data-flip]").click()
-    page.wait_for_selector(".card.flipped .back-body .kv")
-    back = first.locator(".back-body").inner_text()
-    assert "This bet in past games" in back and "Would have won, this season" in back
+    page.wait_for_selector(".card.flipped .back-body [data-hist]")
+    hist = first.locator("[data-hist]")
+    # right after the price, open: a chart and the game log for the last 10, then buttons for 20 and the season
+    heads = first.locator(".back-body .bsec h3").all_inner_texts()
+    assert heads[0] == "The price" and heads[1].startswith("Past games")
+    assert hist.locator(".hist-log tbody tr").count() == 10 and hist.locator(".bars-tall .bcol").count() == 10
+    assert "of the last 10 games" in hist.locator(".snap-line").inner_text()
+    hist.get_by_role("button", name="Last 20").click()
+    assert hist.locator(".hist-log tbody tr").count() == 20 and hist.locator(".bars-tall .bcol").count() == 20
+    hist.get_by_role("button", name="Season (24)").click()
+    assert hist.locator(".hist-log tbody tr").count() == 24
+    assert "24 games this season" in hist.locator(".snap-line").inner_text()
+    assert first.evaluate("el => el.classList.contains('flipped')")     # the buttons don't flip the card back
+    assert "Record" in hist.inner_text() and "Context, not a prediction" in hist.inner_text()
+
+
+def test_tapping_the_feed_again_goes_back_to_the_first_card(page, market):
+    page.wait_for_selector(".reel .card")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    page.wait_for_function("document.getElementById('reel').scrollTop > 100")
+    page.locator(".feed-switch a", has_text="Sportsbooks").click()
+    page.wait_for_function("document.getElementById('reel').scrollTop < 2")
+    assert page.evaluate("location.hash") == "#/feed"
+    page.keyboard.press("ArrowDown")
+    page.wait_for_function("document.getElementById('reel').scrollTop > 100")
+    page.locator(".tabbar a[data-tab=feed]").click()
+    page.wait_for_function("document.getElementById('reel').scrollTop < 2")

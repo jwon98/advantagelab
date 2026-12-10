@@ -5,8 +5,8 @@ The first props model gave players without their own ladder of lines a width bor
 weren't there. On Dec 6 (evals/hillclimb.md, round 6) the borrowed width became k·sqrt(average), and a model price
 that disagrees with a sportsbook on the exact line by more than 5 points gives no fair chance at all.
 
-The ledger is append-only, so the picks the first model made stay in it and are graded like any other. This
-module keeps them apart on the Scoreboard:
+The ledger is append-only, so the picks the first model made stay in it and are graded like any other. The first
+model is retired (scoreboard.RETIRED): its picks don't count in the agents' record. This module shows them apart:
 
   before    picks priced before FIX_AT, by the first model
   after     picks priced from FIX_AT on, by the fixed model
@@ -123,8 +123,8 @@ def view(items: list[dict], refit: dict | None, summarize) -> dict | None:
         "dropped": [i for i in mine if (verdicts.get(str(i["seq"])) or {}).get("verdict") == "dropped"],
         "after": [i for i in mine if i["period"] == "after"],
     }
-    labels = {"before": f"Before the fix (to {FIX_DAY})", "kept": "Before, and the fixed model agrees",
-              "dropped": "Before, and the fixed model drops it", "after": f"After the fix ({FIX_DAY} on)"}
+    labels = {"before": f"First model, retired {FIX_DAY}", "kept": "First model, and the fixed one agrees",
+              "dropped": "First model, and the fixed one drops it", "after": f"Fixed model ({FIX_DAY} on)"}
     rows = []
     for key, group in groups.items():
         graded = [i for i in group if i["status"] == "graded"]

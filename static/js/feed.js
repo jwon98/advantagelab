@@ -19,12 +19,15 @@ const MARKET_NAMES = {
 };
 // The feed's bet-type switches. "props" covers every player prop.
 const BET_TYPES = { h2h: "Moneyline", spreads: "Spread", totals: "Total", props: "Player props" };
+const AGENTS = { price: "Price agent", market: "Market agent", props: "Props agent", forecaster: "Forecaster", pickem: "Pick'em agent" };
 const isProp = (c) => String(c.market || "").startsWith("player_");
 const HELP = `<a href="https://www.ncpgambling.org/help-treatment/national-problem-gambling-helpline/" target="_blank" rel="noopener">1-800-MY-RESET</a>`;
 const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const clock = (iso) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase();
 const decOf = (a) => (a > 0 ? 1 + a / 100 : 1 + 100 / -a);
+const dollars = (v) => `$${Math.round(v)}`;
+const agoShort = (m) => (m == null ? "n/a" : m < 1 ? "now" : m < 90 ? `${Math.round(m)} min` : m < 36 * 60 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`);
 // A "?" that opens a plain explanation (sheet.js GLOSSARY).
 const q = (key, label) => `<button class="q" type="button" data-explain="${key}" aria-label="${esc(label)}">?</button>`;
 const marketQ = (m) => (m === "h2h" ? q("moneyline", "What is a moneyline bet?") : m === "spreads" ? q("spread", "What is a spread?")
@@ -78,16 +81,20 @@ function barsHtml(bars, line, { margin = false, codes = true, unit = "", lineLab
     const v = b.value, h = Math.max(Math.abs(y(v) - y(0)), 1.2);
     const bottom = v >= 0 ? y(0) : y(v);
     const label = v >= 0 ? `bottom:${(y(v) + 1).toFixed(1)}%` : `top:${(100 - y(v) + 1).toFixed(1)}%`;
-    const tip = `${day(b.date)} ${b.home ? "vs" : "at"} ${b.opp}: ${margin ? (v > 0 ? "won by " : v < 0 ? "lost by " : "tied ") + fmtN(Math.abs(v)) : fmtN(v) + unit}, ${outWord(b.hit)}`;
+    const shown = b.label ?? `${margin && v > 0 ? "+" : ""}${fmtN(v)}${b.floor ? "+" : ""}`;
+    const tip = `${day(b.date)} ${b.home ? "vs" : "at"} ${b.opp}: ${b.label != null ? `${b.label}${unit}` : margin ? (v > 0 ? "won by " : v < 0 ? "lost by " : "tied ") + fmtN(Math.abs(v)) : fmtN(v) + unit}, ${outWord(b.hit)}`;
     return `<div class="bcol" style="left:${(100 * i / n).toFixed(2)}%;width:${(100 / n).toFixed(2)}%" title="${esc(tip)}">
       <span class="bfill ${outcome(b.hit)}" style="bottom:${bottom.toFixed(1)}%;height:${h.toFixed(1)}%"></span>
-      <span class="bval" style="${label}">${margin && v > 0 ? "+" : ""}${fmtN(v)}</span></div>`;
+      <span class="bval" style="${label}">${esc(shown)}</span></div>`;
   }).join("");
   const zero = margin ? `<span class="bzero" style="bottom:${y(0).toFixed(1)}%"></span>` : "";
   const ln = `<span class="bline" style="bottom:${y(line).toFixed(1)}%"><i>${esc(lineLabel ?? fmtN(line))}</i></span>`;
   const xs = codes ? `<div class="bx">${bars.map((b) => `<span title="${b.home ? "vs" : "at"} ${esc(b.opp)}">${esc(b.code || b.opp.slice(0, 3).toUpperCase())}</span>`).join("")}</div>` : "";
-  return `<div class="bars" role="img" aria-label="${esc(`${n} games, oldest to newest: ${bars.map((b) => `${margin && b.value > 0 ? "+" : ""}${fmtN(b.value)} (${outWord(b.hit)})`).join(", ")}. Line at ${lineLabel ?? fmtN(line)}.`)}">${zero}${cols}${ln}</div>${xs}`;
+  return `<div class="bars" role="img" aria-label="${esc(`${n} games, oldest to newest: ${bars.map((b) => `${b.label ?? `${margin && b.value > 0 ? "+" : ""}${fmtN(b.value)}`} (${outWord(b.hit)})`).join(", ")}. Line at ${lineLabel ?? fmtN(line)}.`)}">${zero}${cols}${ln}</div>${xs}`;
 }
+
+// A game total as a bar above or below the bet's line (zero), labeled with the total itself.
+const totalBars = (games, line) => games.map((g) => ({ ...g, value: g.value - line, label: fmtN(g.value) }));
 
 // The line in the card's own words: Kalshi's "10+" or "under 10", a sportsbook's "22.5".
 const propLine = (c, s) => (c.venue === "kalshi" && s.line % 1 ? (s.side === "Over" ? `${Math.ceil(s.line)}+` : `under ${Math.ceil(s.line)}`) : fmtN(s.line));
@@ -103,7 +110,10 @@ const formStrip = (form) => `<span class="strip mini">${form.slice().reverse().m
 
 function snapHtml(c) {
   const s = c.snapshot;
-  if (!s) return isProp(c) ? `<p class="tiny muted snap-none">Not enough of ${esc(c.player)}'s games in our results yet to show recent form.</p>` : "";
+  // No history for this player yet: say where the chance comes from instead, and what each of your books pays.
+  if (!s) return isProp(c) ? `<div class="snap"><p class="snap-line">No past games for ${esc(c.player)} yet ${q("snapshot", "What are these past games?")}</p>
+      ${c.fair_note ? `<p class="small snap-note">${esc(c.fair_note)}</p>` : ""}
+      ${c.books.length ? `<p class="label" style="margin:6px 0 2px">Your books</p><div class="snap-books">${c.books.map((b) => `<span><b class="num">${american(b.price_american)}</b> ${esc(b.venue_name)}</span>`).join("")}</div>` : ""}</div>` : "";
   // The headline says what happened (and the count), the chips give the averages, the bars show each game.
   const head = (text) => `<p class="snap-line">${esc(text)} ${q("snapshot", "What are these past games?")}</p>`;
   if (s.kind === "player") {
@@ -111,7 +121,7 @@ function snapHtml(c) {
     const lineLabel = propLine(c, s);
     const vs = s.vs && s.vs.n ? `<span><b class="num">${fmtN(s.vs.avg)}</b> vs ${esc(s.opp_short)} (${s.vs.n})</span>` : "";
     return `<div class="snap">${head(s.headline)}
-      <div class="snap-chips"><span><b class="num">${fmtN(s.season_avg)}</b> season avg</span>${s.n_season > 5 ? `<span><b class="num">${fmtN(s.last5_avg)}</b> last 5</span>` : ""}${vs}</div>
+      <div class="snap-chips"><span><b class="num">${fmtN(s.season_avg)}</b> season avg</span>${s.n_season > 5 ? `<span><b class="num">${fmtN(s.last5_avg)}</b> last 5</span>` : ""}${s.n_season > s.n_last ? `<span><b class="num">${s.season_hits} of ${s.n_season}</b> this season</span>` : ""}${vs}</div>
       ${barsHtml(s.bars, s.line, { unit, lineLabel })}${miniHtml(s)}</div>`;
   }
   const [a, h] = s.teams;
@@ -125,55 +135,112 @@ function snapHtml(c) {
   }
   if (s.chart === "totals") {
     const rows = s.totals.map((p) => `<div class="trow"><b>${esc(p.short)}</b>${stripHtml(p.strip)}<span class="num">${p.hits}/${p.n}</span><span class="muted num">avg ${fmtN(p.avg_total)}</span></div>`).join("");
+    const charts = s.totals.filter((p) => p.games && p.games.length).map((p) => `<div class="tchart">
+        <p class="tlabel"><b>${esc(p.short)}</b> games: ${s.word} in ${p.hits} of ${p.n}, average ${fmtN(p.avg_total)}</p>
+        ${barsHtml(totalBars(p.games.slice(0, 10).reverse(), s.line), 0, { margin: true, lineLabel: fmtN(s.line) })}</div>`).join("");
     return `<div class="snap">${head(s.headline)}
-      <div class="trows">${rows}</div></div>`;
+      <div class="trows">${rows}</div>${charts ? `<div class="tcharts">${charts}</div>` : ""}</div>`;
   }
   return "";
 }
 
-// The back: the same history in full (season log and summary numbers for a player, season counts for a team bet).
+// The back: the history in full, right after the price. A chart and the game log, open, for the last 10 games,
+// the last 20 or the whole season (the buttons swap them in place), then the season's summary numbers.
+const RANGES = [[10, "Last 10"], [20, "Last 20"], [0, "Season"]];
+const histView = new WeakMap();             // card → { range, team } while its back is open
+
+function histGames(s, v) {
+  if (s.kind === "player" || s.chart === "margin") return s.games || [];
+  if (s.chart === "totals") return (s.totals[v.team] || {}).games || [];
+  return [];
+}
+
+function histBody(c, v) {
+  const s = c.snapshot;
+  const all = histGames(s, v);
+  const shown = v.range ? all.slice(0, v.range) : all;
+  const ranges = RANGES.filter(([k]) => k === 0 || k < all.length);
+  const hits = shown.filter((g) => g.hit === true).length;
+  const span = v.range && v.range < all.length ? `the last ${shown.length} games` : `${all.length} games this season`;
+  const rate = shown.length ? ` (${Math.round(100 * hits / shown.length)}%)` : "";
+  const kv = (rows) => `<div class="kv two">${rows.filter(Boolean).map(([k, val]) => `<div><span>${k}</span><b class="num">${val}</b></div>`).join("")}</div>`;
+  const seg = (items, key, cur) => `<div class="seg small${items.length === 3 ? " three" : ""}" role="group">${items.map(([k, label]) =>
+    `<button type="button" data-${key}="${k}" aria-pressed="${k === cur}">${esc(label)}</button>`).join("")}</div>`;
+  const controls = `${s.chart === "totals" ? seg(s.totals.map((t, i) => [i, `${t.short} games`]), "team", v.team) : ""}
+    ${ranges.length > 1 ? seg(ranges.map(([k, label]) => [k, k ? label : `Season (${all.length})`]), "range", v.range) : ""}`;
+  const res = (g) => `<span class="res ${outcome(g.hit)}">${g.hit === true ? "Won" : g.hit === false ? "Lost" : "Push"}</span>`;
+  const vsOpp = (g) => `${g.home ? "vs" : "at"} ${esc(g.code || g.opp)}`;
+  const score = (g) => `${g.pf > g.pa ? "W" : g.pf < g.pa ? "L" : "T"} ${g.pf}–${g.pa}`;
+  let head, chart, table, summary, note;
+  if (s.kind === "player") {
+    const stat = s.stat[0].toUpperCase() + s.stat.slice(1);
+    head = `${esc(s.phrase)} in ${hits} of ${span}${rate}`;
+    chart = barsHtml(shown.slice().reverse(), s.line, { codes: shown.length <= 20, unit: ` ${s.stat}`, lineLabel: propLine(c, s) });
+    table = `<thead><tr><th scope="col">Date</th><th scope="col">Game</th><th scope="col">${esc(stat)}</th><th scope="col">This bet</th></tr></thead>
+      <tbody>${shown.map((g) => `<tr><th scope="row">${esc(day(g.date))}</th><td>${vsOpp(g)}</td><td>${fmtN(g.value)}${g.floor ? "+" : ""}</td><td>${res(g)}</td></tr>`).join("")}</tbody>`;
+    summary = kv([
+      ["Season average", `${fmtN(s.season_avg)}`], ["Median", fmtN(s.median)], ["Last 5 average", fmtN(s.last5_avg)],
+      ["High, low", `${fmtN(s.high)}, ${fmtN(s.low)}`],
+      s.n_home && s.n_road ? ["Home, road", `${fmtN(s.home_avg)}, ${fmtN(s.road_avg)}`] : null,
+      s.sd != null ? [`Swing ${q("sd", "What is the game to game spread?")}`, `± ${fmtN(s.sd)}`] : null,
+      s.vs && s.vs.n ? [`vs ${esc(s.opp_short)}`, `${fmtN(s.vs.avg)} avg, ${s.vs.hits} of ${s.vs.n}`] : null,
+      s.streak >= 2 ? ["Current run", `${s.streak} straight`] : null,
+    ]);
+    note = c.sport === "basketball_nba"
+      ? `From Kalshi's settled player markets, so only games Kalshi listed.${shown.some((g) => g.floor) ? " A + means he cleared every Kalshi line, so only the floor is known." : ""}`
+      : "From nflverse weekly player stats.";
+  } else if (s.chart === "margin") {
+    const f = s.teams[s.focus];
+    const sp = c.market === "h2h" ? "" : (c.point > 0 ? `+${fmtN(c.point)}` : fmtN(c.point));
+    head = c.market === "h2h" ? `The ${esc(f.short)} won ${hits} of ${span}${rate}` : `The ${esc(f.short)} covered ${sp} in ${hits} of ${span}${rate}`;
+    chart = barsHtml(shown.slice().reverse(), s.line, { margin: true, codes: shown.length <= 20, lineLabel: c.market === "h2h" ? "win" : `needs ${s.line > 0 ? "+" : ""}${fmtN(s.line)}` });
+    table = `<thead><tr><th scope="col">Date</th><th scope="col">Game</th><th scope="col">Score</th><th scope="col">This bet</th></tr></thead>
+      <tbody>${shown.map((g) => `<tr><th scope="row">${esc(day(g.date))}</th><td>${vsOpp(g)}</td><td>${score(g)}</td><td>${res(g)}</td></tr>`).join("")}</tbody>`;
+    summary = kv([
+      ["Record", `${esc(f.record)}`], [f.venue === "at home" ? "At home" : "On the road", esc(f.venue_record)],
+      ["Average margin", `${f.avg_margin > 0 ? "+" : ""}${fmtN(f.avg_margin)}`],
+      s.streak >= 2 ? ["Current run", `${s.streak} straight`] : null,
+    ]);
+    note = c.market === "h2h" ? "Wins only." : c.point < 0 ? `Covering ${fmtN(c.point)} means winning by more than ${fmtN(-c.point)}.` : `Covering +${fmtN(c.point)} means winning, or losing by less than ${fmtN(c.point)}.`;
+  } else {
+    const t = s.totals[v.team];
+    const own = t.short.endsWith("s") ? `${t.short}'` : `${t.short}'s`;
+    head = `${s.side} ${fmtN(s.line)} in ${hits} of the ${esc(own)} ${v.range && v.range < all.length ? `last ${shown.length}` : `${all.length}`} games${rate}`;
+    chart = barsHtml(totalBars(shown.slice().reverse(), s.line), 0, { margin: true, codes: shown.length <= 20, lineLabel: fmtN(s.line) });
+    table = `<thead><tr><th scope="col">Date</th><th scope="col">Game</th><th scope="col">Score</th><th scope="col">Total</th><th scope="col">This bet</th></tr></thead>
+      <tbody>${shown.map((g) => `<tr><th scope="row">${esc(day(g.date))}</th><td>${vsOpp(g)}</td><td>${score(g)}</td><td>${fmtN(g.value)}</td><td>${res(g)}</td></tr>`).join("")}</tbody>`;
+    summary = kv(s.totals.map((x) => [`${esc(x.short)}, season`, `${s.word} in ${x.season_hits ?? x.hits} of ${x.n_season ?? x.n}, avg ${fmtN(x.season_avg ?? x.avg_total)}`]));
+    note = "Each team's games, the combined score against this total.";
+  }
+  return `<p class="snap-line">${head}</p>${controls}
+    <div class="bars-tall">${chart}</div>
+    <div class="table-scroll hist-log"><table class="num small form-table">${table}</table></div>
+    ${summary}
+    <p class="tiny muted">${note} Regular-season games before this one. Context, not a prediction.</p>`;
+}
+
 function snapBackHtml(c) {
   const s = c.snapshot;
-  if (!s) return "";
-  const kv = (rows) => `<div class="kv">${rows.filter(Boolean).map(([k, v]) => `<div><span>${k}</span><b class="num">${v}</b></div>`).join("")}</div>`;
-  const pctOf = (k, n) => (n ? ` (${Math.round(100 * k / n)}%)` : "");
-  if (s.kind === "player") {
-    const log = s.games.map((g) => `<tr><th scope="row">${esc(day(g.date))}</th><td>${g.home ? "vs" : "at"} ${esc(g.opp)}</td><td>${fmtN(g.value)}${g.floor ? "+" : ""}</td><td><span class="res ${outcome(g.hit)}">${g.hit === true ? "Won" : g.hit === false ? "Lost" : "Push"}</span></td></tr>`).join("");
-    const all = s.games.slice().reverse();
-    return sec(`${esc(s.player)}'s ${esc(s.stat)} this season ${q("snapshot", "What are these past games?")}`, `
-      ${kv([
-        ["This bet would have won", `${s.season_hits} of ${s.n_season}${pctOf(s.season_hits, s.n_season)}`],
-        [`Last ${s.n_last} games`, `${s.hits} of ${s.n_last}`],
-        s.streak >= 2 ? ["Current run", `${s.streak} straight`] : null,
-        ["Season average", `${fmtN(s.season_avg)} <span class="muted">(${s.n_season} games)</span>`],
-        ["Median", fmtN(s.median)],
-        ["Last 5 average", fmtN(s.last5_avg)],
-        s.n_home && s.n_road ? ["Home, road average", `${fmtN(s.home_avg)}, ${fmtN(s.road_avg)}`] : null,
-        ["High, low", `${fmtN(s.high)}, ${fmtN(s.low)}`],
-        s.sd != null ? [`Game to game spread ${q("sd", "What is the game to game spread?")}`, `± ${fmtN(s.sd)}`] : null,
-        s.vs && s.vs.n ? [`Against the ${esc(s.opp_short)}`, `${fmtN(s.vs.avg)} avg, won ${s.vs.hits} of ${s.vs.n}`] : null,
-      ])}
-      <p class="label">Every game this season, oldest to newest</p>
-      <div class="bars-tall">${barsHtml(all, s.line, { codes: all.length <= 16, unit: ` ${s.stat}`, lineLabel: propLine(c, s) })}</div>
-      <details class="table-view"><summary>Game log (${s.games.length} games)</summary><div class="table-scroll"><table class="num small form-table">
-        <thead><tr><th scope="col">Date</th><th scope="col">Opponent</th><th scope="col">${esc(s.stat[0].toUpperCase() + s.stat.slice(1))}</th><th scope="col">This bet</th></tr></thead>
-        <tbody>${log}</tbody></table></div></details>
-      <p class="tiny muted">From ${esc(s.source)}${c.sport === "basketball_nba" ? ", so only games where Kalshi listed this player" : ""}. Each game is measured against this card's line (${esc(s.phrase || "")}). Context, not a prediction: the price may already reflect all of it.</p>`);
-  }
-  if (s.chart === "margin") {
-    const f = s.teams[s.focus];
-    return sec(`This bet in past games ${q("snapshot", "What are these past games?")}`, kv([
-      ["Would have won, this season", `${s.season_hits} of ${s.n_season}${pctOf(s.season_hits, s.n_season)}`],
-      [`Last ${s.n_last} games`, `${s.hits} of ${s.n_last}`],
-      s.streak >= 2 ? ["Current run", `${s.streak} straight`] : null,
-      [`${esc(f.short)} average margin`, `${f.avg_margin > 0 ? "+" : ""}${fmtN(f.avg_margin)}`],
-    ]) + `<p class="tiny muted">${c.market === "h2h" ? "Wins only." : c.point < 0 ? `Covering ${fmtN(c.point)} means winning by more than ${fmtN(-c.point)}.` : `Covering +${fmtN(c.point)} means winning, or losing by less than ${fmtN(c.point)}.`} Regular-season games before this one, from our results table.</p>`);
-  }
-  if (s.chart === "totals") {
-    return sec(`This bet in past games ${q("snapshot", "What are these past games?")}`, kv(s.totals.map((p) => [`${esc(p.short)} games, last ${p.n}`, `${s.word} ${fmtN(s.line)} in ${p.hits}, average total ${fmtN(p.avg_total)}`]))
-      + `<p class="tiny muted">The combined score of each team's games, against this card's total. Regular-season games before this one.</p>`);
-  }
-  return "";
+  if (!s) return isProp(c) ? sec("Past games", `<p class="small muted">Not enough of ${esc(c.player)}'s games in our results yet.</p>`) : "";
+  if (!histGames(s, { team: s.focus ?? 0 }).length && s.chart !== "totals") return "";
+  const v = { range: 10, team: 0 };
+  histView.set(c, v);
+  return sec(`Past games ${q("snapshot", "What are these past games?")}`, `<div class="hist-body">${histBody(c, v)}</div>`, "data-hist");
+}
+
+// The range and team buttons redraw the history in place.
+function wireHist(root, c) {
+  const box = root.querySelector("[data-hist]");
+  if (!box || !c.snapshot) return;
+  box.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-range], button[data-team]");
+    if (!b) return;
+    const v = histView.get(c) || { range: 10, team: 0 };
+    if (b.dataset.range !== undefined) v.range = Number(b.dataset.range);
+    if (b.dataset.team !== undefined) v.team = Number(b.dataset.team);
+    histView.set(c, v);
+    box.querySelector(".hist-body").innerHTML = histBody(c, v);
+  });
 }
 
 function tagFor(c) {
@@ -186,14 +253,14 @@ function explainLine(c) {
   const ev = c.ev_per_100;
   if (c.kind === "edge") {
     if (c.edge_gone) return "";
-    if (c.fair_source === "forecaster") return `The Forecaster rates this bet at ${pct(c.fair_prob)}. The sportsbooks say ${pct(c.market_fair_prob)}. An experiment: see the Scoreboard.`;
-    if (c.scout === "props") return "Kalshi's price for this player pays more than the sportsbooks' lines say it should. Picked by the props scout.";
-    return `This price pays more than the fair chance says it should. Picked by the ${esc(c.tag.toLowerCase())} agent.`;
+    if (c.fair_source === "forecaster") return `Forecaster ${pct(c.fair_prob)}, sportsbooks ${pct(c.market_fair_prob)}. An experiment, graded on the Scoreboard.`;
+    if (c.scout === "props") return "Kalshi pays more than the sportsbooks' lines say it should. Picked by the Props agent.";
+    return `This price pays more than the fair chance says it should. Picked by the ${AGENTS[c.scout] || "agents"}.`;
   }
-  if (c.too_big) return "This looks like a big edge, but edges over $12 per $100 are almost always a stale price or news the books already know. The agents skip these.";
-  if (c.above_min) return `Not an agent pick. This price clears your minimum of ${money(100 * state.settings.min_edge)} per $100. The agents log a pick only at $2 or more, after more checks.`;
-  if (ev != null && ev >= 0) return "No agent pick here, but the best price at your books is worth about break-even or better.";
-  return "No edge found. This is the best price at your books, and on average it loses a little: the books' cut.";
+  if (c.too_big) return "Edges over $12 per $100 are almost always a stale price or news. The agents skip these.";
+  if (c.above_min) return `Not an agent pick. It clears your ${money(100 * state.settings.min_edge)} minimum. Agents need $2 and more checks.`;
+  if (ev != null && ev >= 0) return "No agent pick, but your best price is about break-even or better.";
+  return "No edge. Your best price, which loses a little on average: the books' cut.";
 }
 
 function frontHtml(c) {
@@ -218,18 +285,16 @@ function frontHtml(c) {
       <div class="label">${edge && !c.edge_gone ? "Estimated edge" : "Expected value"} <button class="q" type="button" data-explain="ev" aria-label="What is expected value?">?</button></div>
       <div class="big"><span class="value ${evClass(ev)}">${ev == null ? "n/a" : money(ev, { sign: true })}</span><span class="unit">per $100</span></div>
     </div>
-    <div class="probs">
-      <div class="prob"><b>${pct(c.fair_prob)}</b><span>${c.fair_source === "forecaster" ? `Forecaster's chance <button class="q" type="button" data-explain="forecaster" aria-label="What is the Forecaster?">?</button>` : `Fair chance <button class="q" type="button" data-explain="fair" aria-label="What is fair chance?">?</button>`}</span></div>
-      <div class="prob"><b>${pct(c.implied_prob)}</b><span>Chance the price implies <button class="q" type="button" data-explain="implied" aria-label="What is implied chance?">?</button></span></div>
+    <div class="cells">
+      <div class="cell"><b>${pct(c.fair_prob)}</b><span>${c.fair_source === "forecaster" ? `Forecaster's chance ${q("forecaster", "What is the Forecaster?")}` : `Fair chance ${q("fair", "What is fair chance?")}`}</span></div>
+      <div class="cell"><b>${pct(c.prob_lose)}</b><span>Chance it loses ${q("chancelose", "Why does a good bet still lose?")}</span></div>
+      <div class="cell"><b>${dollars(100 * (c.price_decimal - 1))}</b><span>$100 wins ${q("american", "What does a $100 bet win?")}</span></div>
+      <div class="cell"><b>${esc(agoShort(c.age_minutes))}</b><span>Odds checked ${q("checked", "How fresh are these prices?")}</span></div>
     </div>
     ${line ? `<p class="explain">${line}</p>` : ""}
     <div class="grow">${snapHtml(c)}</div>
     ${wordsHtml(c)}
-    <div class="facts">
-      <span>Chance this loses: <b>${pct(c.prob_lose)}</b></span>
-      ${c.stake ? `<span>Paper stake: <b>${money(c.stake)}</b></span>` : `<span>${esc(bestAmong)}</span>`}
-    </div>
-    <div class="facts tiny"><span>Odds checked ${esc(ago(c.age_minutes))} ${q("checked", "How fresh are these prices?")}</span><button class="btn ghost small more" type="button" data-flip aria-label="More about this bet: flip the card">More <span aria-hidden="true">↻</span></button></div>
+    <div class="facts"><span>${c.stake ? `Paper stake <b>${money(c.stake)}</b> ${q("stake", "How is the paper stake set?")}` : esc(bestAmong)}</span><button class="btn ghost small more" type="button" data-flip aria-label="More about this bet: flip the card">More <span aria-hidden="true">↻</span></button></div>
     <div class="card-actions">
       <button class="btn" type="button" data-act="pass" aria-label="Pass">Pass</button>
       <button class="btn primary" type="button" data-act="mock">Mock bet</button>
@@ -264,14 +329,14 @@ function priceBlock(c) {
       <span><i class="key-tick"></i>Break-even for this price <b class="num">${pct(imp, 1)}</b> ${q("implied", "What is the break-even chance?")}</span></div>`;
   const win = 100 * (c.price_decimal - 1);
   return `${bar}
-    <div class="kv">
+    <div class="kv two">
       <div><span>Expected value ${q("ev", "What is expected value?")}</span><b class="num ${evClass(ev)}">${ev == null ? "n/a" : money(ev, { sign: true })} per $100</b></div>
-      <div><span>A $100 bet ${q("american", "How do American odds work?")}</span><b class="num">wins ${money(win)}, or loses $100</b></div>
-      <div><span>Chance this loses ${q("chancelose", "Why does a good bet still lose?")}</span><b class="num">${pct(c.prob_lose)}</b></div>
-      ${c.stake ? `<div><span>Paper stake (quarter Kelly, capped) ${q("stake", "How is the paper stake set?")}</span><b class="num">${money(c.stake)}</b></div>` : ""}
+      <div><span>A $100 bet ${q("american", "How do American odds work?")}</span><b class="num">wins ${money(win)}</b></div>
+      <div><span>Chance it loses ${q("chancelose", "Why does a good bet still lose?")}</span><b class="num">${pct(c.prob_lose)}</b></div>
+      ${c.stake ? `<div><span>Paper stake ${q("stake", "How is the paper stake set?")}</span><b class="num">${money(c.stake)}</b></div>` : ""}
     </div>
-    <p class="tiny muted">${good ? "The bar passes the tick: the fair chance is higher than this price needs, so it's worth more than it costs on average."
-      : "The bar stops short of the tick: this price needs a higher chance than the fair chance, so it loses a little on average."}</p>`;
+    <p class="tiny muted">${good ? "The fair chance is above break-even, so this is worth more than it costs, on average."
+      : "The fair chance is below break-even, so this loses a little on average."}</p>`;
 }
 
 // What each of the user's books pays on a $100 win, best first. One series, so no legend; every bar is labeled.
@@ -283,7 +348,7 @@ function booksBlock(c) {
       <span class="hb-name">${esc(b.venue_name)}</span>
       <span class="hb-track"><span class="hb-fill" style="width:${(100 * wins[i] / max).toFixed(1)}%"></span></span>
       <span class="hb-val num">${american(b.price_american)}</span></div>`).join("")}</div>
-    <p class="tiny muted">Bar length: what a $100 bet wins at each book. ${c.books.length > 1 ? `The top one is the best price, the one this card uses.` : ""} Checked ${esc(ago(c.books[0].age_minutes))}.</p>`;
+    <p class="tiny muted">What $100 wins at each book.${c.books.length > 1 ? " The top one is this card's price." : ""} Checked ${esc(ago(c.books[0].age_minutes))}.</p>`;
 }
 
 // How the line moved: the fair chance and the chance the best price implies, both in percent on one axis.
@@ -303,7 +368,7 @@ function moveChart(c) {
   const last = pts.length - 1;
   const data = JSON.stringify(pts.map((p, i) => [p.at, fair[i], imp[i], p.best_american]));
   return `<div class="mchart" data-points='${esc(data)}'>
-    <div class="mkey"><span><i class="key-line fair"></i>Fair chance</span><span><i class="key-line imp"></i>Chance the best price implies</span></div>
+    <div class="mkey"><span><i class="key-line fair"></i>Fair chance</span><span><i class="key-line imp"></i>Break-even of the best price</span></div>
     <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Fair chance from ${pct(fair[0])} to ${pct(fair[last])}, and the best price's chance from ${pct(imp[0])} to ${pct(imp[last])}, over ${pts.length} price checks">
       ${ticks}
       <path class="ml imp" d="${path(imp)}"/><path class="ml fair" d="${path(fair)}"/>
@@ -315,7 +380,7 @@ function moveChart(c) {
     </svg>
     <p class="mread small" aria-live="polite"></p>
   </div>
-  <p class="tiny muted">When the fair line sits above the price line, the price pays more than it should. Sportsbook price checks only${c.venue === "kalshi" ? ", so Kalshi isn't charted" : ""}.</p>`;
+  <p class="tiny muted">Fair line above the price line: the price pays more than it should. Sportsbooks only${c.venue === "kalshi" ? ", not Kalshi" : ""}.</p>`;
 }
 
 function wireMoveChart(root) {
@@ -337,7 +402,7 @@ function wireMoveChart(root) {
     mx.setAttribute("x1", xx); mx.setAttribute("x2", xx);
     dots[0].setAttribute("cx", xx); dots[0].setAttribute("cy", ys(p[2], lo, hi));
     dots[1].setAttribute("cx", xx); dots[1].setAttribute("cy", ys(p[1], lo, hi));
-    read.innerHTML = `${esc(when(p[0]))}: fair chance <b>${pct(p[1], 1)}</b>, best price ${american(p[3])} implies <b>${pct(p[2], 1)}</b>`;
+    read.innerHTML = `${esc(when(p[0]))}: fair chance <b>${pct(p[1], 1)}</b>, best price ${american(p[3])} needs <b>${pct(p[2], 1)}</b>`;
   };
   let cur = pts.length - 1;
   show(cur);
@@ -356,36 +421,31 @@ function wireMoveChart(root) {
 }
 
 function pointsHtml(points, kind) {
-  return points.map((p) => `<li class="pc ${kind}"><span class="mark" aria-hidden="true">${kind === "pro" ? "+" : "−"}</span><div>${esc(p.text)}
-      <div class="cites">${p.facts.map((f) => `<span>${esc(f.text)}</span>`).join("")}</div></div></li>`).join("");
+  return points.map((p) => `<li class="pc ${kind}"><span class="mark" aria-hidden="true">${kind === "pro" ? "+" : "−"}</span>${esc(p.text)}</li>`).join("");
 }
 
 function wordsBackHtml(c) {
   const w = c.writeup;
-  if (!w) return `<p class="small muted">No write-up for this bet yet. The agents write cards after each sportsbook price check${isProp(c) ? ", except player props" : ""}.</p>`;
+  if (!w) return `<p class="small muted">${isProp(c) ? "The agents write up game lines, not player props." : "No write-up for this bet yet. The agents write after each sportsbook price check."}</p>`;
   const op = w.other_price;
   const other = op
-    ? `<p class="small muted">The agents wrote about this bet at ${esc(op.venue_name || "another book")} ${american(op.price_american)}. Your best price is different, so only the game's trend is shown.</p>`
-    : (w.other_side ? `<p class="small muted">The agents wrote about another side or line of this game, so only its trend is shown here.</p>` : "");
-  return `${w.summary ? `<p class="small">${esc(w.summary)}</p>` : ""}${other}
+    ? `<p class="small muted">Written for ${esc(op.venue_name || "another book")} ${american(op.price_american)}, not your price, so only the trend is shown.</p>`
+    : (w.other_side ? `<p class="small muted">Written for another side of this game, so only its trend is shown.</p>` : "");
+  const facts = [...new Set([...w.pros, ...w.cons].flatMap((p) => p.facts.map((f) => f.text)))];
+  return `${w.summary ? `<p class="small wsum">${esc(w.summary)}</p>` : ""}${other}
     ${w.trend ? `<div class="trend"><p class="small" style="margin:0"><span class="wlabel">Trend</span> ${esc(w.trend.sentence)}</p><button class="link small" type="button" data-trend>How we got this</button></div>` : ""}
-    ${w.pros.length ? `<p class="label">For</p><ul class="points">${pointsHtml(w.pros, "pro")}</ul>` : ""}
-    ${w.cons.length ? `<p class="label">Against</p><ul class="points">${pointsHtml(w.cons, "con")}</ul>` : ""}
-    <p class="tiny muted">An Advocate agent argues for the bet, a Skeptic argues against it, and an Editor trims both. Each point cites the facts under it, and code drops any point with a number those facts don't contain.${w.written_at ? ` Written from prices at ${esc(when(w.written_at))}.` : ""}</p>`;
+    ${w.pros.length ? `<p class="label">For</p><ul class="points tight">${pointsHtml(w.pros, "pro")}</ul>` : ""}
+    ${w.cons.length ? `<p class="label">Against</p><ul class="points tight">${pointsHtml(w.cons, "con")}</ul>` : ""}
+    ${facts.length ? `<details class="table-view"><summary>The facts behind these (${facts.length})</summary><ul class="facts-list small">${facts.map((f) => `<li>${esc(f)}</li>`).join("")}</ul></details>` : ""}
+    <p class="tiny muted">An Advocate argues for, a Skeptic against, and an Editor trims. Code drops any point with a number its facts don't back.${w.written_at ? ` Written ${esc(when(w.written_at))}.` : ""}</p>`;
 }
 
 function pickHtml(c) {
   const p = c.pick;
   if (!p) return "";
-  return `<p class="label" style="margin-top:0">The agent's pick</p><div class="ledger-box">
-      <div class="kv">
-        <div><span>Logged</span><b>${esc(when(p.logged_at))}</b></div>
-        <div><span>Price then</span><b>${esc(p.venue_name)} ${american(p.price_american)}</b></div>
-        <div><span>Estimated edge then</span><b class="num ${evClass(p.ev_per_100)}">${money(p.ev_per_100, { sign: true })} per $100</b></div>
-        <div><span>Fair chance then</span><b class="num">${pct(p.fair_prob, 1)}</b></div>
-        <div><span>Ledger entry</span><b class="num">#${p.seq} · ${esc(p.hash)}</b></div>
-      </div>
-      <p class="tiny muted">Written to the ledger before the game. Each entry carries a fingerprint of the one before it, so a pick can't be changed or removed later without it showing. The referee grades it after the game, whether or not anyone bets it.</p>
+  return `<div class="ledger-box">
+      <p class="small" style="margin:0"><b>Agent pick, logged ${esc(when(p.logged_at))}.</b> ${esc(p.venue_name)} ${american(p.price_american)}, edge ${money(p.ev_per_100, { sign: true })} per $100, fair chance ${pct(p.fair_prob, 1)}.</p>
+      <p class="tiny muted">Ledger #${p.seq} · <span class="num">${esc(p.hash)}</span> ${q("ledger", "What is the ledger?")}. Can't be changed later. Graded win or lose.</p>
     </div>`;
 }
 
@@ -399,7 +459,7 @@ function kalshiHtml(c) {
 
 function howMadeHtml(c) {
   return sec("How these numbers are made", `${c.fair_note ? `<p class="small"><b>${c.fair_source === "forecaster" ? "This card's chance is the Forecaster's own estimate." : "This line's fair chance is from a model."}</b> ${esc(c.fair_note)}</p>` : ""}
-    <p class="small">The fair chance removes each sportsbook's cut and averages the books, including Pinnacle and the offshore books. Kalshi is never in that average. Expected value compares that chance with the price. Every number on this card is computed by code from recorded prices and results, not by a language model. Only the agents' sentences are written by one, and code checks their numbers.</p>`);
+    <p class="small">Fair chance: each sportsbook's cut removed, then the books averaged (Pinnacle and offshore books in, Kalshi never). Expected value compares it with the price. Code computes every number. A language model writes only the agents' sentences, and code checks their numbers.</p>`);
 }
 
 // popup: the same details in a sheet (My bets > Saved), with Mock bet and Close instead of the swipe buttons.
@@ -449,6 +509,7 @@ export async function openCardDetails(saved) {
     return;
   }
   wireMoveChart(box);
+  wireHist(box, card);
   loadInfo(box, card);
   box.addEventListener("click", (e) => {
     const t = e.target.closest("button");
@@ -493,7 +554,7 @@ function formHtml(form) {
       <div class="two-col"><div><p class="label">${a ? esc(a.team) : ""}</p><ul class="games">${lastLines(a)}</ul></div>
       <div><p class="label">${h ? esc(h.team) : ""}</p><ul class="games">${lastLines(h)}</ul></div></div></details>
     ${form.h2h.length ? `<p class="small"><b>Head to head since last season:</b> ${form.h2h.map((g) => `${esc(g.winner || "Tie")} won ${g.score} (${esc(new Date(g.date + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }))})`).join(". ")}.</p>` : ""}
-    <p class="tiny muted">This season, before this game, from the final scores in our results table${nfl ? " (nflverse, with closing lines)" : ""}. Context, not a prediction: the price may already reflect all of it.</p>`;
+    <p class="tiny muted">This season before this game, from final scores${nfl ? " (nflverse)" : ""}. Context, not a prediction.</p>`;
 }
 
 // Every line for one player: the props model's curve (chance of the over at each line) and each sportsbook's own
@@ -560,7 +621,7 @@ function forecastHtml(f, c) {
       ${row("Total points", f.total_points.toFixed(1), mk.total_points == null ? "n/a" : mk.total_points.toFixed(1))}</tbody></table></div>
     ${resultLine}
     ${reasons ? `<details class="table-view"><summary>Its reasons (${f.reasons.length})</summary><ul class="points">${reasons}</ul></details>` : ""}
-    <p class="tiny muted">Logged in the ledger (#${f.seq} · <span class="num">${esc(f.hash)}</span>) at ${esc(when(f.forecast_at))}, before the game. Confidence: ${esc(f.confidence || "n/a")}. It never saw the odds. Code checked every number in its reasons against its facts.</p>`;
+    <p class="tiny muted">Logged ${esc(when(f.forecast_at))}, before the game (ledger #${f.seq} · <span class="num">${esc(f.hash)}</span>). Confidence ${esc(f.confidence || "n/a")}. It never saw the odds, and code checked its numbers.</p>`;
 }
 
 // The Forecaster's news comes back as a short Markdown report: a heading per team, then one bullet per player
@@ -658,7 +719,7 @@ function newsHtml(f) {
       </div>`;
     }).join("")}</div>` : parsed.loose.length ? "" : `<div class="news small pre">${esc(f.news.text)}</div>`;
   const sources = (f.news.sources || []).filter((s) => s.url);
-  return sec("Latest injury news", `<p class="tiny muted" style="margin-top:0">Found by the Forecaster's web search, ${esc(when(f.forecast_at))}. Not checked by code: check the team's own report before you rely on it.</p>
+  return sec("Latest injury news", `<p class="tiny muted" style="margin-top:0">From the Forecaster's web search, ${esc(when(f.forecast_at))}. Not checked by code, so confirm with the team's report.</p>
     ${parsed.loose.map(note).join("")}${body}
     ${sources.length ? `<div class="srcs"><span class="tiny muted">Sources ${q("sources", "Where does the news come from?")}</span>${sources.map((s) => `<a class="src" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || "source")}</a>`).join("")}</div>` : ""}
     ${f.news.search_html ? `<iframe class="search-chip" sandbox="allow-popups allow-popups-to-escape-sandbox" title="Google Search suggestions" srcdoc="${esc(f.news.search_html)}"></iframe>` : ""}`);
@@ -829,6 +890,7 @@ export async function render(view, { actions, isCurrent, isActive, reload }) {
       back.innerHTML = backHtml(card);
       back.dataset.built = "1";
       wireMoveChart(back);
+      wireHist(back, card);
       loadInfo(back, card);
     }
     el.classList.toggle("flipped", on);
@@ -940,7 +1002,7 @@ export async function render(view, { actions, isCurrent, isActive, reload }) {
       if (!card || Date.now() - lastDrag <= 350 || (sel && sel !== selAtDown)) return;     // selecting text, not tapping
       if (e.target.closest(".front") && !e.target.closest("a, summary")) flip(el, card, true);
       else if (el.classList.contains("flipped") && e.target.closest(".back")
-               && !e.target.closest("a, summary, details[open], svg, iframe, input, table, .mread")) flip(el, card, false);
+               && !e.target.closest("a, summary, details[open], svg, iframe, input, table, .mread, .bars, .bx")) flip(el, card, false);
       return;
     }
     if (t.dataset.reset !== undefined) return bringBack(rerender);
@@ -1045,6 +1107,14 @@ export async function render(view, { actions, isCurrent, isActive, reload }) {
   }
   window.addEventListener("mockbet:placed", onPlaced);
 
+  // Tapping Feed or Sportsbooks again: turn any flipped card back and go to the first card.
+  function onTop(e) {
+    if (!e.detail || e.detail.page !== "feed") return;
+    for (const el of reel.querySelectorAll(".card.flipped")) flip(el, byId.get(el.dataset.id), false);
+    scrollToIndex(0);
+  }
+  window.addEventListener("page:top", onTop);
+
   const timer = setInterval(() => {
     for (const el of reel.querySelectorAll("[data-countdown]")) el.textContent = countdown(el.dataset.countdown);
   }, 30000);
@@ -1053,6 +1123,7 @@ export async function render(view, { actions, isCurrent, isActive, reload }) {
   return () => {
     document.removeEventListener("keydown", onKey);
     window.removeEventListener("mockbet:placed", onPlaced);
+    window.removeEventListener("page:top", onTop);
     clearInterval(timer);
   };
 }

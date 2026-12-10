@@ -107,17 +107,17 @@ def test_api_loads_only_the_signed_in_users_bets_and_swipes(monkeypatch):
 # --- a run ----------------------------------------------------------------------------------------------------
 
 def test_a_question_streams_real_steps_a_checked_answer_and_a_chart(monkeypatch):
-    q = "Which scout has the best average closing line value so far?"
+    q = "Which agent has the best average closing line value so far?"
     fake = FakeAsk({q: [plan(BEST_CLV, ("bar", "scout", "avg_clv_per_100"))]}).install(monkeypatch)
     first = ask.AskDB(data()).query(BEST_CLV)["rows"][0]
-    fake.answers[q] = f"The price scout leads with {first[1]} per $100 of closing line value, from {first[2]} pick."
+    fake.answers[q] = f"The Price agent leads with {first[1]} per $100 of closing line value, from {first[2]} pick."
     evs = events(q)
     assert [e["type"] for e in evs] == ["step", "tables", "step", "sql", "result", "step", "answer", "done"]
     (res,) = of(evs, "result")
     assert res["columns"] == ["scout", "avg_clv_per_100", "n"] and res["rows"][0][0] == "price"
     assert res["chart"] is None                                    # one bar is not a chart
     (ans,) = of(evs, "answer")
-    assert ans["checked"] is True and "price scout" in ans["text"]
+    assert ans["checked"] is True and "Price agent" in ans["text"]
     assert fake.calls == [("sql", "low"), ("answer", "low")]
     assert of(evs, "done")[0]["tokens"] == {"input": 1800, "output": 240, "thinking": 0}
 

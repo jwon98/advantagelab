@@ -10,6 +10,8 @@ Code only, from data we hold (no model call, nothing invented), and always measu
   moneyline     the same with the line at 0: wins and losses by margin.
   total         both teams' last 10 games: how often the combined score went over this total, and the average.
 
+Each kind also carries the whole season's games (newest first, with the final score) for the back of the card.
+
 `headline` is one sentence picked by fixed rules: a run of 4+ in a row if there is one, else "N of the last 10".
 Past games are context, not a prediction: the card says so.
 """
@@ -134,6 +136,11 @@ def _bar(r: dict, value: float, hit: bool | None) -> dict:
             "home": r["is_home"], "value": value, "hit": hit}
 
 
+def _game(r: dict, value: float, hit: bool | None) -> dict:
+    """One past game for the back's chart and game log: the bar plus the final score."""
+    return {**_bar(r, value, hit), "pf": r["points_for"], "pa": r["points_against"]}
+
+
 def team_snapshot(c: dict, by_team: dict[str, list[dict]]) -> dict | None:
     home, away, market = c["home_team"], c["away_team"], c["market"]
     hr, ar = by_team.get(home, []), by_team.get(away, [])
@@ -165,6 +172,7 @@ def team_snapshot(c: dict, by_team: dict[str, list[dict]]) -> dict | None:
             "focus": 1 if side == home else 0, "headline": head, "chart": "margin", "line": -line,
             "bars": [_bar(r, r["margin"], h) for r, h in zip(reversed(last), reversed(hits[:LAST]))],
             "hits": n_hit, "n_last": len(last), "season_hits": season_hit, "n_season": len(rows), "streak": run,
+            "games": [_game(r, r["margin"], h) for r, h in zip(rows, hits)],          # the season, newest first
         })
         return out
     if market == "totals":
@@ -172,9 +180,13 @@ def team_snapshot(c: dict, by_team: dict[str, list[dict]]) -> dict | None:
         per = []
         for t, rows in ((away, ar), (home, hr)):
             last = rows[:LAST]
-            res = [_outcome(r["total_points"], line, side) for r in last]
+            every = [_outcome(r["total_points"], line, side) for r in rows]
+            res = every[:LAST]
             per.append({"team": t, "short": short(t), "n": len(last), "hits": sum(1 for h in res if h),
-                        "strip": [h for h in reversed(res)], "avg_total": _avg([r["total_points"] for r in last])})
+                        "strip": [h for h in reversed(res)], "avg_total": _avg([r["total_points"] for r in last]),
+                        "season_hits": sum(1 for h in every if h), "n_season": len(rows),
+                        "season_avg": _avg([r["total_points"] for r in rows]),
+                        "games": [_game(r, r["total_points"], h) for r, h in zip(rows, every)]})
         if sum(p["n"] for p in per) < MIN_GAMES:
             return None
         word = "over" if side == "Over" else "under"

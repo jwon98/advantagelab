@@ -1,6 +1,6 @@
 // Scoreboard: the referee's grades. A plain summary first, then each agent (blue) next to simple ways of betting the
 // same games (gray), each with a 95% range. Tapping a row opens what that agent or strategy is and how it did. The
-// deeper checks (calibration, the props fix, the Forecaster, PrizePicks, the logic scout, the ledger) fold away below.
+// deeper checks (calibration, the props fix, the Forecaster, PrizePicks, the Logic agent, the ledger) fold away below.
 // Every number comes from /api/scoreboard, which computes it from recorded prices and final scores.
 import { api } from "./api.js";
 import { american, countdown, esc, money, pct, startTime } from "./format.js";
@@ -18,18 +18,18 @@ const RESULT = { win: "Won", loss: "Lost", push: "Push", void: "Void" };
 const PAPER = (title, url, text) => ({ title, url, text });
 const INFO = {
   agents: { kind: "Agents", what: "Every pick any agent logged, added up. Each pick went into the ledger before its game started, and code graded it after the final score.",
-    how: "The scouts below look for prices that are out of line with the rest of the market. A pick only gets logged if it passes the risk rules: an edge between $2 and $12 per $100, enough books behind the fair chance, a fresh price, and time before the start." },
-  "scout:price": { kind: "Agent", name: "Price scout", what: "Compares each sportsbook's price with the average of all the other books. When one book is out of line with the rest, it takes that book's price.",
+    how: "The agents below look for prices that are out of line with the rest of the market. A pick only gets logged if it passes the risk rules: an edge between $2 and $12 per $100, enough books behind the fair chance, a fresh price, and time before the start." },
+  "scout:price": { kind: "Agent", name: "Price agent", what: "Compares each sportsbook's price with the average of all the other books. When one book is out of line with the rest, it takes that book's price.",
     how: "Code removes each book's cut, averages the other books into a fair chance, and flags a price worth at least $2 more per $100 than that.",
     paper: PAPER("Kaunitz, Zhong and Kreiner (2017)", "https://arxiv.org/pdf/1710.02824", "Betting the book that's out of line made 3.5% over 10 years of past games, and 6.2% with real money, until the bookmakers limited their accounts.") },
-  "scout:market": { kind: "Agent", name: "Market scout", what: "Looks at Kalshi lines no sportsbook offers, like \"wins by over 9.5\", and prices them from the sportsbooks' main line.",
+  "scout:market": { kind: "Agent", name: "Market agent", what: "Looks at Kalshi lines no sportsbook offers, like \"wins by over 9.5\", and prices them from the sportsbooks' main line.",
     how: "A bell curve around the books' line gives each Kalshi line a fair chance. It only buys at 50¢ or more, because cheap long shots on Kalshi lose the most.",
     paper: PAPER("Bürgi, Deng and Whelan (2025)", "https://www.ucd.ie/economics/t4media/WP2025_19.pdf", "Kalshi contracts at 10¢ or less lost over 60% of the money put in. Contracts above 70¢ earned small returns.") },
-  "scout:props": { kind: "Agent", name: "Props scout", explain: "props", what: "Kalshi player props, like \"Tatum 25+ points\", priced from the sportsbooks' over/under lines for the same player.",
+  "scout:props": { kind: "Agent", name: "Props agent", explain: "props", what: "Kalshi player props, like \"Tatum 25+ points\", priced from the sportsbooks' over/under lines for the same player.",
     how: "A model fitted to each player's lines at the books gives every Kalshi line a fair chance. Kalshi prices that pay more than that, by $2 or more per $100, become picks. This is the fixed model, live since Dec 6." },
-  "scout:props_v1": { kind: "Agent", name: "Props scout, first model", explain: "propsfix", what: "The props scout's picks before the Dec 6 fix. The first model guessed too narrow a spread for small stats like assists, so it saw edges that weren't there.",
+  "scout:props_v1": { kind: "Retired", name: "Props agent, first model", explain: "propsfix", what: "The Props agent's picks before the Dec 6 fix. The first model guessed too narrow a spread for small stats like assists, so it saw edges that weren't there.",
     how: "The ledger can't be edited, so these picks stay and are graded like any other. They're shown apart so they don't blur the fixed model's record." },
-  "scout:forecaster": { kind: "Agent", name: "Forecaster", explain: "forecaster", what: "The one scout that asks a language model who wins. It reads team stats and a news search, and never sees the odds.",
+  "scout:forecaster": { kind: "Agent", name: "Forecaster", explain: "forecaster", what: "The one agent that asks a language model who wins. It reads team stats and a news search, and never sees the odds.",
     how: "Its chance has to beat the sportsbooks' price by $4 or more per $100 before it becomes a pick. Every forecast is logged before the game, picked or not.",
     paper: PAPER("Prophet Arena (2025)", "https://arxiv.org/html/2510.17638v2", "Top language models about tied the market on forecasts, and fell behind close to game time, when markets take in news faster.") },
   best_card: { kind: "For comparison", what: "For each finished game, the side the feed's best price card would have shown: the better price at the US sportsbooks, by our fair chance.",
@@ -41,7 +41,7 @@ const INFO = {
   saves: { kind: "You", what: "The cards you swiped right, graded as if you'd bet $100 on each at the price on the card." , how: "This shows whether your own picks beat the cards you passed." },
   passes: { kind: "You", what: "The cards you swiped left, graded as if you'd bet $100 on each at the price on the card.", how: "If these do better than your saves, your instincts cost you money." },
   mock: { kind: "You", what: "Your settled mock bets, as profit per $100 of stake.", how: "Mock bets use the price you confirmed. Nothing real is placed." },
-  "props:before": { kind: "Props fix", explain: "propsfix", what: "Every props pick made with the first model, before the Dec 6 fix.", how: "Graded as usual. The ledger can't be edited." },
+  "props:before": { kind: "Retired", explain: "propsfix", what: "Every props pick made with the first model, before the Dec 6 fix. That model is retired.", how: "Graded as usual, since the ledger can't be edited. Not counted in the agents' record." },
   "props:kept": { kind: "Props fix", explain: "propsfix", what: "Earlier props picks the fixed model would also have made, on the same prices.", how: "If the fix is right, these should do better than the dropped ones over time." },
   "props:dropped": { kind: "Props fix", explain: "propsfix", what: "Earlier props picks the fixed model would not have made. It prices them under +$2 per $100.", how: "These were the first model's mistakes, if the fix is right." },
   "props:after": { kind: "Props fix", explain: "propsfix", what: "Props picks made with the fixed model, since Dec 6.", how: "The fixed model's own record." },
@@ -176,7 +176,7 @@ function activityLine(a, first) {
   const rules = Object.entries(a.rejected_by_rule || {}).sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k, n]) => `${RULES[k] || k} (${n})`).join(", ");
   const since = first ? new Date(first + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
   return `<p class="small muted">Since ${esc(since)}: ${a.pick_pulls} scheduled price check${a.pick_pulls === 1 ? "" : "s"} covering ${a.prices_checked.toLocaleString("en-US")} prices.
-    The scouts flagged ${a.candidates} possible edge${a.candidates === 1 ? "" : "s"}, and ${a.passed} passed the risk rules.${rules ? ` Most common reasons for turning one down: ${esc(rules)}.` : ""}</p>`;
+    The agents flagged ${a.candidates} possible edge${a.candidates === 1 ? "" : "s"}, and ${a.passed} passed the risk rules.${rules ? ` Most common reasons for turning one down: ${esc(rules)}.` : ""}</p>`;
 }
 
 function pickItem(p) {
@@ -187,7 +187,7 @@ function pickItem(p) {
   return `<div class="item"><div class="top"><div class="title">${esc(p.bet)}</div>${pill}</div>
     <div class="sub">${esc(p.away_team)} at ${esc(p.home_team)} · ${esc(startTime(p.commence_time))}</div>
     <div class="sub">${esc(p.venue_name)} ${american(p.price_american)}, estimated edge ${per100(p.ev_per_100)} per $100. Ledger #${p.seq} · <span class="num">${esc(p.hash)}</span></div>
-    ${graded}</div>`;
+    ${graded}${p.retired ? `<div class="sub muted">From the retired first props model. Not counted in the agents' record.</div>` : ""}</div>`;
 }
 
 // Picks grouped by the day of their game (newest first), each day folded so the list stays short as days pass.
@@ -202,12 +202,14 @@ function picksByDay(picks) {
   }
   return [...days.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([k, ps]) => {
     const label = new Date(`${k}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
-    const graded = ps.filter((p) => p.status === "graded" && p.result !== "void");
+    const graded = ps.filter((p) => p.status === "graded" && p.result !== "void" && !p.retired);
     const w = graded.filter((p) => p.result === "win").length, l = graded.filter((p) => p.result === "loss").length;
     const pu = graded.length - w - l;
     const waiting = ps.filter((p) => p.status === "open").length;
     const ret = graded.length ? graded.reduce((s, p) => s + (p.return_per_100 || 0), 0) / graded.length : null;
-    const bits = [`${ps.length} pick${ps.length === 1 ? "" : "s"}`];
+    const live = ps.filter((p) => !p.retired).length;
+    const bits = [`${live} pick${live === 1 ? "" : "s"}`];
+    if (live < ps.length) bits.push(`${ps.length - live} retired`);
     if (graded.length) bits.push(`${w}–${l}${pu ? `–${pu}` : ""}`, `${per100(ret)} per $100`);
     if (waiting) bits.push(`${waiting} waiting`);
     return `<details class="day"><summary><span class="day-name">${esc(label)}</span><span class="day-sum">${bits.join(" · ")}</span></summary>
@@ -236,7 +238,7 @@ function logicSection(l) {
     : `The best one paid ${cents(-c.margin)} per $1 after fees: "${esc(c.legs[0])}" and "${esc(c.legs[1])}".`) : "";
   const last = l.last.at ? `<p class="small">Latest sweep, ${esc(when(l.last.at))}: <b>${count(l.last.markets)}</b> open Kalshi market${l.last.markets === 1 ? "" : "s"}, <b>${count(l.last.pairs)}</b> linked pair${l.last.pairs === 1 ? "" : "s"} checked.
     ${count(l.last.crossed)} pair${l.last.crossed === 1 ? "" : "s"} crossed before fees, <b>${count(l.last.arbs)}</b> after fees.</p>` : "";
-  return `<p class="small muted">Linked Kalshi markets have to agree. "Wins by over 5.5" can't cost more than "wins by over 3.5". When they disagree by more than Kalshi's fees, buying both sides pays at least $1 for less than $1 <button class="q" type="button" data-explain="logic" aria-label="How does the logic scout work?">?</button>. It covers every sport and player prop Kalshi lists here, at no cost, every 30 minutes.</p>
+  return `<p class="small muted">Linked Kalshi markets have to agree. "Wins by over 5.5" can't cost more than "wins by over 3.5". When they disagree by more than Kalshi's fees, buying both sides pays at least $1 for less than $1 <button class="q" type="button" data-explain="logic" aria-label="How does the Logic agent work?">?</button>. It covers every sport and player prop Kalshi lists here, at no cost, every 30 minutes.</p>
     ${last}
     <div class="stats">
       <div class="stat"><b>${count(l.runs)}</b><span>Checks since ${esc(l.since ? new Date(l.since).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "the start")}</span></div>
@@ -244,7 +246,7 @@ function logicSection(l) {
       <div class="stat"><b>${count(l.crossed)}</b><span>Crossed before fees</span></div>
       <div class="stat"><b>${count(l.found)}</b><span>Free bets after fees</span></div>
     </div>
-    <p class="small">${near} ${l.found ? "" : "So far the prices have been consistent: Kalshi's fees are bigger than any gap. That's the honest result, and it's why this scout is a monitor, not a source of feed cards."}</p>
+    <p class="small">${near} ${l.found ? "" : "So far the prices have been consistent: Kalshi's fees are bigger than any gap. That's the honest result, and it's why this agent is a monitor, not a source of feed cards."}</p>
     <details class="table-view"><summary>Each check, latest sweep</summary><div class="table-scroll"><table class="num">
       <thead><tr><th scope="col">Check</th><th scope="col">Pairs</th><th scope="col">Crossed before fees</th><th scope="col">Free after fees</th><th scope="col">Closest, all checks (per $1)</th></tr></thead>
       <tbody>${l.checks.map((k) => `<tr><th scope="row">${esc(k.label)}</th><td>${count(k.pairs)}</td><td>${count(k.crossed)}</td><td>${count(k.arbs)}</td>
@@ -307,7 +309,9 @@ function propsFixSection(f) {
     <div class="sub">First model ${per100(d.old_ev_per_100)} per $100. Fixed model ${d.fixed_ev_per_100 == null ? "no fair chance" : per100(d.fixed_ev_per_100)}${d.fixed_ev_per_100 == null ? ` (${esc(d.why)})` : ""}. Ledger #${d.seq}</div></div>`;
   return `<p class="small muted">On Dec 6 we found a flaw in the props model <button class="q" type="button" data-explain="propsfix" aria-label="What was wrong with the props model?">?</button>.
       For players without their own ladder of lines, it borrowed a spread that was too narrow for small stats like assists, so it saw edges that weren't there.
-      The fix went live ${esc(fixed)}. The ledger can't be edited, so the earlier picks stay in it and are graded as usual. They're kept apart here and in the table above.</p>
+      The fixed model went live ${esc(fixed)}, and the first one was retired. Its ${before.picks} picks stay in the ledger, which can't be edited, and are graded as usual.
+      They don't count toward the agents' record, because they came from a bug, not from the strategy.
+      ${before.n ? `They went ${before.wins}–${before.losses}, ${per100(before.roi.mean)} per $100, so leaving them out doesn't flatter the record.` : ""}</p>
     ${f.refit_ready ? `<p class="small">We re-priced each earlier pick with the fixed model, on the same sportsbook prices and the same Kalshi price.
       It would have made <b>${kept.picks}</b> of the <b>${before.picks}</b>. The other ${dropped.picks} come out under +$2 per $100, most of them below zero.</p>` : `<p class="small muted">The re-pricing of the earlier picks runs with the next price check.</p>`}
     ${rangeChart(f.rows)}
@@ -334,7 +338,7 @@ function pickemSection(p) {
   if (!p) return "";
   const t = p.tally;
   const legs = p.legs;
-  const scan = t ? `<p class="small">Since ${esc(new Date(t.since).toLocaleDateString("en-US", { month: "short", day: "numeric" }))}, the scout priced
+  const scan = t ? `<p class="small">Since ${esc(new Date(t.since).toLocaleDateString("en-US", { month: "short", day: "numeric" }))}, the agent priced
       <b>${count(t.legs)}</b> PrizePicks pick${t.legs === 1 ? "" : "s"} in ${count(t.runs)} check${t.runs === 1 ? "" : "s"}.
       ${t.legs ? `${pct(t.near_even / t.legs)} sat between 45% and 55%, ${count(t.over_break_even)} reached ${pct(p.break_even, 1)}.` : ""}
       ${t.best ? `The most likely pick seen: ${esc(t.best.pick)} at ${pct(t.best.fair_prob, 1)}.` : ""}
@@ -346,7 +350,7 @@ function pickemSection(p) {
         ${legs.beat_close.n ? `PrizePicks' line moved toward the pick before the start on ${pct(legs.beat_close.share)} of the picks where it moved.` : ""}</p>`
     : "";
   return `<p class="small muted">PrizePicks pays 3x when both picks hit, so each pick needs ${pct(p.break_even, 1)} <button class="q" type="button" data-explain="breakeven" aria-label="Why 57.7%?">?</button>.
-      The scout prices every PrizePicks line with the sportsbooks' own lines, and logs an entry when two picks from different games clear the bar <button class="q" type="button" data-explain="pickem" aria-label="How does the pick'em scout work?">?</button>. Picking at random loses ${money(-p.random_per_100)} per $100.</p>
+      The agent prices every PrizePicks line with the sportsbooks' own lines, and logs an entry when two picks from different games clear the bar <button class="q" type="button" data-explain="pickem" aria-label="How does the Pick'em agent work?">?</button>. Picking at random loses ${money(-p.random_per_100)} per $100.</p>
     <div class="stats">
       <div class="stat"><b>${count(p.entries)}</b><span>Entries logged</span></div>
       <div class="stat"><b>${p.graded ? `${p.wins}–${p.losses}${p.partial ? `–${p.partial}` : ""}` : "0"}</b><span>${p.graded ? `Won–lost${p.partial ? "–half paid" : ""}` : "Graded"}</span></div>
@@ -477,10 +481,10 @@ export async function render(view, { isCurrent, onShow, onHide }) {
         ${cal.brier != null ? `<p class="small">Brier score <b class="num">${cal.brier.toFixed(3)}</b> across ${cal.markets} bets <button class="q" type="button" data-explain="brier" aria-label="What is a Brier score?">?</button>. A coin flip scores 0.250. Lower is better.</p>` : ""}
         ${ab ? `<p class="small">On the agents' ${ab.n} graded pick${ab.n === 1 ? "" : "s"}: the fair chance scored <b class="num">${ab.fair.toFixed(3)}</b>, the picked book's own price scored <b class="num">${ab.price.toFixed(3)}</b>. If the fair chance keeps scoring lower, the prices the agents took really were off.</p>` : ""}
         ${calibrationTable(cal)}`)}
-      ${s.props_fix ? more("Props scout: before and after the fix", "A flaw found on Dec 6, and what the fix changed", propsFixSection(s.props_fix)) : ""}
+      ${s.props_fix ? more("The retired props model", "A flaw found on Dec 6, and what the fix changed", propsFixSection(s.props_fix)) : ""}
       ${s.forecaster ? more("Forecaster vs the market", s.forecaster.compared ? `Brier ${s.forecaster.brier.toFixed(3)} vs the market's ${s.forecaster.market_brier.toFixed(3)}. Lower is better` : "No finished games yet", forecasterSection(s.forecaster, (s.forecaster?.recent || []))) : ""}
-      ${data.logic ? more("Logic scout", `${count(data.logic.found)} free bet${data.logic.found === 1 ? "" : "s"} after fees in ${count(data.logic.pair_checks)} pairs checked`, logicSection(data.logic)) : ""}
-      ${sport === "all" && data.pickem ? more("PrizePicks scout", `${count(data.pickem.entries)} entr${data.pickem.entries === 1 ? "y" : "ies"} logged so far`, pickemSection(data.pickem)) : ""}
+      ${data.logic ? more("Logic agent", `${count(data.logic.found)} free bet${data.logic.found === 1 ? "" : "s"} after fees in ${count(data.logic.pair_checks)} pairs checked`, logicSection(data.logic)) : ""}
+      ${sport === "all" && data.pickem ? more("PrizePicks agent", `${count(data.pickem.entries)} entr${data.pickem.entries === 1 ? "y" : "ies"} logged so far`, pickemSection(data.pickem)) : ""}
     </div>`;
   };
   draw();

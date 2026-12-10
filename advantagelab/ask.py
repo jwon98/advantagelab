@@ -43,9 +43,9 @@ ANSWER_TTL_SECONDS = 600
 LEAGUE = {"basketball_nba": "NBA", "americanfootball_nfl": "NFL"}
 
 EXAMPLES = [
-    "Which scout has the best average closing line value so far?",
+    "Which agent has the best average closing line value so far?",
     "How did each baseline strategy do, by sport?",
-    "How many agent picks has each scout made, and how many are still open?",
+    "How many picks has each agent made, and how many are still open?",
     "Which NFL teams covered the spread most often at home this season?",
     "Which NBA teams have the most wins this season?",
     "How are my mock bets doing so far?",
@@ -97,7 +97,7 @@ result is 'win', 'loss', 'push' or 'void' (NULL while the game hasn't finished).
 TIMESTAMPs. game_date is the game's day in US Eastern time.
 
 Table picks: every agent pick in the ledger, logged before its game started, with its latest grade.
-  seq, logged_at, scout ('price' = outlier prices across sportsbooks, 'market' = Kalshi ladder lines /
+  seq, logged_at, scout (which agent made the pick: 'price' = outlier prices across sportsbooks, 'market' = Kalshi ladder lines /
   longshot bias, 'logic' = linked Kalshi markets, 'forecaster' = a language model's own forecast, 'props' =
   player props on Kalshi priced from the sportsbooks' prop lines), league, sport, game_date, commence_time,
   home_team, away_team, market, bet (plain words, e.g. 'Miami Heat -5.5' or 'Jayson Tatum 25+ points'),
@@ -107,6 +107,8 @@ Table picks: every agent pick in the ledger, logged before its game started, wit
   +profit or -100), profit (on the paper stake), clv_per_100 (closing line value per $100, NULL if no
   closing price was recorded after the pick), props_model (props picks only, else NULL: 'first' = the first
   props model, before its Dec 6 fix, which priced too many low-count lines as edges; 'fixed' = after the fix).
+  The first props model is retired: the Scoreboard leaves its picks out of the agents' record. When asked about
+  the agents' record, exclude props_model = 'first' and say so.
 Table baseline_bets: simple strategies on every finished game we priced (the comparison for the agents).
   strategy ('random' = both sides averaged, 'favorite' = moneyline side with the higher fair chance,
   'best_card' = the side with the better estimated value), league, sport, game_date, home_team, away_team,
