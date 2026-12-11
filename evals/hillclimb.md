@@ -1,4 +1,4 @@
-# Hill-climbing: seven rounds, measured before and after
+# Hill-climbing: eight rounds, measured before and after
 
 Moved here from DESIGN.md (which has a 1,000-word limit). Each round names what was wrong, the change, and the
 result on the same data.

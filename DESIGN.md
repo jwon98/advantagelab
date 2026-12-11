@@ -56,25 +56,25 @@ questions with read-only SQL, and loads no one else's bets.
 
 ## 3. Evaluation
 
-Every pick is graded live after its game, next to baselines. As of Dec 10:
+Every pick is graded live after its game, next to baselines. As of Dec 11:
 
-- 89 graded picks went 46–43, −$13.27 per $100 (95% range −$34.69 to +$8.15). Average closing line value: +1.0
+- 121 graded picks went 73–48, +$0.58 per $100 (95% range −$16.87 to +$18.02). Average closing line value: +0.9
   point. The retired first props model (41 picks, 25–16, +$0.96) is kept apart.
-- Market agent: 30–9, +$1.74 per $100, 87% beat the close. The best signal so far.
-- Forecaster: 14–30, −$38.38 per $100. Brier 0.224 vs the market's 0.216 on 28 games. Close, but the
-  market wins, as Prophet Arena found near game time.
-- Baselines: a random side lost $3.01 per $100, always the favorite $11.70.
-- The fair chance is calibrated: Brier 0.234 vs 0.25 for a coin flip.
+- Market agent: 45–11, +$8.12 per $100, 88% beat the close. The best signal so far.
+- Forecaster: 25–33, −$15.05 per $100. Brier 0.228 on 37 games, tying the market, as Prophet Arena
+  found. 14% of its picks beat the close.
+- Baselines: a random side lost $2.15 per $100, always the favorite $11.33.
+- The fair chance is calibrated: Brier 0.240 vs 0.25 for a coin flip.
 
-Six days can't prove a profit. CLV is the early signal.
+A week can't prove a profit. CLV is the early signal.
 
 Offline (details in `evals/README.md`):
-- 411 tests with a fake model, including hand-computed gold cases for the odds math.
+- 415 tests with a fake model, including hand-computed gold cases for the odds math.
 - Ask: 32 gold questions, 3 runs each on real Gemini: pass@1 0.98, pass@3 1.00, pass^3 0.94.
 - Cards: on 23 live cards, 1 point was dropped for an unsupported number. Nothing shown had one.
 - Trends: a judge model, calibrated on 12 labeled examples, rated 10 of 11 faithful.
 
-Hill-climbing took seven rounds (`evals/hillclimb.md`). Two examples:
+Hill-climbing took eight rounds (`evals/hillclimb.md`). Two examples:
 - Ask's number check threw out 16 of 60 good answers. I fixed the check and the prompt. Now 0 of 60.
 - The props model missed the books' own prices by 9.3 points for low-count players. Square-root width
   scaling cut that to 1.5.
@@ -83,11 +83,11 @@ Hill-climbing took seven rounds (`evals/hillclimb.md`). Two examples:
 
 These agents, risk and grading are code, so they cost nothing. Gemini 3.8 Flash is $0.75 per million input tokens
 and $3.75 per million output. Logged costs:
-- A card, trend included: about $0.007 (1,003 cost $6.63).
+- A card, trend included: about $0.006 (1,532 cost $9.62).
 - Forecaster: about $0.013 per game.
 - An Ask question: about $0.0025.
 
-The whole week cost about $7. Odds credits are the tighter budget.
+The whole week cost about $10. Odds credits are the tighter budget.
 
 ## 5. Metrics
 
@@ -99,11 +99,11 @@ The whole week cost about $7. Odds credits are the tighter budget.
 
 ## 6. Risks
 
-- **Would any edge survive the fees?** Mostly no. Of 7,260 candidates, 256 passed. The top rejection was an
+- **Would any edge survive the fees?** Mostly no. Of 11,618 candidates, 390 passed. The top rejection was an
   edge too big to be real.
-- **Can an LLM beat the market?** No. It came close, and its picks lost money.
-- **Arbitrage.** 6.4 million pair checks found 10 real arbs, all in college games, worth about $1.50 total.
-- **PrizePicks.** 12,459 lines priced, 0 entries. Their lines follow the books.
+- **Can an LLM beat the market?** No. It tied on accuracy, and its picks lost money.
+- **Arbitrage.** 9.1 million pair checks found 14 real arbs, all in college games, worth about $1.50 total.
+- **PrizePicks.** 17,283 lines priced, 0 entries. Their lines follow the books.
 - **My own bugs.** A props bug logged 41 picks. I retired that model. Its picks stay in the ledger, apart.
 - **Cloud Run.** My laptop slept through six hours of data, so the collector moved to a scheduled Job.
 
