@@ -23,8 +23,9 @@ referee (code, not a model) grades every pick and compares it with simple baseli
 
 ## Three tasks for the grader
 
-The app is built for a phone but works on a desktop. The first page load after a quiet period can take
-10 to 20 seconds while the server starts. Each task takes about 2 minutes.
+The app is built for a phone but works on a desktop. One server is kept running during grading, so the
+app opens without a cold start. The first load of a tab can still take a few seconds while it reads the
+newest data. Each task takes about 2 minutes.
 
 ### 1. Pick your sportsbooks, swipe, save, and see the live status
 
@@ -34,10 +35,10 @@ The app is built for a phone but works on a desktop. The first page load after a
    two books, for example **DraftKings** and **FanDuel**. Tap **Save**.
    - You should see: the feed reloads. Every card now shows a price at one of those two books
      ("Knicks win, at FanDuel, +120").
-3. Scroll down through five cards (scroll, swipe up, or press ↓). On each card, read the big number:
-   the estimated value per $100 at the best of your books. Under it, three cells: the sportsbooks' fair
-   chance, what a $100 bet wins, and when the odds were checked. (On a Forecaster pick the big number uses
-   the Forecaster's chance, and the line under the cells gives both.) Then a headline and bars show
+3. Scroll down through five cards (scroll, swipe up, or press ↓). On each card, read the big number,
+   **Estimated edge**: the expected profit or loss per $100 at the best of your books. Under it, three cells: the sportsbooks' fair
+   chance, what a $100 bet wins, and when the odds were checked. (On a Forecaster pick the big number still uses
+   the sportsbooks' chance, and the line under the cells gives the Forecaster's own.) Then a headline and bars show
    how this exact bet would have done lately, measured against the card's own line: for a player prop,
    the player's last 10 games with the line drawn across ("Barlow has had 6+ rebounds in 4 straight games"), plus
    the season average, the last 5 and the season's hit count. For a spread or moneyline, the team's
@@ -47,7 +48,8 @@ The app is built for a phone but works on a desktop. The first page load after a
    - "Edge found" cards are the agents' picks. "Above your minimum" cards are best prices worth more
      than your minimum edge ($1 per $100 unless you change it). "Best price" cards cover every other
      upcoming game and player prop and usually show a small negative value, which is the books' cut.
-     That is the honest normal case.
+     That is the honest normal case. Bets that are nearly the same (one team at two lines, say) fold into one
+     card, and its back lists the others.
 4. Save two cards: swipe a card to the right, or tap **Save** (or press →). Pass one card: swipe left,
    tap **Pass**, or press ←. Tap **Undo** in the message at the bottom to take back the last swipe.
 5. Tap a card (or **More**) to flip it. The back shows everything about that one bet: first the price
@@ -128,7 +130,7 @@ view says when the next lines are due.
        picks were priced, the best one, and the 57.7% break-even. This section shows under **All** only.
 4. Tap **NBA** or **NFL** at the top to filter. Tap any **?** for a plain explanation.
 
-The sample is small (the forward test runs Dec 4 to 9), so expect wide ranges that cross zero. The page
+The sample is small (the forward test started Dec 4 and keeps running), so expect wide ranges that cross zero. The page
 says so rather than claiming a result.
 
 ### 3. Ask a question about the record in plain English
@@ -175,15 +177,15 @@ counted as a headline concept.
 ## Evals
 
 The evals call real Gemini and read real data, so they need Google Cloud credentials. The offline tests
-don't. How to run each eval and what it measures: [evals/README.md](evals/README.md). Results from Dec 4
+don't. How to run each eval and what it measures: [evals/README.md](evals/README.md). Latest results
 (details in [evals/hillclimb.md](evals/hillclimb.md) and DESIGN.md section 3):
 
 | Eval | Result |
 |---|---|
 | Ask, 32 gold questions × 3 runs (Dec 10) | pass@1 0.98, pass@3 1.00, pass^3 0.94. Of the 2 failed runs, one was a Gemini timeout and one a right answer in a shape the scorer doesn't accept. 0 of 86 written answers dropped by the number check. |
-| Card faithfulness, 23 live cards | 1 point dropped before it was shown. 0 problems when everything shown was re-checked. |
+| Card faithfulness, 536 live cards (Dec 11) | 38 of about 3,100 points dropped before they were shown (34 had a number not in their facts). 0 problems when everything shown was re-checked. 354 trends verified, and all 354 matched when re-run. |
 | Trend judge | Calibration 12 of 12. Current prompt: 10 of 11 trends faithful (was 11 of 14 before the fix). |
-| Ladder calibration | Waiting for settled games. To be re-run on Dec 8. |
+| Ladder calibration, 2,431 settled Kalshi lines in 44 games (Dec 11) | Our model's fair chance scored a Brier of 0.160, the same as Kalshi's own price (0.160). Buying every line the Market agent's price rule allows would have lost 3.0% per dollar. The Market agent's logged picks (one per ladder, after every Risk Manager rule) were 45–11 on the same date. |
 
 ## Run it locally
 
@@ -248,6 +250,13 @@ All of it runs in Google Cloud, region `us-east1`:
   5 minutes.
 - **Shared state:** snapshots and the collector's state file live in the Cloud Storage bucket, so every
   run sees what earlier runs did.
+- **Settings during grading (from Dec 13):** the web app keeps one instance running (`min-instances` 1),
+  so no grader waits for a cold start. The collector job spreads a fresh 500-credit key over about a week:
+  game-line pick pulls at 11 am and 6 pm ET (`PICK_WINDOWS_ET=11,18`), games starting within 45 minutes of
+  each other share one closing pull (`CLUSTER_MINUTES=45`), at most 35 credits a day on game-line pick pulls
+  and 35 on props (`ODDS_DAILY_CAP`, `PROPS_DAILY_CAP`), and no evening props pull for the next day
+  (`PROPS_NEXT_DAY=off`). On busy nights fewer games get player props, and the ones that do get them about
+  3 hours before the start.
 
 A push updates the web app, but not the collector job. After a push that changes the collector, once
 the new build is live, run:

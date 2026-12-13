@@ -6,7 +6,7 @@ Cloud Storage bucket or Firestore (read-only). The offline tests in `tests/` are
 keys: `uv run pytest -q`.
 
 Each script writes its full output (every query, verdict and token count) to
-`evals/results/<name>_<date>.json` and prints a summary. The results from Dec 4 are committed, and
+`evals/results/<name>_<date>.json` and prints a summary. The results are committed, and
 DESIGN.md section 3 sums them up, and [hillclimb.md](hillclimb.md) has the eight
 before-and-after rounds.
 
@@ -66,4 +66,6 @@ uv run python -m evals.ladder_calibration
 For every Kalshi ladder rung that settled, it takes the model's fair chance at the last sportsbook pull
 before the start and compares it with how the rung settled: Brier score of the model vs Kalshi's own mid
 price, calibration bins, and the Market agent rule replayed. It reports nothing until games have settled
-after a recorded pull.
+after a recorded pull. Dec 11 run (`results/ladder_calibration_2026-12-11.json`): 2,431 rungs in 44 games,
+Brier 0.1598 for the model vs 0.1595 for Kalshi's mid price. The rule replayed on every qualifying rung
+(not one per ladder) lost 3.0% per dollar over 513 contracts in 42 games.

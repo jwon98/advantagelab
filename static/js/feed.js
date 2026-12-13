@@ -910,7 +910,7 @@ export async function render(view, { actions, isCurrent, isActive, reload }) {
     s.dataset.empty = "1";
     s.innerHTML = `<div class="empty" style="align-self:center"><h2>${cards.length ? "That's every card" : "No cards right now"}</h2>
       <p>${cards.length ? "You've seen every bet at your books." : "There are no upcoming games at your " + books + " book" + (books === 1 ? "" : "s") + " with the sports and bet types you picked."}
-      Game lines arrive at 11 am, 3 pm and 6 pm Eastern, and before each game. Player props arrive in the morning and about 3 hours before each game.</p>
+      Game lines arrive at 11 am and 6 pm Eastern, and before each game. Player props arrive in the morning and about 3 hours before each game.</p>
       <div class="empty-acts">${passed ? `<button class="btn primary" type="button" data-reset>Bring back ${passed} passed card${passed === 1 ? "" : "s"}</button>` : ""}
       <button class="btn" type="button" data-open-settings>Change books and sports</button></div></div>`;
     return s;

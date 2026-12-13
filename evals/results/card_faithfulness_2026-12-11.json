@@ -1,0 +1,56 @@
+{
+ "date": "2026-12-11",
+ "cards": 536,
+ "by_kind": {
+  "best": 390,
+  "edge": 146
+ },
+ "points_shown": {
+  "pros": 1210,
+  "cons": 1363,
+  "summaries": 534
+ },
+ "points_dropped": {
+  "advocate": {
+   "number not in the cited facts": 13
+  },
+  "editor": {
+   "number not in the cited facts": 9,
+   "banned wording": 1
+  },
+  "skeptic": {
+   "number not in the cited facts": 12,
+   "banned wording": 2,
+   "T1 is a trend that favors this bet, so it isn't a con": 1
+  }
+ },
+ "points_dropped_total": 38,
+ "editor_fallbacks": 0,
+ "recheck_problems": [],
+ "trends": {
+  "events": 95,
+  "verified": 354,
+  "dropped": {
+   "sample too small": 20,
+   "a placeholder value is empty": 2
+  },
+  "dropped_total": 22,
+  "rerun_matched": {
+   "true": 354
+  }
+ },
+ "tokens_per_card_debate": {
+  "input": 2906,
+  "output": 700,
+  "thinking": 56
+ },
+ "tokens_per_game_trends": {
+  "input": 1074,
+  "output": 483,
+  "thinking": 3530
+ },
+ "seconds_per_card": {
+  "median": 27.15,
+  "max": 290.5
+ }
+}

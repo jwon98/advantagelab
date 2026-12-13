@@ -110,5 +110,7 @@ Change: the notes say it can't know who is in the table without querying, so a n
 query. p2's answers were right ("missed 2 games, played in 10") but its query broke the count down by status,
 and the gold check wanted one number in the first row, so p2 moved to the "contains" check (re-scored, no new
 model calls). Second run: pass@1, pass@3 and pass^3 all 1.00 on the 3 (`results/ask_players_2026-12-10.json`).
-On real data: Lakers 16–5 with Dončić, 2–0 in the 2 games Kalshi confirmed he sat. Not re-run: the other 29
-gold questions on the new prompt.
+On real data: Lakers 16–5 with Dončić, 2–0 in the 2 games Kalshi confirmed he sat. Then all 32 gold questions
+ran on the new prompt, 3 times each (`results/ask_v4_2026-12-10.json`): pass@1 0.98, pass@3 1.00,
+pass^3 0.94, 0 of 86 written answers dropped. The 2 failed runs were a Gemini timeout (q05) and a right answer
+in a shape the scorer doesn't accept (q13).

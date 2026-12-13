@@ -88,7 +88,7 @@ ODDS_MARKETS = _list("ODDS_MARKETS", "h2h,spreads,totals")
 ODDS_RESERVE = _int("ODDS_RESERVE", 60)          # stop paid pulls when fewer credits than this remain
 ODDS_DAILY_CAP = _int("ODDS_DAILY_CAP", 40)      # most credits to spend in one day (US Eastern)
 # Hours (US Eastern, 24 h clock) for "pick window" pulls of sportsbook odds.
-PICK_WINDOWS_ET = [int(h) for h in _list("PICK_WINDOWS_ET", "11,15,18")]
+PICK_WINDOWS_ET = [int(h) for h in _list("PICK_WINDOWS_ET", "11,18")]
 LOOKAHEAD_HOURS = _int("LOOKAHEAD_HOURS", 30)    # pay for games starting within this window at least ...
 # ... and always for the rest of today and all of tomorrow (US Eastern). If neither has a game in any sport, the
 # window reaches to the end of the next day that has one, so the feed is never empty. One /odds call costs the same

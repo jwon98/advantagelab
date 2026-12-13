@@ -5,7 +5,7 @@ export function render(view) {
     <p class="lede">A team of agents looks for bets priced out of line with the rest of the market. A referee grades every pick after the game. It's paper betting only. Nothing here places a real bet.</p>
 
     <h2>1. Collect prices</h2>
-    <p>A scheduled job records about ten sportsbooks' prices at 11 am, 3 pm and 6 pm Eastern for today's and tomorrow's games, and again just before each start. Player props are recorded once ahead of time (the evening before or that morning) and again 3 hours before the start. Kalshi is recorded every 5 minutes. Opening the app never fetches prices. You see the newest recorded ones, with their age.</p>
+    <p>A scheduled job records about ten sportsbooks' prices at 11 am and 6 pm Eastern for today's and tomorrow's games, and again just before each start. Player props are recorded that morning when the daily budget allows, and again 3 hours before the start. Kalshi is recorded every 5 minutes. Opening the app never fetches prices. You see the newest recorded ones, with their age.</p>
 
     <h2>2. Find a fair chance</h2>
     <p>Every sportsbook builds a cut into its prices. We remove each book's cut and average the books. That's the "fair chance". Pinnacle and the offshore books count here because their prices are often the sharpest. Kalshi never does.</p>
@@ -22,7 +22,7 @@ export function render(view) {
       <dt>Pick'em agent</dt>
       <dd>A PrizePicks 2-pick pays 3x when both picks hit, so each pick needs a 57.7% chance. It prices every pick from the books' lines for the same player and stat, and logs a pair only if it's worth $4 or more per $100. Goblins and demons are priced too, but never logged, because their payouts are set in the app and no data feed has them. In the feed's PrizePicks view you can build your own lineup of 2 to 6 picks and see what it's worth.</dd>
       <dt>Logic agent</dt>
-      <dd>Kalshi prices that contradict each other, like "wins by over 5.5" priced above "wins by over 3.5". If the gap beats the fees, buying both sides pays at least $1 for less than $1. Traders took about $40 million this way on Polymarket (<a href="https://arxiv.org/abs/2508.03474" target="_blank" rel="noopener">Saguillo and others, 2025</a>). Ours had found four by Dec 6, all in college games, worth about $1.50 in all.</dd>
+      <dd>Kalshi prices that contradict each other, like "wins by over 5.5" priced above "wins by over 3.5". If the gap beats the fees, buying both sides pays at least $1 for less than $1. Traders took about $40 million this way on Polymarket (<a href="https://arxiv.org/abs/2508.03474" target="_blank" rel="noopener">Saguillo and others, 2025</a>). By Dec 13 ours had found 22, worth about $20 in all. Most were college games worth cents. The biggest, $18.51, came during an NBA game, when prices change by the second.</dd>
       <dt>Forecaster</dt>
       <dd>A language model's own forecast from team stats and injury news, without seeing the odds. The best models about tie the market at best (<a href="https://arxiv.org/html/2510.17638v2" target="_blank" rel="noopener">Prophet Arena, 2025</a>), so it needs a bigger edge, and every forecast is graded against the market.</dd>
     </dl>
