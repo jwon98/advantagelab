@@ -1,111 +1,34 @@
 # Advantage Lab: design doc
 
-A team of agents that hunts for sports bets where one price is out of line with the rest of the market, shows
-each as a swipeable card, and grades every pick after the game. Paper trading only.
-
 ## 1. User story
 
-> As a sports bettor who wants to know whether a bet really has an edge, I want an agent team to find bets
-> where the price is off, explain each one with real numbers, and honestly grade how its past picks did,
-> so that I only risk money on edges that hold up, and I can see when they don't.
+Sports betting is an industry that is growing increasingly popular in the United States, with sportsbooks and prediction markets becoming readily accessible to consumers via mobile applications. However, despite the advent of AI, those who participate in sports betting often find themselves struggling to decide on what to bet on exactly or even what matters. Sportsbooks offer a multitude of lines, props, and outcomes for even one game, so beginners especially can be easily overwhelmed. Also, given the nature of sports betting, sportsbooks are naturally poised to make money, so the typical user is already fighting against the odds.
 
-Plenty of "AI picks" accounts post big win rates. None can prove it. Here the product is the record.
+Whether one is new to sports betting, just curious and wants to try it without risking real money, or experienced and wants to dig into the nuances themselves, Advantage Lab offers an all-in-one destination to learn and attempt to balance the odds. As a sports bettor, I want an agent team to find bets that may have a real edge, explain each one with real numbers, and honestly grade its past picks, so that I can make my own educated decisions.
 
 ## 2. Design
 
-I started from the research. The edges with real evidence are structural: one book out of line with the
-consensus ([Kaunitz](https://arxiv.org/pdf/1710.02824)), Kalshi's longshot bias
-([Bürgi](https://www.ucd.ie/economics/t4media/WP2025_19.pdf)), and linked markets that contradict each other
-([arXiv](https://arxiv.org/abs/2508.03474)). Out-forecasting the market is the weakest route
-([Prophet Arena](https://arxiv.org/html/2510.17638v2)).
+Advantage Lab utilizes multiple agents to search and present potentially mispriced bets. At a high level, a team of agents hunts for bets where one price is out of line with the rest of the market. These bets are then presented to the user in an Instagram Reels-like format where each bet is a card that can be viewed via scrolling. For each card, users can swipe left to pass on the bet, swipe right to save the bet, or place a mock bet right within the card.
 
-So code computes every number: probabilities, edges, fees, stakes, grades. LLMs only write words around
-numbers code already checked. The exception is the Forecaster, built to test the weak route, not trust it.
+A Collector runs as a scheduled Cloud Run Job. The Odds API is used to pull sportsbook odds at 11AM and 6PM ET and again before each game. Firestore stores the ledger, cards, swipes, and mock bets. Four agents read each pull in parallel while two more run the player-prop pulls. The Price Agent compares each sportsbook with the average of others. The Market Agent prices Kalshi ladder rungs that don’t have exact matching sportsbook lines. The Logic Agent finds contradictions between Kalshi markets after fees. The Props Agent prices Kalshi player props from sportsbook prop lines. The Pick'em Agent evaluates PrizePicks pairs against the 57.7% hit rate (mathematical threshold to break even). Lastly, the Forecaster Agent estimates probabilities from statistics and news without seeing any odds.
 
-```
-Collector (Cloud Run Job, every 5 min)
-  -> 6 agents in parallel -> Risk Manager -> ledger
-  -> card writers -> Feed, My bets, Scoreboard, Ask
-Referee (code) grades each pick after its game
-```
+Candidates go to a deterministic Risk Manager. An opportunity needs an edge between $2 and $12 per $100 on fresh prices in order to pass. Stakes are sized at quarter-Kelly (recommended bet size given a certain bankroll, capped at 2%) and logs rejection reasons. Approved picks are entered into a ledger where each entry is hashed with the one before, so edits are detectable. A code-based Referee records results, closing line values (CLV), and return on investment (ROI).
 
-**Data.** The collector reads The Odds API (10 books) and Kalshi, and writes snapshots to Cloud Storage.
-Firestore holds the ledger, cards, and each user's swipes and mock bets.
+LLM agents take this verified data to then churn human-readable cards. The Trend Agent writes SQL and sentences with blanks which code fills with actual values from rerunning the query. The Advocate argues for, the Skeptic against, and the Editor trims. Users swipe left to pass, right to save, and each mock bets require confirmation. The Feed, My Bets, and Scoreboard tabs display picks and results while the Ask pane is readily accessible for any questions the user may have.
 
-**Edge-finding agents (parallel fan-out).**
-- Price: one book vs the no-vig average of the others.
-- Market: Kalshi ladder rungs no book prices, from a model around the books' line.
-- Logic: Kalshi markets that contradict each other after fees.
-- Props: Kalshi player props priced from sportsbook prop lines.
-- Pick'em: PrizePicks pairs, which need 57.7% per pick. Goblins and demons: the payout a pair needs.
-- Forecaster (LLM, reasoning "high"): its own chance from stats and a news search. It never sees the odds.
-
-**Risk Manager (guardrails).** Plain rules: edge between $2 and $12 per $100, at least 4 books, fresh prices,
-quarter Kelly stakes capped at 2%. Every rejection is logged with its reason.
-
-**Ledger and referee.** Every pick that passes goes into an append-only ledger before the game. Each entry is
-hashed with the one before, so nothing can be edited or quietly dropped. After the game, the referee (code)
-records the result, closing line value (CLV) and ROI.
-
-**Card writers (generator/critic).** Code builds a numbered fact sheet. A Trend agent writes SQL and a
-sentence with blanks, and code fills them by re-running the query. An Advocate argues for the bet, a Skeptic
-argues against it, and an Editor trims. A point with a number missing from its facts gets dropped.
-
-**App.** Swipe right to save, left to pass. Mock bets need a confirm (human in the loop). Ask answers
-questions with read-only SQL, and loads no one else's bets.
 
 ## 3. Evaluation
 
-Every pick is graded live after its game. As of Dec 13:
-
-- 189 graded picks went 104–85, −$8.52 per $100 (95% range −$21.91 to +$4.87). CLV +0.9 point, 63% beat
-  the close. The retired props model is kept apart.
-- Market agent: 62–32, and 93% beat the close, yet −$9.00 per $100. On Dec 11 it was 45–11, +$8.12.
-- Forecaster: 38–48, −$13.84 per $100. Brier 0.238 on 51 games vs the market's 0.235, as Prophet Arena
-  found. 16% of its picks beat the close.
-- Baselines: random side −$1.67 per $100, always the favorite −$13.77.
-- Fair chance: Brier 0.243 on 155 markets (a coin flip scores 0.25).
-
-Ten days can't prove a profit. CLV is the early signal, but Whelan warned it can still lose.
-
-Offline (details in `evals/README.md`):
-- 415 tests with a fake model, including hand-computed gold cases for the odds math.
-- Ask: 32 gold questions, 3 runs each on real Gemini: pass@1 0.98, pass@3 1.00, pass^3 0.94.
-- Cards: 38 of about 3,100 points on 536 live cards were dropped. Nothing shown had an unsupported number.
-- Trends: a judge model, calibrated on 12 labeled examples, rated 10 of 11 faithful.
-
-Hill-climbing took eight rounds (`evals/hillclimb.md`). Two examples:
-- Ask's number check threw out 16 of 60 good answers. I fixed the check and the prompt. Now 0 of 60.
-- The props model missed the books' own prices by 9.3 points for low-count players. Square-root width
-  scaling cut that to 1.5.
+These agents work together to deliver on the user story by answering the question of which bets to focus on and additional context made available at their fingertips. As of December 13, 2026, the agents’ 189 graded picks went 104–85, −$8.52 per $100 (95% range −$21.91 to +$4.87) and the CLV was +0.9 point and 63% beat the close. Interestingly, the Market Agent went 62–32 (93% beat the close) but was −$9.00 per $100. For our baselines, the random side recorded −$1.67 per $100 and always selecting the favorite came in at −$13.77 per $100. Obviously, a couple weeks of data can’t prove a profit but it would be exciting to see how these results hold up over a longer run.
 
 ## 4. Token cost
 
-These agents, risk and grading are code, so they cost nothing. Gemini 3.8 Flash is $0.75 per million input tokens
-and $3.75 per million output. Logged costs:
-- A card, trend included: about $0.006 (2,592 cost $15.31).
-- Forecaster: about $0.013 per game.
-- An Ask question: about $0.0025.
-
-Dec 4–13 cost about $16. Odds credits are the tighter budget.
+The Price, Market, Logic, Props and Pick'em Agents and the Risk Manager and Referee are code so they use no tokens. Gemini 3.8 Flash is $0.75 per million input tokens and $3.75 per million output. Each card we generate with the trend data included costs about $0.006. The Forecaster Agent uses about $0.013 per game and each Ask question costs about $0.0025 per question. The total token cost from 12/4 to 12/13 is about $16.
 
 ## 5. Metrics
 
-- CLV and ROI by agent and sport, plus calibration.
-- Cards with an unsupported number.
-- Save rates and return visits.
-- Signs of chasing losses, like stakes rising after a loss.
-- Tokens, credits and collector failures.
+When scaling this project to many users, the Odds API credits is a limitation as they are behind a paywall. We will also need to monitor tokens and ensure the data is fresh and check any collector failures. Up-to-date information is of high priority considering the nature of shifting lines and the number of games. It will be important to note the number of candidates each agent contributes and see whether agents can be fine-tuned or if other models should be incorporated into the platform. At scale, we would need to continue to track CLV, ROI, and product metrics (number of passed, saved, and mock bets) to better understand our users and usage. Finally, preserving the integrity of the information displayed and ensuring no unsupported claims make it through to the card will be key.
 
 ## 6. Risks
 
-- **Would any edge survive the fees?** Mostly no. Of 19,730 candidates, 736 passed. The top rejection was an
-  edge too big to be real.
-- **Can an LLM beat the market?** No. Slightly less accurate, and its picks lost money.
-- **Arbitrage.** 14.2 million pair checks found 22 arbs worth about $20, $18.51 of it from one NBA game
-  mid-play.
-- **PrizePicks.** 32,047 lines priced, 0 entries. Their lines follow the books.
-- **My own bugs.** A props bug logged 41 picks. I retired that model. Its picks stay in the ledger, apart.
-- **Cloud Run.** My laptop slept through six hours, so the collector moved to a scheduled Job.
-
-Paper only, 21+, with a problem-gambling helpline on every card.
+What I was least sure about was what edges would be identified and ultimately surfaced considering our agents’ scrutiny and sportsbooks fees. As of December 13, 2026, of almost 20,000 candidates, only 736 made it past our checks. Before going into this project, we questioned whether an LLM can compete with the market as well, captured by the Forecaster Agent. The result was that it was slightly less accurate and its picks lost money, but a larger sample size is necessary for more definitive results.

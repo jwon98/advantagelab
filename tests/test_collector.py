@@ -121,6 +121,25 @@ def test_fill_pull_at_night_when_no_game_ahead_has_a_price():
 
 # --- plan_run: closing pulls ---
 
+def test_closing_pull_not_repeated_when_the_start_time_shifts():
+    # The Odds API moved real games' start times a few minutes as kickoff neared (18:00 -> 18:03 -> 18:05).
+    # Each new time used to look like a new game and bought another closing pull.
+    def events(t):
+        return {"events": {NBA: {"games": [{"id": "g1", "commence_time": collector._iso(t)}]}}}
+    state = {"pick_done": {NBA: {"2026-12-04": [11, 15, 18]}}, **priced(NBA, et(4, 19)), **events(et(4, 19))}
+    pulls, _ = plan_run(et(4, 18, 52), {NBA: [et(4, 19)]}, state, budget())
+    assert len(pulls) == 1 and pulls[0]["closing_ids"] == ["g1"]
+    collector.mark_done(state, pulls[0], et(4, 18, 52), 3)
+    state.update(events(et(4, 19, 3)))
+    state["to_score"][NBA]["g1"] = collector._iso(et(4, 19, 3))
+    assert plan_run(et(4, 18, 57), {NBA: [et(4, 19, 3)]}, state, budget())[0] == []
+    # a different game at the new time still gets its own closing pull
+    state["events"][NBA]["games"].append({"id": "g2", "commence_time": collector._iso(et(4, 19, 3))})
+    assert len(plan_run(et(4, 18, 57), {NBA: [et(4, 19, 3)]}, state, budget())[0]) == 1
+    collector.prune_state(state, et(8, 12))
+    assert state["closing_ids"][NBA] == {}
+
+
 def test_closing_cluster_merges_nearby_starts():
     starts = [et(4, 19), et(4, 19, 10), et(4, 19, 30), et(4, 22)]
     state = {"pick_done": {NBA: {"2026-12-04": [11, 15, 18]}}, **priced(NBA, *starts)}

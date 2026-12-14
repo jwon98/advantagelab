@@ -122,7 +122,15 @@ def plan_run(now: datetime, starts: dict[str, list[datetime]], state: dict, budg
         if not upcoming:
             continue
         covered = set(state.get("closing_covered", {}).get(sport, []))
-        uncovered = [t for t in upcoming if _iso(t) not in covered]
+        # The Odds API moves a game's start time by a few minutes as it nears the real kickoff or tip-off
+        # (18:00 → 18:03 → 18:05). A game whose closing pull is done stays done under its new time: by event id.
+        covered_ids = set((state.get("closing_ids") or {}).get(sport, {}))
+        ids_at: dict[datetime, set[str]] = {}
+        for g in ((state.get("events") or {}).get(sport) or {}).get("games", []):
+            if g.get("id") and g.get("commence_time"):
+                ids_at.setdefault(_parse(g["commence_time"]), set()).add(g["id"])
+        uncovered = [t for t in upcoming
+                     if _iso(t) not in covered and not (ids_at.get(t) and ids_at[t] <= covered_ids)]
         cluster = []
         if uncovered and uncovered[0] - now <= timedelta(minutes=budget.closing_lead_minutes):
             first = uncovered[0]
@@ -149,6 +157,8 @@ def plan_run(now: datetime, starts: dict[str, list[datetime]], state: dict, budg
         item = {"sport": sport, "kind": kind, "cost": cost, "window": window,
                 "windows_covered": sorted(h for h in due if h not in done) if window is not None else [],
                 "closing_starts": [_iso(t) for t in cluster], "games_upcoming": len(upcoming)}
+        if cluster:
+            item["closing_ids"] = sorted(i for t in cluster for i in ids_at.get(t, ()))
         if fill:
             item["fill"] = True
         if ok:
@@ -337,6 +347,9 @@ def mark_done(state: dict, pull: dict, now: datetime, spent: int) -> None:
     if pull.get("closing_starts"):
         cov = state.setdefault("closing_covered", {}).setdefault(sport, [])
         cov.extend(s for s in pull["closing_starts"] if s not in cov)
+    if pull.get("closing_ids"):
+        ids = state.setdefault("closing_ids", {}).setdefault(sport, {})
+        ids.update({i: _iso(now) for i in pull["closing_ids"]})
 
 
 def prune_state(state: dict, now: datetime) -> None:
@@ -344,6 +357,8 @@ def prune_state(state: dict, now: datetime) -> None:
     cutoff = now - timedelta(days=3)
     for sport, starts in state.get("closing_covered", {}).items():
         state["closing_covered"][sport] = [s for s in starts if _parse(s) > cutoff]
+    for sport, ids in (state.get("closing_ids") or {}).items():
+        state["closing_ids"][sport] = {i: at for i, at in ids.items() if _parse(at) > cutoff}
     keep = {(now - timedelta(days=d)).astimezone(ET).date().isoformat() for d in range(4)}
     for sport, days in state.get("pick_done", {}).items():
         state["pick_done"][sport] = {d: v for d, v in days.items() if d in keep}
